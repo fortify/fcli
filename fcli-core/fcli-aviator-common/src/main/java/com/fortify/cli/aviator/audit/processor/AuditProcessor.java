@@ -102,9 +102,15 @@ public class AuditProcessor {
     private final Map<String, String> evidenceFingerprints = new ConcurrentHashMap<>();
     private final Map<String, String> reauditPreviousVerdicts = new ConcurrentHashMap<>();
     private final Set<String> baselinedInstanceIds = ConcurrentHashMap.newKeySet();
-    public record RemediationGenerationMetric(int skippedRemediations, Map<String, Integer> skippedByReason) {
+
+    /**
+     * Per-save metrics. {@code legacyStatusFallbacks} counts issues with remediation that were
+     * marked {@link Constants#PROCESSED_BY_AVIATOR} because the caller requested the legacy status.
+     */
+    public record RemediationGenerationMetric(int skippedRemediations, Map<String, Integer> skippedByReason,
+            int legacyStatusFallbacks) {
         public static RemediationGenerationMetric empty() {
-            return new RemediationGenerationMetric(0, Map.of());
+            return new RemediationGenerationMetric(0, Map.of(), 0);
         }
     }
 
@@ -259,11 +265,13 @@ public class AuditProcessor {
     private static final class AuditXmlUpdateResult {
         private final Map<String, String> remediationCommentTimestamps;
         private final Set<String> writtenInstanceIds;
+        private final int legacyStatusFallbacks;
 
         private AuditXmlUpdateResult(Map<String, String> remediationCommentTimestamps,
-                Set<String> writtenInstanceIds) {
+                Set<String> writtenInstanceIds, int legacyStatusFallbacks) {
             this.remediationCommentTimestamps = remediationCommentTimestamps;
             this.writtenInstanceIds = writtenInstanceIds;
+            this.legacyStatusFallbacks = legacyStatusFallbacks;
         }
     }
 
@@ -291,9 +299,11 @@ public class AuditProcessor {
     }
 
     private AuditXmlUpdateResult updateAuditXml(Map<String, AuditResponse> auditResponses,
-            TagMappingConfig tagMappingConfig, Map<String, String> issueCategoryLookup) throws AviatorTechnicalException {
+            TagMappingConfig tagMappingConfig, Map<String, String> issueCategoryLookup,
+            boolean useLegacyStatusForRemediation) throws AviatorTechnicalException {
         Map<String, String> remediationCommentTimestamps = new HashMap<>();
         Set<String> writtenInstanceIds = new HashSet<>();
+        int legacyStatusFallbacks = 0;
         for (Map.Entry<String, AuditResponse> entry : auditResponses.entrySet()) {
             String instanceId = entry.getKey();
             AuditResponse response = entry.getValue();
@@ -312,22 +322,29 @@ public class AuditProcessor {
             String commentTimestamp;
 
             if (response.getAuditResult() != null) {
+                String aviatorStatus = aviatorStatus(response, useLegacyStatusForRemediation);
                 if (issueElement != null) {
-                    commentTimestamp = updateIssueElement(issueElement, response, tagMappingConfig, issueCategoryLookup);
+                    commentTimestamp = updateIssueElement(issueElement, response, tagMappingConfig, issueCategoryLookup,
+                            aviatorStatus);
                 } else {
-                    commentTimestamp = addNewIssueElement(instanceId, response, tagMappingConfig, issueCategoryLookup);
+                    commentTimestamp = addNewIssueElement(instanceId, response, tagMappingConfig, issueCategoryLookup,
+                            aviatorStatus);
                 }
                 // Local retain set for this save only — instance IDs successfully written here.
                 writtenInstanceIds.add(instanceId);
+                boolean hasRemediationChanges = hasRemediationChanges(response);
+                if (hasRemediationChanges && useLegacyStatusForRemediation) {
+                    legacyStatusFallbacks++;
+                }
                 if (commentTimestamp != null
-                        && (hasRemediationChanges(response) || !coveredByPriorFixIds(response).isEmpty())) {
+                        && (hasRemediationChanges || !coveredByPriorFixIds(response).isEmpty())) {
                     remediationCommentTimestamps.put(instanceId, commentTimestamp);
                 }
             } else {
                 logger.debug("Issue {} skipped or no audit result provided.", response.getIssueId());
             }
         }
-        return new AuditXmlUpdateResult(remediationCommentTimestamps, writtenInstanceIds);
+        return new AuditXmlUpdateResult(remediationCommentTimestamps, writtenInstanceIds, legacyStatusFallbacks);
     }
     public Element findIssueElement(String instanceId) {
         NodeList issueNodes = auditDoc.getElementsByTagNameNS(AUDIT_NAMESPACE_URI, "Issue");
@@ -342,10 +359,15 @@ public class AuditProcessor {
 
     public String updateIssueElement(Element issueElement, AuditResponse response, TagMappingConfig tagMappingConfig,
             Map<String, String> issueCategoryLookup) throws AviatorTechnicalException {
+        return updateIssueElement(issueElement, response, tagMappingConfig, issueCategoryLookup,
+                aviatorStatus(response, false));
+    }
+
+    private String updateIssueElement(Element issueElement, AuditResponse response, TagMappingConfig tagMappingConfig,
+            Map<String, String> issueCategoryLookup, String aviatorStatus) throws AviatorTechnicalException {
         int revision = Integer.parseInt(issueElement.getAttribute("revision"));
         issueElement.setAttribute("revision", String.valueOf(++revision));
         String commentTimestamp = null;
-        String aviatorStatus = aviatorStatus(response);
         Boolean suppressedHistoryValue = null;
 
         if (response != null && response.getAuditResult() != null) {
@@ -391,14 +413,17 @@ public class AuditProcessor {
         return commentTimestamp;
     }
 
-    private static String aviatorStatus(AuditResponse response) {
-        if (response == null || response.getAuditResult() == null
-                || response.getAuditResult().getAutoremediation() == null
-                || response.getAuditResult().getAutoremediation().getChanges() == null
-                || response.getAuditResult().getAutoremediation().getChanges().isEmpty()) {
-            return Constants.PROCESSED_BY_AVIATOR;
-        }
-        return Constants.PROCESSED_BY_AVIATOR_WITH_REMEDIATION;
+    private static String aviatorStatus(AuditResponse response, boolean useLegacyStatusForRemediation) {
+        return hasRemediationChanges(response) && !useLegacyStatusForRemediation
+                ? Constants.PROCESSED_BY_AVIATOR_WITH_REMEDIATION
+                : Constants.PROCESSED_BY_AVIATOR;
+    }
+
+    private static boolean hasRemediationChanges(AuditResponse response) {
+        return response != null && response.getAuditResult() != null
+                && response.getAuditResult().getAutoremediation() != null
+                && response.getAuditResult().getAutoremediation().getChanges() != null
+                && !response.getAuditResult().getAutoremediation().getChanges().isEmpty();
     }
 
     private void updateClientAuditTrail(Element issueElement, AuditResponse response, TagMappingConfig tagMappingConfig,
@@ -561,6 +586,12 @@ public class AuditProcessor {
 
     public String addNewIssueElement(String instanceId, AuditResponse response, TagMappingConfig tagMappingConfig,
             Map<String, String> issueCategoryLookup) throws AviatorTechnicalException {
+        return addNewIssueElement(instanceId, response, tagMappingConfig, issueCategoryLookup,
+                aviatorStatus(response, false));
+    }
+
+    private String addNewIssueElement(String instanceId, AuditResponse response, TagMappingConfig tagMappingConfig,
+            Map<String, String> issueCategoryLookup, String aviatorStatus) throws AviatorTechnicalException {
         Element issueList = (Element) auditDoc.getElementsByTagNameNS(AUDIT_NAMESPACE_URI, "IssueList").item(0);
         if (issueList == null) {
             issueList = auditDoc.createElementNS(AUDIT_NAMESPACE_URI, "IssueList");
@@ -602,7 +633,6 @@ public class AuditProcessor {
             suppressedHistoryValue = applySuppressionDecision(newIssue, instanceId, resultConfig, tagMappingConfig, issueCategoryLookup);
         }
 
-        String aviatorStatus = aviatorStatus(response);
         updateOrAddTag(newIssue, Constants.AVIATOR_STATUS_TAG_ID, aviatorStatus);
 
         if (response != null && response.getAuditResult() != null) {
@@ -739,12 +769,21 @@ public class AuditProcessor {
     public File updateAndSaveAuditAndRemediationsXml(Map<String, AuditResponse> auditResponses,
             TagMappingConfig tagMappingConfig, Map<String, String> issueCategoryLookup,
             FPRInfo fprInfo) throws AviatorTechnicalException {
-        return updateAndSaveAuditAndRemediationsXml(auditResponses, tagMappingConfig, issueCategoryLookup, fprInfo, null);
+        return updateAndSaveAuditAndRemediationsXml(auditResponses, tagMappingConfig, issueCategoryLookup, fprInfo,
+                null, false);
     }
 
+    /**
+     * Applies audit responses and writes audit.xml, remediations.xml and filtertemplate.xml back into the FPR.
+     *
+     * @param useLegacyStatusForRemediation when {@code true}, issues with remediation are marked
+     *        {@link Constants#PROCESSED_BY_AVIATOR} instead of {@link Constants#PROCESSED_BY_AVIATOR_WITH_REMEDIATION};
+     *        remediation data is still written
+     */
     public File updateAndSaveAuditAndRemediationsXml(Map<String, AuditResponse> auditResponses,
             TagMappingConfig tagMappingConfig, Map<String, String> issueCategoryLookup,
-            FPRInfo fprInfo, FVDLMetadata fvdlMetadata) throws AviatorTechnicalException {
+            FPRInfo fprInfo, FVDLMetadata fvdlMetadata, boolean useLegacyStatusForRemediation)
+            throws AviatorTechnicalException {
         lastRemediationGenerationMetric = RemediationGenerationMetric.empty();
         // Shared by the dry run for the notes and the real build: it caches the source files it reads, so each is read once.
         FileUtils fileUtils = new FileUtils(this.sourceDecoder, fvdlMetadata);
@@ -753,7 +792,7 @@ public class AuditProcessor {
         // Step 1: Apply this save's audit responses. writtenInstanceIds is the local retain set.
         Map<String, String> effectiveIssueCategoryLookup = issueCategoryLookup == null ? Map.of() : issueCategoryLookup;
         AuditXmlUpdateResult updateResult = updateAuditXml(
-                responses, tagMappingConfig, effectiveIssueCategoryLookup);
+                responses, tagMappingConfig, effectiveIssueCategoryLookup, useLegacyStatusForRemediation);
         Map<String, String> remediationCommentTimestamps = updateResult.remediationCommentTimestamps;
         updateResult.writtenInstanceIds.addAll(baselinedInstanceIds);
 
@@ -770,11 +809,10 @@ public class AuditProcessor {
         // must not keep its old advice. A save that produced no advice replaces an existing remediations.xml with
         // an empty list, and leaves the FPR without one when it had none.
         Document generatedRemediations = null;
+        Map<String, Integer> skippedByReason = new LinkedHashMap<>();
         if (hasRemediations && !remediationCommentTimestamps.isEmpty()) {
-            Map<String, Integer> skippedByReason = new LinkedHashMap<>();
             generatedRemediations = generateRemediationsXml(responses, remediationCommentTimestamps, fprInfo,
                     fileUtils, skippedByReason);
-            lastRemediationGenerationMetric = toRemediationGenerationMetric(skippedByReason);
         } else if (hasRemediations) {
             logger.info("WARN: Remediation data found, but could not associate timestamps for all. remediations.xml will contain no entries.");
         }
@@ -783,6 +821,7 @@ public class AuditProcessor {
         } else if (Files.exists(fprHandle.getPath("/remediations.xml"))) {
             this.remediationsDoc = emptyRemediationsDocument(fprInfo);
         }
+        lastRemediationGenerationMetric = toRemediationGenerationMetric(skippedByReason, updateResult.legacyStatusFallbacks);
 
         // Step 5: Write the modified XML documents directly back into the open FPR file system.
         try {
@@ -1223,9 +1262,10 @@ public class AuditProcessor {
         return remediationElement;
     }
 
-    private RemediationGenerationMetric toRemediationGenerationMetric(Map<String, Integer> skippedByReason) {
+    private RemediationGenerationMetric toRemediationGenerationMetric(Map<String, Integer> skippedByReason,
+            int legacyStatusFallbacks) {
         int skippedRemediations = skippedByReason.values().stream().mapToInt(Integer::intValue).sum();
-        return new RemediationGenerationMetric(skippedRemediations, Map.copyOf(skippedByReason));
+        return new RemediationGenerationMetric(skippedRemediations, Map.copyOf(skippedByReason), legacyStatusFallbacks);
     }
 
     private void recordSkipped(Map<String, Integer> skippedByReason, RemediationSkipReason reason) {
