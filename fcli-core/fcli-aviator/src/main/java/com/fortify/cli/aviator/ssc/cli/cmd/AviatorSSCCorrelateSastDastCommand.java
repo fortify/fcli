@@ -37,6 +37,7 @@ import com.fortify.cli.aviator.grpc.AviatorRequestPolicy;
 import com.fortify.cli.aviator.grpc.CorrelationResult;
 import com.fortify.cli.aviator.grpc.CorrelationStreamConfig;
 import com.fortify.cli.aviator.grpc.CorrelationStreamProcessor;
+import com.fortify.cli.aviator.ssc.cli.mixin.AviatorTimeoutMixin;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCAttributeHelper;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCCorrelateFprParser;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCCorrelateFprParser.ParseResult;
@@ -74,6 +75,7 @@ public class AviatorSSCCorrelateSastDastCommand extends AbstractSSCJsonNodeOutpu
     @Mixin private SSCAppVersionResolverMixin.RequiredOption appVersionResolver;
     @Mixin private AviatorUserSessionDescriptorSupplier sessionDescriptorSupplier;
     @Mixin private SSCAppVersionRefreshOptions refreshOptions;
+    @Mixin private AviatorTimeoutMixin aviatorTimeout = new AviatorTimeoutMixin();
     @Option(names = {"--app"}) private String appName;
 
     private static final Logger LOG = LoggerFactory.getLogger(AviatorSSCCorrelateSastDastCommand.class);
@@ -338,7 +340,7 @@ public class AviatorSSCCorrelateSastDastCommand extends AbstractSSCJsonNodeOutpu
             try (var processor = new CorrelationStreamProcessor(
                     grpcClient, logger, grpcClient.getCorrelationAsyncStub(),
                     grpcClient.getPingScheduler(), grpcClient.getPingIntervalSeconds(),
-                    grpcClient.getDefaultTimeoutSeconds())) {
+                    grpcClient.getDefaultTimeoutSeconds(), aviatorTimeout.getTimeout())) {
                 return processor.processCorrelation(config, bucketData, scanGuid, alreadyTriedKeys)
                     .get();
             } catch (ExecutionException e) {

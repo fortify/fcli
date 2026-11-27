@@ -107,7 +107,7 @@ public class DastAuditStreamProcessor implements AutoCloseable {
         this(logger, asyncStub, pingScheduler, pingIntervalSeconds, AviatorTimeout.DEFAULT);
     }
 
-    DastAuditStreamProcessor(
+    public DastAuditStreamProcessor(
             IAviatorLogger logger,
             DastAuditServiceGrpc.DastAuditServiceStub asyncStub,
             ScheduledExecutorService pingScheduler,
