@@ -25,7 +25,6 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -267,7 +266,7 @@ class AviatorSSCAuditCommandTest {
                 @Override FPRAuditResult auditFpr(AuditFprOptions options) { return completedAudit.auditFpr(options); }
             };
             var commandLine = new CommandLine(command);
-            commandLine.parseArgs("--av", "TestApp:1.0", "--progress", "none", "--aviator-timeout", "2h30m");
+            commandLine.parseArgs("--av", "TestApp:1.0", "--progress", "none");
             FcliCommandSpecHelper.getAllUserObjectsStream(commandLine.getCommandSpec()).forEach(object -> {
                 if (object instanceof ICommandAware commandAware) {
                     commandAware.setCommandSpec(commandLine.getCommandSpec());
@@ -371,7 +370,6 @@ class AviatorSSCAuditCommandTest {
         }
 
         FPRAuditResult auditFpr(AuditFprOptions options) {
-            assertEquals(Duration.ofMinutes(150), options.getAviatorTimeout());
             auditPayloadPath = options.getFprHandle().getPath("/audit.fvdl");
             assertTrue(auditPayloadPath.getFileSystem().isOpen());
             assertTrue(Files.exists(options.getFprHandle().getPath("/webinspect.xml")),

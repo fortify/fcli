@@ -36,7 +36,6 @@ import com.fortify.cli.aviator.grpc.AviatorGrpcClientHelper;
 import com.fortify.cli.aviator.grpc.AviatorRequestPolicy;
 import com.fortify.cli.aviator.grpc.DastAuditStreamConfig;
 import com.fortify.cli.aviator.grpc.DastAuditStreamProcessor;
-import com.fortify.cli.aviator.ssc.cli.mixin.AviatorTimeoutMixin;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCAttributeHelper;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCAuditHelper;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCFprFilterHelper;
@@ -73,7 +72,6 @@ public class AviatorSSCDastAuditCommand extends AbstractSSCJsonNodeOutputCommand
     @Mixin private SSCAppVersionResolverMixin.RequiredOption appVersionResolver;
     @Mixin private AviatorUserSessionDescriptorSupplier sessionDescriptorSupplier;
     @Mixin private SSCAppVersionRefreshOptions refreshOptions;
-    @Mixin private AviatorTimeoutMixin aviatorTimeout = new AviatorTimeoutMixin();
     @Option(names = {"--app"}) private String appName;
     @Option(names = {"--tag-mapping"}) private String tagMapping;
 
@@ -178,7 +176,7 @@ public class AviatorSSCDastAuditCommand extends AbstractSSCJsonNodeOutputCommand
         try (var grpcClient = AviatorGrpcClientHelper.createClient(session.getAviatorUrl(), logger, 30, AviatorRequestPolicy.WAIT_FOR_READY);
              var streamProcessor = new DastAuditStreamProcessor(
                  logger, grpcClient.getDastAuditAsyncStub(), grpcClient.getPingScheduler(),
-                 grpcClient.getPingIntervalSeconds(), aviatorTimeout.getTimeout());
+                 grpcClient.getPingIntervalSeconds());
              var fprHandle = new FprHandle(fprPath)) {
             return DastAuditFPR.audit(fprHandle, config, tagMappingConfig, (streamConfig, workItems, totalReported) ->
                 streamProcessor.process(streamConfig, workItems, totalReported));

@@ -167,7 +167,7 @@ public class IssueAuditor {
                 CompletableFuture<Map<String, AuditResponse>> future =
                         client.processBatchRequests(promptsToAudit, projectName, fprInfo.getBuildId(), SSCApplicationName,
                             SSCApplicationVersion, options.getToken(), options.getFprHandle(),
-                            options.getFolderPriorityOrder(), options.getSourceDecoder(), fvdlMetadata, options.getAviatorTimeout());
+                            options.getFolderPriorityOrder(), options.getSourceDecoder(), fvdlMetadata);
                 Map<String, AuditResponse> responses = future.get();
                 responses.forEach((requestId, response) -> auditResponses.put(response.getIssueId(), response));
                 options.getLogger().progress("Audit completed");
