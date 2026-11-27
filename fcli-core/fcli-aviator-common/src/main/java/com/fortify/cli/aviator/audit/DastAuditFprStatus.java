@@ -17,5 +17,6 @@ public enum DastAuditFprStatus {
     AUDITED,
     PARTIALLY_AUDITED,
     SKIPPED,
-    FAILED
+    FAILED,
+    TIMEOUT
 }

@@ -25,27 +25,43 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Predicate;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.fortify.aviator.dastaudit.DastAuditClientMessage;
+import com.fortify.aviator.dastaudit.DastAuditDecision;
 import com.fortify.aviator.dastaudit.DastAuditInitResponse;
+import com.fortify.aviator.dastaudit.DastAuditResponse;
 import com.fortify.aviator.dastaudit.DastAuditServerMessage;
 import com.fortify.aviator.dastaudit.DastAuditServiceGrpc;
+import com.fortify.aviator.grpc.AuditResult;
 import com.fortify.aviator.grpc.AuditorResponse;
 import com.fortify.aviator.grpc.AuditorServiceGrpc;
+import com.fortify.aviator.grpc.CorrelationCandidateMatch;
+import com.fortify.aviator.grpc.CorrelationClientMessage;
+import com.fortify.aviator.grpc.CorrelationDecision;
 import com.fortify.aviator.grpc.CorrelationInitResponse;
+import com.fortify.aviator.grpc.CorrelationResponse;
 import com.fortify.aviator.grpc.CorrelationServerMessage;
 import com.fortify.aviator.grpc.CorrelationServiceGrpc;
+import com.fortify.aviator.grpc.CorrelationValidationResponse;
+import com.fortify.aviator.grpc.UserPromptRequest;
+import com.fortify.cli.aviator._common.exception.AviatorStreamTimeoutException;
+import com.fortify.cli.aviator.audit.model.AuditOutcome;
 import com.fortify.cli.aviator.audit.model.IssueData;
 import com.fortify.cli.aviator.audit.model.UserPrompt;
 import com.fortify.cli.aviator.config.IAviatorLogger;
@@ -350,20 +366,177 @@ class StreamInitializationTimeoutTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"none", "no-payload", "mismatch"})
+    void sastTimeoutSnapshotsOnlyCompletedAuditsAndStopsProcessing(String shape) throws Exception {
+        boolean completed = !"none".equals(shape);
+        var workers = Executors.newSingleThreadExecutor();
+        var caller = Executors.newSingleThreadExecutor();
+        try (var context = FcliExecutionContextHolder.pushNew();
+             var scheduler = new ManualScheduler();
+             var client = AviatorGrpcClientHelper.createClient("127.0.0.1:1", AviatorRequestPolicy.WAIT_FOR_READY)) {
+            var channel = new SilentChannel();
+            try (var processor = new AviatorStreamProcessor(client, LOGGER,
+                    AuditorServiceGrpc.newStub(channel), workers, scheduler, 30, 30,
+                    null, SourceDecoders.defaults(), null, Duration.ofSeconds(1))) {
+                var requests = new ArrayDeque<UserPrompt>();
+                for (int i = 1; i <= 3; i++) {
+                    requests.add(UserPrompt.builder().issueData(IssueData.builder().instanceID("SAST-" + i)
+                        .accuracy("").confidence("").impact("").likelihood("").probability("").build())
+                        .files(new ArrayList<>()).programmingLanguages(Set.of()).build());
+                }
+                var invocation = caller.submit(() -> processor.processBatchRequests(
+                    requests, "app", "build", "ssc-app", "version", "token", List.of()));
+                channel.next(UserPromptRequest.class, UserPromptRequest::hasInit);
+                channel.respond(AuditorResponse.newBuilder().setStatus("SUCCESS").setRequestId("init").build());
+                var first = channel.next(UserPromptRequest.class, UserPromptRequest::hasAudit).getAudit();
+                var second = channel.next(UserPromptRequest.class, UserPromptRequest::hasAudit).getAudit();
+                var late = channel.next(UserPromptRequest.class, UserPromptRequest::hasAudit).getAudit();
+                if (completed) {
+                    channel.respond(AuditorResponse.newBuilder().setStatus("SUCCESS")
+                        .setRequestId(first.getRequestId()).setIssueId("SAST-1")
+                        .setAuditResult(AuditResult.newBuilder().setTagValue("Exploitable")).build());
+                    var invalid = AuditorResponse.newBuilder().setStatus("SUCCESS")
+                        .setRequestId(second.getRequestId()).setIssueId("SAST-2");
+                    if ("mismatch".equals(shape)) {
+                        invalid.setIssueId("WRONG").setAuditResult(AuditResult.newBuilder().setTagValue("Exploitable"));
+                    }
+                    channel.respond(invalid.build());
+                }
+                Thread.sleep(1100);
+                scheduler.fireOverall();
+                var future = invocation.get(5, TimeUnit.SECONDS);
+                var error = assertThrows(CompletionException.class, future::join);
+                var partial = ((AviatorStreamTimeoutException) error.getCause()).getPartialResult(AuditOutcome.class);
+                assertEquals(completed ? Set.of("SAST-1") : Set.of(), partial.getAuditResponses().keySet());
+                assertTrue(channel.cancelled);
+                var taskField = AviatorStreamProcessor.class.getDeclaredField("processingTask");
+                taskField.setAccessible(true);
+                assertTrue(((Future<?>) taskField.get(processor)).isCancelled());
+                workers.submit(() -> {}).get(5, TimeUnit.SECONDS);
+                channel.respond(AuditorResponse.newBuilder().setStatus("SUCCESS")
+                    .setRequestId(late.getRequestId()).setIssueId("SAST-3")
+                    .setAuditResult(AuditResult.newBuilder().setTagValue("Exploitable")).build());
+                assertEquals(completed ? 1 : 0, partial.getAuditResponses().size(), "Late responses cannot alter the snapshot");
+                assertThrows(UnsupportedOperationException.class, () -> partial.getAuditResponses().clear());
+            }
+        } finally {
+            caller.shutdownNow();
+            workers.shutdownNow();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"success", "no-decision", "mismatch", "skipped", "failed"})
+    void dastTimeoutSnapshotsOnlyValidCompletedDecisions(String shape) throws Exception {
+        try (var scheduler = new ManualScheduler()) {
+            var channel = new SilentChannel();
+            try (var processor = new DastAuditStreamProcessor(LOGGER,
+                    DastAuditServiceGrpc.newStub(channel), scheduler, 0, Duration.ofSeconds(1))) {
+                var first = new DastIssue();
+                first.setId("DAST-1");
+                var second = new DastIssue();
+                second.setId("DAST-2");
+                var future = processor.process(DastAuditStreamConfig.builder().token("t").applicationName("app").build(),
+                    List.of(new DastAuditWorkItem(new DastSession(), first), new DastAuditWorkItem(new DastSession(), second)), 2);
+                channel.respond(DastAuditServerMessage.newBuilder().setInit(
+                    DastAuditInitResponse.newBuilder().setStatus("SUCCESS").setReservedQuota(2)).build());
+                var request = channel.next(DastAuditClientMessage.class, DastAuditClientMessage::hasAudit).getAudit();
+                var late = channel.next(DastAuditClientMessage.class, DastAuditClientMessage::hasAudit).getAudit();
+                var response = DastAuditResponse.newBuilder().setRequestId(request.getRequestId())
+                    .setDastIssueId("mismatch".equals(shape) ? "WRONG" : "DAST-1")
+                    .setStatus("skipped".equals(shape) ? "SKIPPED" : "failed".equals(shape) ? "FAILED" : "SUCCESS");
+                if (!"no-decision".equals(shape)) response.setDecision(DastAuditDecision.newBuilder().setTruePositive(true));
+                channel.respond(DastAuditServerMessage.newBuilder().setAudit(response).build());
+                Thread.sleep(1100);
+                scheduler.fireOverall();
+                var error = assertThrows(CompletionException.class, future::join);
+                var partial = ((AviatorStreamTimeoutException) error.getCause()).getPartialResult(DastAuditStreamResult.class);
+                assertEquals("success".equals(shape) ? 1 : 0, partial.results().size());
+                assertEquals(2, partial.reservedQuota());
+                assertTrue(channel.cancelled);
+                channel.respond(DastAuditServerMessage.newBuilder().setAudit(DastAuditResponse.newBuilder()
+                    .setRequestId(late.getRequestId()).setStatus("SUCCESS").setDecision(DastAuditDecision.newBuilder())).build());
+                assertEquals("success".equals(shape) ? 1 : 0, partial.results().size());
+                assertThrows(UnsupportedOperationException.class, () -> partial.results().clear());
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"confirmed", "rejected", "no-decision", "failed-with-decision", "mismatch", "no-sast", "candidate"})
+    void correlationTimeoutPersistsOnlyFinalSuccessfulValidationDecisions(String shape) throws Exception {
+        try (var scheduler = new ManualScheduler()) {
+            var channel = new SilentChannel();
+            try (var processor = new CorrelationStreamProcessor(null, LOGGER,
+                    CorrelationServiceGrpc.newStub(channel), scheduler, 0, 30, Duration.ofSeconds(1))) {
+                var first = new DastIssue();
+                first.setId("DAST-1");
+                first.setSessionUrl("https://example.com");
+                var second = new DastIssue();
+                second.setId("DAST-2");
+                second.setSessionUrl(first.getSessionUrl());
+                var sasts = new ArrayList<Vulnerability>();
+                sasts.add(Vulnerability.builder().instanceID("SAST-1").build());
+                if ("candidate".equals(shape)) sasts.add(Vulnerability.builder().instanceID("SAST-2").build());
+                var bucket = new CorrelationStreamProcessor.CorrelationBucketData("SQL Injection", sasts, List.of(first, second));
+                var future = processor.processCorrelation(
+                    new CorrelationStreamConfig("t", "app", null, null, null), List.of(bucket), "scan");
+                channel.respond(CorrelationServerMessage.newBuilder().setInit(
+                    CorrelationInitResponse.newBuilder().setStatus("SUCCESS")).build());
+                var request = channel.next(CorrelationClientMessage.class, CorrelationClientMessage::hasCorrelation).getCorrelation();
+                channel.respond(CorrelationServerMessage.newBuilder().setCorrelation(CorrelationResponse.newBuilder()
+                    .setRequestId(request.getRequestId()).setSastId("SAST-1").setStatus("OK")
+                    .addMatches(CorrelationCandidateMatch.newBuilder().setUrl(first.getSessionUrl()))).build());
+                CorrelationValidationResponse late = null;
+                if (!"candidate".equals(shape)) {
+                    var validation = channel.next(CorrelationClientMessage.class, CorrelationClientMessage::hasValidation).getValidation();
+                    var pending = channel.next(CorrelationClientMessage.class, CorrelationClientMessage::hasValidation).getValidation();
+                    var response = CorrelationValidationResponse.newBuilder().setRequestId(validation.getRequestId())
+                        .setSastId("SAST-1").setStatus("failed-with-decision".equals(shape) ? "FAILED" : "OK");
+                    if ("mismatch".equals(shape)) response.setDastId("WRONG");
+                    if ("no-sast".equals(shape)) response.clearSastId();
+                    if (!"no-decision".equals(shape)) response.setDecision(CorrelationDecision.newBuilder()
+                        .setConfirmed("confirmed".equals(shape)));
+                    channel.respond(CorrelationServerMessage.newBuilder().setValidation(response).build());
+                    late = CorrelationValidationResponse.newBuilder().setRequestId(pending.getRequestId())
+                        .setSastId("SAST-1").setStatus("OK").setDecision(CorrelationDecision.newBuilder().setConfirmed(true)).build();
+                }
+                Thread.sleep(1100);
+                scheduler.fireOverall();
+                var error = assertThrows(CompletionException.class, future::join);
+                var partial = ((AviatorStreamTimeoutException) error.getCause()).getPartialResult(CorrelationResult.class);
+                int confirmed = "confirmed".equals(shape) ? 1 : 0;
+                int rejected = "rejected".equals(shape) ? 1 : 0;
+                assertEquals(confirmed, partial.confirmedPairs().size());
+                assertEquals(rejected, partial.rejectedPairs().size());
+                assertEquals(List.of("no-decision", "failed-with-decision", "mismatch", "no-sast").contains(shape) ? 1 : 0,
+                    partial.failedValidationResponses());
+                assertTrue(channel.cancelled);
+                if (late != null) channel.respond(CorrelationServerMessage.newBuilder().setValidation(late).build());
+                assertEquals(confirmed, partial.confirmedPairs().size());
+                assertEquals(rejected, partial.rejectedPairs().size());
+            }
+        }
+    }
+
     private static final class ManualScheduler extends ScheduledThreadPoolExecutor implements AutoCloseable {
         private final Map<Long, Runnable> tasks = new ConcurrentHashMap<>();
         private final CountDownLatch armed = new CountDownLatch(1);
         private final CountDownLatch initializationArmed = new CountDownLatch(1);
+        private Runnable firstTask;
         ManualScheduler() { super(1); }
         @Override
         public ScheduledFuture<?> schedule(Runnable command, long delay, TimeUnit unit) {
             long delayNanos = unit.toNanos(delay);
+            if (firstTask == null) firstTask = command;
             tasks.put(delayNanos, command);
             armed.countDown();
             if (delayNanos == TimeUnit.SECONDS.toNanos(30)) initializationArmed.countDown();
             return super.schedule(command, 1, TimeUnit.DAYS);
         }
         void fire() { fire(Duration.ofSeconds(30)); }
+        void fireOverall() { firstTask.run(); }
         void fire(Duration delay) {
             long target = delay.toNanos();
             tasks.entrySet().stream()
@@ -384,6 +557,7 @@ class StreamInitializationTimeoutTest {
         private final CountDownLatch started = new CountDownLatch(1);
         private final CountDownLatch sent = new CountDownLatch(1);
         private int messages;
+        private final BlockingQueue<Object> requests = new LinkedBlockingQueue<>();
         @Override
         public String authority() { return "test"; }
         @Override
@@ -401,9 +575,17 @@ class StreamInitializationTimeoutTest {
                     listener.onClose(Status.CANCELLED.withCause(cause), new Metadata());
                 }
                 public void halfClose() {}
-                public void sendMessage(ReqT message) { messages++; sent.countDown(); }
+                public void sendMessage(ReqT message) { requests.add(message); messages++; sent.countDown(); }
             };
         }
         void respond(Object response) { listener.onMessage(response); }
+        <T> T next(Class<T> type, Predicate<T> filter) throws InterruptedException {
+            long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (System.nanoTime() < until) {
+                var message = requests.poll(100, TimeUnit.MILLISECONDS);
+                if (type.isInstance(message) && filter.test(type.cast(message))) return type.cast(message);
+            }
+            throw new AssertionError("Expected request not received: " + type.getSimpleName());
+        }
     }
 }

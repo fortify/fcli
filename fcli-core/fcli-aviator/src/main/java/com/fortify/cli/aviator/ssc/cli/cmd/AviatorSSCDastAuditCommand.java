@@ -131,11 +131,17 @@ public class AviatorSSCDastAuditCommand extends AbstractSSCJsonNodeOutputCommand
         ObjectNode output = buildOutput(appVersion, result, null);
         String artifactId = null;
         if (uploadRequired) {
-            UploadResult upload = uploadAuditedDastFprToSSC(
-                unirest, appVersion, downloadedFpr, logger, tagMappingConfig, progressWriter);
+            UploadResult upload;
+            try {
+                upload = uploadAuditedDastFprToSSC(
+                    unirest, appVersion, downloadedFpr, logger, tagMappingConfig, progressWriter);
+            } catch (RuntimeException e) {
+                if (result.status() != DastAuditFprStatus.TIMEOUT) throw e;
+                upload = new UploadResult(null, "Partial-result upload failed: " + e.getMessage());
+            }
             AviatorSSCAuditHelper.setUploadResult(output, upload);
             artifactId = upload.artifactId();
-            if (artifactId == null) {
+            if (artifactId == null && result.status() != DastAuditFprStatus.TIMEOUT) {
                 actionResult = AviatorSSCAuditHelper.AUDITED_NOT_UPLOADED;
             }
         }

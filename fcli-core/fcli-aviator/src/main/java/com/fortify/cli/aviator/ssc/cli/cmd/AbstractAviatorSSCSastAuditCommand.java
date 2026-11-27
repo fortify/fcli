@@ -327,7 +327,14 @@ abstract class AbstractAviatorSSCSastAuditCommand extends AbstractSSCJsonNodeOut
         ObjectNode result = AviatorSSCAuditHelper.buildResultNode(av, null, action);
         AviatorSSCAuditHelper.setAuditStats(result, auditResult);
         if (auditResult.getUpdatedFile() != null && !"SKIPPED".equals(action) && !"FAILED".equals(action)) {
-            AviatorSSCAuditHelper.setUploadResult(result, uploadAuditedFprToSSC(unirest, downloadedFprPath, av, logger));
+            UploadResult upload;
+            try {
+                upload = uploadAuditedFprToSSC(unirest, downloadedFprPath, av, logger);
+            } catch (RuntimeException e) {
+                if (!"TIMEOUT".equals(action)) throw e;
+                upload = new UploadResult(null, "Partial-result upload failed: " + e.getMessage());
+            }
+            AviatorSSCAuditHelper.setUploadResult(result, upload);
         }
 
         return result;
