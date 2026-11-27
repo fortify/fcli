@@ -12,6 +12,7 @@
  */
 package com.fortify.cli.aviator.grpc;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -51,6 +52,7 @@ import com.fortify.cli.aviator.audit.SourceCodeEnricher;
 import com.fortify.cli.aviator.audit.model.AuditResponse;
 import com.fortify.cli.aviator.audit.model.AuditResponse.AuditSkipReason;
 import com.fortify.cli.aviator.audit.model.UserPrompt;
+import com.fortify.cli.aviator.config.AviatorTimeout;
 import com.fortify.cli.aviator.config.IAviatorLogger;
 import com.fortify.cli.aviator.util.Constants;
 import com.fortify.cli.common.exception.FcliSimpleException;
@@ -75,6 +77,7 @@ class AviatorStreamProcessor implements AutoCloseable {
     private final ScheduledExecutorService pingScheduler;
     private final long pingIntervalSeconds;
     private final long defaultTimeoutSeconds;
+    private final Duration streamTimeout;
 
     private final Map<String, RequestMetrics> requestMetricsMap = new ConcurrentHashMap<>();
     private final Map<String, RequestWrapper> inflightRequests = new ConcurrentHashMap<>();
@@ -98,6 +101,8 @@ class AviatorStreamProcessor implements AutoCloseable {
     private final AtomicInteger lastProcessed = new AtomicInteger(0);
     private CountDownLatch streamLatch;
     private volatile Future<?> processingTask;
+    private volatile ClientCallStreamObserver<UserPromptRequest> activeRequestStream;
+    private volatile StreamDeadline<Map<String, AuditResponse>> activeResultFuture;
     private final Object retryLock = new Object();
     private final FprHandle fprHandle;
     private final ISourceDecoder sourceDecoder;
@@ -110,6 +115,14 @@ class AviatorStreamProcessor implements AutoCloseable {
             ExecutorService processingExecutor, ScheduledExecutorService pingScheduler, long pingIntervalSeconds,
             long defaultTimeoutSeconds, FprHandle fprHandle, ISourceDecoder sourceDecoder,
             FVDLMetadata fvdlMetadata) {
+        this(client, logger, asyncStub, processingExecutor, pingScheduler, pingIntervalSeconds,
+            defaultTimeoutSeconds, fprHandle, sourceDecoder, fvdlMetadata, AviatorTimeout.DEFAULT);
+    }
+
+    AviatorStreamProcessor(AviatorGrpcClient client, IAviatorLogger logger, AuditorServiceGrpc.AuditorServiceStub asyncStub,
+            ExecutorService processingExecutor, ScheduledExecutorService pingScheduler, long pingIntervalSeconds,
+            long defaultTimeoutSeconds, FprHandle fprHandle, ISourceDecoder sourceDecoder,
+            FVDLMetadata fvdlMetadata, Duration streamTimeout) {
         this.client = client;
         this.logger = logger;
         this.asyncStub = asyncStub;
@@ -117,6 +130,7 @@ class AviatorStreamProcessor implements AutoCloseable {
         this.pingScheduler = pingScheduler;
         this.pingIntervalSeconds = pingIntervalSeconds;
         this.defaultTimeoutSeconds = defaultTimeoutSeconds;
+        this.streamTimeout = AviatorTimeout.requirePositive(streamTimeout);
         this.fprHandle = fprHandle;
         this.sourceDecoder = Objects.requireNonNull(sourceDecoder, "sourceDecoder");
         this.fvdlMetadata = fvdlMetadata;
@@ -140,7 +154,19 @@ class AviatorStreamProcessor implements AutoCloseable {
 
         final int totalRequests = processingQueue.size();
         logger.info("Starting processing - Total Issues: " + totalRequests);
-        final CompletableFuture<Map<String, AuditResponse>> resultFuture = new CompletableFuture<>();
+        final var resultFuture = new StreamDeadline<Map<String, AuditResponse>>(
+            streamTimeout, "Aviator audit", pingScheduler, System::nanoTime);
+        activeResultFuture = resultFuture;
+        resultFuture.whenComplete((result, error) -> {
+            if (error == null) return;
+            stopPingPong();
+            if (processingTask != null) processingTask.cancel(true);
+            var requestStream = activeRequestStream;
+            if (requestStream != null) requestStream.cancel("Aviator audit timed out", error);
+            if (requestHandler != null && !requestHandler.isCompleted()) requestHandler.sendError(error);
+            if (streamLatch != null) streamLatch.countDown();
+        });
+        resultFuture.arm();
         final Map<String, AuditResponse> responses = new ConcurrentHashMap<>();
         final AtomicInteger processedRequests = new AtomicInteger(0);
 
@@ -320,11 +346,16 @@ class AviatorStreamProcessor implements AutoCloseable {
 
             @Override
             public void beforeStart(ClientCallStreamObserver<UserPromptRequest> requestStream) {
+                activeRequestStream = requestStream;
                 requestHandler.initialize(requestStream);
+                if (resultFuture.isDone()) {
+                    requestStream.cancel("Aviator audit has already ended", null);
+                }
             }
 
             @Override
             public void onNext(AuditorResponse response) {
+                if (resultFuture.isDone()) return;
                 logger.info("Received response - Status: " + response.getStatus() + ", RequestId: " + response.getRequestId());
 
                 if ("PONG".equals(response.getStatus())) {
@@ -440,6 +471,10 @@ class AviatorStreamProcessor implements AutoCloseable {
 
             @Override
             public void onError(Throwable t) {
+                if (resultFuture.isDone()) {
+                    streamLatch.countDown();
+                    return;
+                }
                 boolean initializationExpired = initializationTimeout.isExpired();
                 initializationTimeout.close();
                 initLatch.countDown();
@@ -1093,7 +1128,11 @@ class AviatorStreamProcessor implements AutoCloseable {
         if (initializationTimeout != null) initializationTimeout.close();
         stopPingPong();
         if (requestHandler != null && !requestHandler.isCompleted()) {
-            requestHandler.complete();  // Flush remaining requests
+            if (activeResultFuture != null && activeResultFuture.isCompletedExceptionally()) {
+                requestHandler.sendError(new AviatorTechnicalException("Aviator audit stream failed"));
+            } else {
+                requestHandler.complete();  // Flush remaining requests
+            }
         }
         if (streamLatch != null) {
             try {

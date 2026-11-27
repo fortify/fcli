@@ -28,8 +28,6 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
@@ -170,7 +168,7 @@ public class IssueAuditor {
                         client.processBatchRequests(promptsToAudit, projectName, fprInfo.getBuildId(), SSCApplicationName,
                             SSCApplicationVersion, options.getToken(), options.getFprHandle(),
                             options.getFolderPriorityOrder(), options.getSourceDecoder(), fvdlMetadata);
-                Map<String, AuditResponse> responses = future.get(500, TimeUnit.MINUTES);
+                Map<String, AuditResponse> responses = future.get();
                 responses.forEach((requestId, response) -> auditResponses.put(response.getIssueId(), response));
                 options.getLogger().progress("Audit completed");
             } catch (ExecutionException e) {
@@ -187,9 +185,6 @@ public class IssueAuditor {
                 } else {
                     throw new AviatorTechnicalException("Unexpected error during audit execution", cause);
                 }
-            } catch (TimeoutException e) {
-                options.getLogger().error("Audit failed due to timeout after 500 minutes");
-                throw new AviatorTechnicalException("Audit timed out after 500 minutes", e);
             } catch (InterruptedException e) {
                 options.getLogger().error("Audit failed due to interruption");
                 Thread.currentThread().interrupt();

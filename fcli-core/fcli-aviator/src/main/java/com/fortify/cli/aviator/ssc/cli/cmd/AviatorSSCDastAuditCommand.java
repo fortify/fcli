@@ -17,7 +17,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CompletionException;
-import java.util.concurrent.TimeUnit;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -67,8 +66,6 @@ import picocli.CommandLine.Option;
 @Command(name = "audit-dast")
 public class AviatorSSCDastAuditCommand extends AbstractSSCJsonNodeOutputCommand implements IActionCommandResultSupplier {
     private static final Logger LOG = LoggerFactory.getLogger(AviatorSSCDastAuditCommand.class);
-    // Same overall limit as the SAST audit (IssueAuditor), so large runs are not cut off mid-stream.
-    private static final long AUDIT_TIMEOUT_MINUTES = 500;
 
     @Getter @Mixin private OutputHelperMixins.DetailsNoQuery outputHelper;
     @Mixin private ProgressWriterFactoryMixin progressWriterFactoryMixin;
@@ -181,10 +178,8 @@ public class AviatorSSCDastAuditCommand extends AbstractSSCJsonNodeOutputCommand
                  logger, grpcClient.getDastAuditAsyncStub(), grpcClient.getPingScheduler(),
                  grpcClient.getPingIntervalSeconds());
              var fprHandle = new FprHandle(fprPath)) {
-            long timeout = Math.max(grpcClient.getDefaultTimeoutSeconds(), TimeUnit.MINUTES.toSeconds(AUDIT_TIMEOUT_MINUTES));
             return DastAuditFPR.audit(fprHandle, config, tagMappingConfig, (streamConfig, workItems, totalReported) ->
-                streamProcessor.process(streamConfig, workItems, totalReported)
-                    .orTimeout(timeout, TimeUnit.SECONDS));
+                streamProcessor.process(streamConfig, workItems, totalReported));
         } catch (CompletionException e) {
             throw e.getCause() instanceof Exception exception ? exception : e;
         }

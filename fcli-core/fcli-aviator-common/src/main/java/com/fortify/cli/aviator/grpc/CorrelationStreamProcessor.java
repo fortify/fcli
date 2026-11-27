@@ -12,6 +12,7 @@
  */
 package com.fortify.cli.aviator.grpc;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -50,6 +51,7 @@ import com.fortify.aviator.grpc.SastCodeLocation;
 import com.fortify.aviator.grpc.SastFindingContext;
 import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 import com.fortify.cli.aviator._common.exception.AviatorTechnicalException;
+import com.fortify.cli.aviator.config.AviatorTimeout;
 import com.fortify.cli.aviator.config.IAviatorLogger;
 import com.fortify.cli.aviator.grpc.CorrelationStreamState.CandidateMatch;
 import com.fortify.cli.aviator.util.Constants;
@@ -85,6 +87,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
     private final ScheduledExecutorService pingScheduler;
     private final long pingIntervalSeconds;
     private final long defaultTimeoutSeconds;
+    private final Duration streamTimeout;
 
     private RequestHandler<CorrelationClientMessage> requestHandler;
     private ScheduledFuture<?> pingTask;
@@ -105,6 +108,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
     private final Map<String, Integer> serverBusyAttempts = new ConcurrentHashMap<>();
     private volatile CompletableFuture<CorrelationResult> resultFuture;
     private volatile StreamInitializationTimeout initializationTimeout;
+    private volatile ClientCallStreamObserver<CorrelationClientMessage> activeRequestStream;
 
     /**
      * Keys of SAST–DAST pairs that were confirmed or rejected in a previous run.
@@ -119,12 +123,25 @@ public class CorrelationStreamProcessor implements AutoCloseable {
             ScheduledExecutorService pingScheduler,
             long pingIntervalSeconds,
             long defaultTimeoutSeconds) {
+        this(client, logger, asyncStub, pingScheduler, pingIntervalSeconds, defaultTimeoutSeconds,
+            AviatorTimeout.DEFAULT);
+    }
+
+    CorrelationStreamProcessor(
+            AviatorGrpcClient client,
+            IAviatorLogger logger,
+            CorrelationServiceGrpc.CorrelationServiceStub asyncStub,
+            ScheduledExecutorService pingScheduler,
+            long pingIntervalSeconds,
+            long defaultTimeoutSeconds,
+            Duration streamTimeout) {
         this.client = client;
         this.logger = logger;
         this.asyncStub = asyncStub;
         this.pingScheduler = pingScheduler;
         this.pingIntervalSeconds = pingIntervalSeconds;
         this.defaultTimeoutSeconds = defaultTimeoutSeconds;
+        this.streamTimeout = AviatorTimeout.requirePositive(streamTimeout);
     }
 
     /**
@@ -171,13 +188,24 @@ public class CorrelationStreamProcessor implements AutoCloseable {
 
         logger.info("Starting correlation stream — " + workItems.size() + " SAST findings to correlate");
 
-        CompletableFuture<CorrelationResult> resultFuture = new CompletableFuture<>();
+        StreamDeadline<CorrelationResult> resultFuture =
+            new StreamDeadline<>(streamTimeout, "Aviator correlation", pingScheduler, System::nanoTime);
         this.resultFuture = resultFuture;
         this.streamLatch = new CountDownLatch(1);
 
+        resultFuture.whenComplete((result, error) -> {
+            if (initializationTimeout != null) initializationTimeout.close();
+            stopPingPong();
+            if (error != null) {
+                var requestStream = activeRequestStream;
+                if (requestStream != null) requestStream.cancel("Aviator correlation timed out", error);
+                if (requestHandler != null && !requestHandler.isCompleted()) requestHandler.sendError(error);
+            }
+            streamLatch.countDown();
+        });
         initializationTimeout = new StreamInitializationTimeout(pingScheduler,
             () -> requestHandler.sendError(StreamInitializationTimeout.expiredError("Correlation")));
-        resultFuture.whenComplete((result, error) -> initializationTimeout.close());
+        resultFuture.arm();
         startStream(resultFuture, scanGuid);
 
         return resultFuture;
@@ -208,6 +236,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
     // ─── Stream lifecycle ──────────────────────────────────────────────
 
     private void startStream(CompletableFuture<CorrelationResult> resultFuture, String scanGuid) {
+        if (resultFuture.isDone()) return;
         requestHandler = new RequestHandler<>(state.streamId);
 
         StreamObserver<CorrelationClientMessage> requestObserver =
@@ -374,11 +403,15 @@ public class CorrelationStreamProcessor implements AutoCloseable {
 
         @Override
         public void beforeStart(ClientCallStreamObserver<CorrelationClientMessage> requestStream) {
-            // No special setup needed; RequestHandler manages the stream
+            activeRequestStream = requestStream;
+            if (resultFuture.isDone()) {
+                requestStream.cancel("Aviator correlation has already ended", null);
+            }
         }
 
         @Override
         public void onNext(CorrelationServerMessage message) {
+            if (resultFuture.isDone()) return;
             try {
                 switch (message.getResponseTypeCase()) {
                     case INIT -> handleInitResponse(message.getInit());
@@ -396,6 +429,10 @@ public class CorrelationStreamProcessor implements AutoCloseable {
         @Override
         public void onError(Throwable t) {
             stopPingPong();
+            if (resultFuture.isDone()) {
+                streamLatch.countDown();
+                return;
+            }
             if (initializationTimeout.isExpired()) {
                 resultFuture.completeExceptionally(StreamInitializationTimeout.expiredError("Correlation"));
                 streamLatch.countDown();
@@ -851,7 +888,11 @@ public class CorrelationStreamProcessor implements AutoCloseable {
         if (initializationTimeout != null) initializationTimeout.close();
         stopPingPong();
         if (requestHandler != null && !requestHandler.isCompleted()) {
-            requestHandler.complete();
+            if (resultFuture != null && (resultFuture.isCompletedExceptionally() || resultFuture.isCancelled())) {
+                requestHandler.sendError(new AviatorTechnicalException("Aviator correlation stream failed"));
+            } else {
+                requestHandler.complete();
+            }
         }
     }
 }

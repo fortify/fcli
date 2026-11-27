@@ -12,6 +12,7 @@
  */
 package com.fortify.cli.aviator.grpc;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -43,6 +44,7 @@ import com.fortify.aviator.dastaudit.DastAuditServiceGrpc;
 import com.fortify.aviator.dastaudit.DastAuditStreamInitRequest;
 import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 import com.fortify.cli.aviator._common.exception.AviatorTechnicalException;
+import com.fortify.cli.aviator.config.AviatorTimeout;
 import com.fortify.cli.aviator.config.IAviatorLogger;
 import com.fortify.cli.aviator.util.Constants;
 
@@ -61,6 +63,7 @@ public class DastAuditStreamProcessor implements AutoCloseable {
     private final DastAuditServiceGrpc.DastAuditServiceStub asyncStub;
     private final ScheduledExecutorService pingScheduler;
     private final long pingIntervalSeconds;
+    private final Duration streamTimeout;
     private final AtomicBoolean isPinging = new AtomicBoolean(false);
     private final AtomicBoolean isClosed = new AtomicBoolean(false);
     private final AtomicBoolean isRpcCompleted = new AtomicBoolean(false);
@@ -78,7 +81,7 @@ public class DastAuditStreamProcessor implements AutoCloseable {
     private List<DastAuditWorkItem> workItems;
     private int totalReportedIssues;
     private int lastRetryCompletedCount;
-    private CompletableFuture<DastAuditStreamResult> resultFuture;
+    private StreamDeadline<DastAuditStreamResult> resultFuture;
     private final List<DastAuditResult> results = Collections.synchronizedList(new ArrayList<>());
     private final Map<String, String> requestIssueIds = new ConcurrentHashMap<>();
     private final Map<String, String> requestIdsByIssue = new ConcurrentHashMap<>();
@@ -101,10 +104,20 @@ public class DastAuditStreamProcessor implements AutoCloseable {
             DastAuditServiceGrpc.DastAuditServiceStub asyncStub,
             ScheduledExecutorService pingScheduler,
             long pingIntervalSeconds) {
+        this(logger, asyncStub, pingScheduler, pingIntervalSeconds, AviatorTimeout.DEFAULT);
+    }
+
+    DastAuditStreamProcessor(
+            IAviatorLogger logger,
+            DastAuditServiceGrpc.DastAuditServiceStub asyncStub,
+            ScheduledExecutorService pingScheduler,
+            long pingIntervalSeconds,
+            Duration streamTimeout) {
         this.logger = logger;
         this.asyncStub = asyncStub;
         this.pingScheduler = pingScheduler;
         this.pingIntervalSeconds = pingIntervalSeconds;
+        this.streamTimeout = AviatorTimeout.requirePositive(streamTimeout);
     }
 
     public CompletableFuture<DastAuditStreamResult> process(
@@ -113,7 +126,7 @@ public class DastAuditStreamProcessor implements AutoCloseable {
             int totalReportedIssues) {
         this.config = config;
         this.totalReportedIssues = totalReportedIssues;
-        this.resultFuture = new CompletableFuture<>();
+        this.resultFuture = new StreamDeadline<>(streamTimeout, "Aviator DAST audit", pingScheduler, System::nanoTime);
         this.requestIdsByIssue.clear();
         this.completedRequestIds.clear();
         this.results.clear();
@@ -123,7 +136,18 @@ public class DastAuditStreamProcessor implements AutoCloseable {
         this.isClosed.set(false);
         this.quotaMetadataInitialized = false;
         initializeWorkItems(workItems);
-        resultFuture.whenComplete((result, error) -> closeInitializationTimeout());
+        resultFuture.whenComplete((result, error) -> {
+            closeInitializationTimeout();
+            if (error == null) return;
+            stopPingPong();
+            if (retryTask != null) retryTask.cancel(false);
+            var requestStream = activeRequestStream;
+            if (requestStream != null && !isRpcCompleted.get()) {
+                requestStream.cancel("Aviator DAST audit timed out", error);
+            }
+            if (requestHandler != null && !requestHandler.isCompleted()) requestHandler.sendError(error);
+        });
+        resultFuture.arm();
         startStream();
         return resultFuture;
     }
@@ -356,12 +380,17 @@ public class DastAuditStreamProcessor implements AutoCloseable {
 
         @Override
         public void beforeStart(ClientCallStreamObserver<DastAuditClientMessage> requestStream) {
-            if (isCurrent()) activeRequestStream = requestStream;
+            if (isCurrent()) {
+                activeRequestStream = requestStream;
+                if (resultFuture.isDone()) {
+                    requestStream.cancel("Aviator DAST audit has already ended", null);
+                }
+            }
         }
 
         @Override
         public void onNext(DastAuditServerMessage message) {
-            if (!isCurrent()) return;
+            if (!isCurrent() || resultFuture.isDone()) return;
             switch (message.getResponseTypeCase()) {
                 case INIT -> handleInit(message.getInit());
                 case AUDIT -> handleAudit(message.getAudit());
@@ -375,6 +404,7 @@ public class DastAuditStreamProcessor implements AutoCloseable {
         public void onError(Throwable throwable) {
             if (!isCurrent()) return;
             isRpcCompleted.set(true);
+            if (resultFuture.isDone()) return;
             if (attemptTimeout.isExpired()) {
                 stopPingPong();
                 completeExceptionally(StreamInitializationTimeout.expiredError("DAST audit"));
@@ -388,9 +418,9 @@ public class DastAuditStreamProcessor implements AutoCloseable {
             if (!isCurrent()) return;
             isRpcCompleted.set(true);
             stopPingPong();
+            if (resultFuture.isDone()) return;
             LOG.debug("DAST audit stream {} completed with {} terminal responses for {} submitted findings",
                 streamId, results.size(), workItems.size());
-            if (resultFuture.isDone()) return;
             if (!pendingIssueIds.isEmpty()) {
                 handleStreamError(Status.UNAVAILABLE
                     .withDescription("DAST audit stream completed before all findings received terminal responses")
