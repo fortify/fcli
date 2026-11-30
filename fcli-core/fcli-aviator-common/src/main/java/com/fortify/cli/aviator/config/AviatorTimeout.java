@@ -18,6 +18,7 @@ import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 
 public final class AviatorTimeout {
     public static final Duration DEFAULT = Duration.ofMinutes(500);
+    private static final Duration MAX_TIMEOUT = Duration.ofNanos(Long.MAX_VALUE);
 
     private AviatorTimeout() {}
 
@@ -25,10 +26,8 @@ public final class AviatorTimeout {
         if (timeout == null || timeout.isZero() || timeout.isNegative()) {
             throw new AviatorSimpleException("Aviator timeout must be a positive duration");
         }
-        try {
-            timeout.toNanos();
-        } catch (ArithmeticException e) {
-            throw new AviatorSimpleException("Aviator timeout is too large", e);
+        if (timeout.compareTo(MAX_TIMEOUT) > 0) {
+            throw new AviatorSimpleException("Aviator timeout is too large");
         }
         return timeout;
     }

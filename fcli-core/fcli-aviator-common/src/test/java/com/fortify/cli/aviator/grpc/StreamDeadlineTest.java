@@ -33,12 +33,24 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.jupiter.api.Test;
 
+import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 import com.fortify.cli.aviator._common.exception.AviatorStreamTimeoutException;
 import com.fortify.cli.aviator._common.exception.AviatorTechnicalException;
 
 import io.grpc.stub.ClientCallStreamObserver;
 
 class StreamDeadlineTest {
+    @Test
+    void acceptsMaximumNanosecondTimeoutAndRejectsLargerValues() {
+        var maximum = Duration.ofNanos(Long.MAX_VALUE);
+        var deadline = new StreamDeadline<Void>(maximum, "test", null, () -> 0);
+        assertTrue(deadline.isActive());
+
+        var error = assertThrows(AviatorSimpleException.class,
+            () -> new StreamDeadline<Void>(maximum.plusNanos(1), "test", null, () -> 0));
+        assertEquals("Aviator timeout is too large", error.getMessage());
+    }
+
     @Test
     void lateCompletionCannotBeatTheDeadlineAndSnapshotIsDetached() {
         var clock = new AtomicLong();
