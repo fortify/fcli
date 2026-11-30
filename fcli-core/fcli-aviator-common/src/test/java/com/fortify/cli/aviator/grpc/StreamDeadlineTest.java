@@ -103,6 +103,18 @@ class StreamDeadlineTest {
     }
 
     @Test
+    void exceptionalLateCompletionCannotReplaceTimeoutOrItsSnapshot() {
+        var clock = new AtomicLong();
+        var deadline = new StreamDeadline<Void>(Duration.ofNanos(10), "test", null, clock::get);
+        deadline.onTimeoutSnapshot(() -> List.of("accepted"));
+        clock.set(10);
+
+        assertFalse(deadline.completeExceptionally(new AviatorTechnicalException("late transport failure")));
+        var timeout = (AviatorStreamTimeoutException) assertThrows(CompletionException.class, deadline::join).getCause();
+        assertEquals(List.of("accepted"), timeout.getPartialResult(List.class));
+    }
+
+    @Test
     void unrelatedFailureIsNotTurnedIntoATimeout() {
         var deadline = new StreamDeadline<Void>(Duration.ofDays(1), "test", null, () -> 0);
         var original = new AviatorTechnicalException("not a timeout");

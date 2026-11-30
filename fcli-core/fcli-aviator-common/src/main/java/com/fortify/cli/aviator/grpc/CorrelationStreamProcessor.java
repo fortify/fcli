@@ -300,9 +300,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
 
         if (validationItems.isEmpty()) {
             logger.info("No candidates to validate. Completing stream.");
-            if (!resultFuture.isDone()) {
-                resultFuture.complete(createResultSnapshot());
-            }
+            completeSuccessfully();
             requestHandler.complete();
             streamLatch.countDown();
             return;
@@ -452,9 +450,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
             stopPingPong();
             state.currentPhase = CorrelationStreamState.Phase.COMPLETE;
             logger.info("Correlation stream completed — " + state.confirmedPairs.size() + " confirmed pairs");
-            if (!resultFuture.isDone()) {
-                resultFuture.complete(createResultSnapshot());
-            }
+            completeSuccessfully();
             streamLatch.countDown();
         }
     }
@@ -478,35 +474,37 @@ public class CorrelationStreamProcessor implements AutoCloseable {
     }
 
     private void handleCorrelationResponse(CorrelationResponse resp) {
-        if (!pendingCorrelationRequestIds.remove(resp.getRequestId())) {
-            LOG.warn("Ignoring correlation response for unknown or completed request {}", resp.getRequestId());
-            return;
+        int received;
+        synchronized (resultFuture) {
+            if (!resultFuture.isActive()) return;
+            if (!pendingCorrelationRequestIds.remove(resp.getRequestId())) {
+                LOG.warn("Ignoring correlation response for unknown or completed request {}", resp.getRequestId());
+                return;
+            }
+            if ("OK".equalsIgnoreCase(resp.getStatus()) || "SUCCESS".equalsIgnoreCase(resp.getStatus())) {
+                state.successfulCorrelations.incrementAndGet();
+                for (CorrelationCandidateMatch match : resp.getMatchesList()) {
+                    state.candidateMatches.add(new CandidateMatch(
+                        resp.getSastId(),
+                        match.getUrl(),
+                        match.getConfidence(),
+                        match.getRationale()
+                    ));
+                }
+            } else if ("SKIPPED".equalsIgnoreCase(resp.getStatus())) {
+                state.skippedCorrelations.incrementAndGet();
+                LOG.debug("Skipped correlation for SAST {}: {}", resp.getSastId(), resp.getNoCorrelationReason());
+            } else {
+                state.failedCorrelations.incrementAndGet();
+                LOG.debug("Non-OK correlation for SAST {}: {} — {}",
+                    resp.getSastId(), resp.getStatus(), resp.getNoCorrelationReason());
+            }
+            completeRequest(resp.getRequestId());
+            received = state.receivedCorrelations.incrementAndGet();
         }
-        completeRequest(resp.getRequestId());
-        int received = state.receivedCorrelations.incrementAndGet();
         LOG.debug("Correlation response {}/{} for SAST {}: status={}",
             received, state.totalCorrelationRequests, resp.getSastId(), resp.getStatus());
-
         logger.progress("Correlating " + received + " of " + state.totalCorrelationRequests + " SAST findings");
-
-        if ("OK".equalsIgnoreCase(resp.getStatus()) || "SUCCESS".equalsIgnoreCase(resp.getStatus())) {
-            state.successfulCorrelations.incrementAndGet();
-            for (CorrelationCandidateMatch match : resp.getMatchesList()) {
-                state.candidateMatches.add(new CandidateMatch(
-                    resp.getSastId(),
-                    match.getUrl(),
-                    match.getConfidence(),
-                    match.getRationale()
-                ));
-            }
-        } else if ("SKIPPED".equalsIgnoreCase(resp.getStatus())) {
-            state.skippedCorrelations.incrementAndGet();
-            LOG.debug("Skipped correlation for SAST {}: {}", resp.getSastId(), resp.getNoCorrelationReason());
-        } else {
-            state.failedCorrelations.incrementAndGet();
-            LOG.debug("Non-OK correlation for SAST {}: {} — {}",
-                resp.getSastId(), resp.getStatus(), resp.getNoCorrelationReason());
-        }
         onCorrelationRequestFinished(received);
     }
 
@@ -521,27 +519,21 @@ public class CorrelationStreamProcessor implements AutoCloseable {
     }
 
     private void handleValidationResponse(CorrelationValidationResponse resp, String scanGuid) {
-        if (!pendingValidationRequestIds.remove(resp.getRequestId())) {
-            LOG.warn("Ignoring validation response for unknown or completed request {}", resp.getRequestId());
-            return;
-        }
-        var request = requestMessages.get(resp.getRequestId());
-        completeRequest(resp.getRequestId());
-        int received = state.receivedValidations.incrementAndGet();
-        LOG.info("Validation response {}/{} for SAST {}: confirmed={}",
-            received, state.totalValidationRequests, resp.getSastId(),
-            resp.hasDecision() && resp.getDecision().getConfirmed());
-
-        logger.progress("Validating " + received + " of " + state.totalValidationRequests + " correlation candidates");
-
-        String dastIssueId = findDastIssueIdForValidation(resp);
-        boolean successful = "OK".equalsIgnoreCase(resp.getStatus()) || "SUCCESS".equalsIgnoreCase(resp.getStatus());
-        String expectedDastId = validationRequestToDastId.remove(resp.getRequestId());
-        boolean validPair = request != null && request.hasValidation()
-            && resp.getSastId().equals(request.getValidation().getSastFinding().getInstanceId())
-            && !resp.getSastId().isEmpty() && dastIssueId != null && !dastIssueId.isEmpty()
-            && dastIssueId.equals(expectedDastId);
+        int received;
         synchronized (resultFuture) {
+            if (!resultFuture.isActive()) return;
+            if (!pendingValidationRequestIds.contains(resp.getRequestId())) {
+                LOG.warn("Ignoring validation response for unknown or completed request {}", resp.getRequestId());
+                return;
+            }
+            var request = requestMessages.get(resp.getRequestId());
+            String dastIssueId = findDastIssueIdForValidation(resp);
+            boolean successful = "OK".equalsIgnoreCase(resp.getStatus()) || "SUCCESS".equalsIgnoreCase(resp.getStatus());
+            String expectedDastId = validationRequestToDastId.get(resp.getRequestId());
+            boolean validPair = request != null && request.hasValidation()
+                && resp.getSastId().equals(request.getValidation().getSastFinding().getInstanceId())
+                && !resp.getSastId().isEmpty() && dastIssueId != null && !dastIssueId.isEmpty()
+                && dastIssueId.equals(expectedDastId);
             if (!resultFuture.isActive()) return;
             if (successful && resp.hasDecision() && validPair) {
                 var pair = new CorrelatedPair(
@@ -555,7 +547,15 @@ public class CorrelationStreamProcessor implements AutoCloseable {
             } else {
                 state.failedValidations.incrementAndGet();
             }
+            pendingValidationRequestIds.remove(resp.getRequestId());
+            validationRequestToDastId.remove(resp.getRequestId());
+            completeRequest(resp.getRequestId());
+            received = state.receivedValidations.incrementAndGet();
         }
+        LOG.info("Validation response {}/{} for SAST {}: confirmed={}",
+            received, state.totalValidationRequests, resp.getSastId(),
+            resp.hasDecision() && resp.getDecision().getConfirmed());
+        logger.progress("Validating " + received + " of " + state.totalValidationRequests + " correlation candidates");
         onValidationRequestFinished(received);
     }
 
@@ -565,13 +565,19 @@ public class CorrelationStreamProcessor implements AutoCloseable {
                 state.confirmedPairs.size() + " confirmed pairs, " +
                 state.rejectedPairs.size() + " rejected pairs, " +
                 state.failedValidations.get() + " failed.");
-            if (!resultFuture.isDone()) {
-                resultFuture.complete(createResultSnapshot());
-            }
+            completeSuccessfully();
             requestHandler.complete();
             streamLatch.countDown();
         }
         sendQueuedRequests();
+    }
+
+    private void completeSuccessfully() {
+        synchronized (resultFuture) {
+            if (!resultFuture.isDone()) {
+                resultFuture.complete(createResultSnapshot());
+            }
+        }
     }
 
     private void handleErrorResponse(CorrelationErrorResponse resp,
@@ -580,20 +586,33 @@ public class CorrelationStreamProcessor implements AutoCloseable {
         if (ServerBusyBackoff.isServerBusy(resp.getStatus()) && scheduleServerBusyRetry(requestId)) {
             return;
         }
-        if (pendingCorrelationRequestIds.remove(requestId)) {
-            completeRequest(requestId);
-            state.failedCorrelations.incrementAndGet();
-            int received = state.receivedCorrelations.incrementAndGet();
+        int received;
+        boolean correlation;
+        boolean validation;
+        synchronized (resultFuture) {
+            if (!this.resultFuture.isActive()) return;
+            correlation = pendingCorrelationRequestIds.remove(requestId);
+            validation = !correlation && pendingValidationRequestIds.remove(requestId);
+            if (correlation) {
+                completeRequest(requestId);
+                state.failedCorrelations.incrementAndGet();
+                received = state.receivedCorrelations.incrementAndGet();
+            } else if (validation) {
+                completeRequest(requestId);
+                // Not recorded as rejected, so the pair is retried on the next run
+                state.failedValidations.incrementAndGet();
+                received = state.receivedValidations.incrementAndGet();
+            } else {
+                received = 0;
+            }
+        }
+        if (correlation) {
             LOG.warn("Correlation request {} failed: {} — {}", requestId, resp.getStatus(), resp.getStatusMessage());
             logger.progress("Correlating " + received + " of " + state.totalCorrelationRequests + " SAST findings");
             onCorrelationRequestFinished(received);
             return;
         }
-        if (pendingValidationRequestIds.remove(requestId)) {
-            completeRequest(requestId);
-            // Not recorded as rejected, so the pair is retried on the next run
-            state.failedValidations.incrementAndGet();
-            int received = state.receivedValidations.incrementAndGet();
+        if (validation) {
             LOG.warn("Validation request {} failed: {} — {}", requestId, resp.getStatus(), resp.getStatusMessage());
             logger.progress("Validating " + received + " of " + state.totalValidationRequests + " correlation candidates");
             onValidationRequestFinished(received);

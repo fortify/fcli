@@ -428,7 +428,7 @@ class AviatorStreamProcessor implements AutoCloseable {
                     currentBackoff.set(1);
                 }
 
-                RequestWrapper completedWrapper = inflightRequests.remove(response.getRequestId());
+                RequestWrapper completedWrapper = inflightRequests.get(response.getRequestId());
                 if (completedWrapper == null) {
                     if (!isInitialized.get()) {
                         if ("SUCCESS".equals(response.getStatus())) {
@@ -467,8 +467,24 @@ class AviatorStreamProcessor implements AutoCloseable {
                 }
 
                 String instanceId = completedWrapper.userPrompt.getIssueData().getInstanceID();
-                currentStreamState.processedIssueIds.add(instanceId);
-                currentStreamState.pendingIssueIds.remove(instanceId);
+                int completed;
+                synchronized (resultFuture) {
+                    if (!activeResultFuture.isActive() || attemptFinished.isDone() || attemptHandler != requestHandler) return;
+                    if (inflightRequests.get(response.getRequestId()) != completedWrapper) return;
+                    AuditResponse auditResponse = GrpcUtil.convertToAuditResponse(response);
+                    if (!activeResultFuture.isActive()) return;
+                    responses.put(instanceId, auditResponse);
+                    if ("SUCCESS".equalsIgnoreCase(response.getStatus()) && response.hasAuditResult()
+                            && instanceId.equals(response.getIssueId())) {
+                        completedAuditResponses.put(instanceId, auditResponse);
+                    }
+                    inflightRequests.remove(response.getRequestId());
+                    currentStreamState.processedIssueIds.add(instanceId);
+                    currentStreamState.pendingIssueIds.remove(instanceId);
+                    completed = processedRequests.incrementAndGet();
+                    decrementOutstanding(completedWrapper);
+                    requestSemaphore.release();
+                }
 
                 RequestMetrics metrics = requestMetricsMap.remove(response.getRequestId());
                 if (metrics != null) {
@@ -476,20 +492,6 @@ class AviatorStreamProcessor implements AutoCloseable {
                     logger.info("Request {} ({}) completed with status {} in {}ms",
                             response.getRequestId(), instanceId, response.getStatus(), metrics.getDuration());
                 }
-
-                decrementOutstanding(completedWrapper);
-                requestSemaphore.release();
-
-                AuditResponse auditResponse = GrpcUtil.convertToAuditResponse(response);
-                synchronized (resultFuture) {
-                    if (!activeResultFuture.isActive()) return;
-                    responses.put(instanceId, auditResponse);
-                    if ("SUCCESS".equalsIgnoreCase(response.getStatus()) && response.hasAuditResult()
-                            && instanceId.equals(response.getIssueId())) {
-                        completedAuditResponses.put(instanceId, auditResponse);
-                    }
-                }
-                int completed = processedRequests.incrementAndGet();
 
                 logger.progress("Processed " + completed + " out of " + currentStreamState.actualIssuesCount + " issues");
 
@@ -895,10 +897,14 @@ class AviatorStreamProcessor implements AutoCloseable {
             }
         }
 
-        if (!resultFuture.isDone() && !attemptFinished.isDone()
-                && (processedRequests.get() >= totalRequests || (processingQueue.isEmpty() && outstandingRequests.get() == 0))) {
+        boolean completed;
+        synchronized (resultFuture) {
+            completed = !resultFuture.isDone() && !attemptFinished.isDone()
+                && (processedRequests.get() >= totalRequests || (processingQueue.isEmpty() && outstandingRequests.get() == 0))
+                && resultFuture.complete(responses);
+        }
+        if (completed) {
             logger.info("All requests have been accounted for. Completing operation and closing stream.");
-            resultFuture.complete(responses);
             if (requestHandler != null && !requestHandler.isCompleted()) {
                 requestHandler.complete();
             }
