@@ -126,7 +126,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
             AviatorTimeout.DEFAULT);
     }
 
-    CorrelationStreamProcessor(
+    public CorrelationStreamProcessor(
             AviatorGrpcClient client,
             IAviatorLogger logger,
             CorrelationServiceGrpc.CorrelationServiceStub asyncStub,

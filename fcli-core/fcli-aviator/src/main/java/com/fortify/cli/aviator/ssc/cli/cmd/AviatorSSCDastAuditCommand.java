@@ -32,10 +32,12 @@ import com.fortify.cli.aviator.audit.DastAuditFprStatus;
 import com.fortify.cli.aviator.config.AviatorLoggerImpl;
 import com.fortify.cli.aviator.config.IAviatorLogger;
 import com.fortify.cli.aviator.config.TagMappingConfig;
+import com.fortify.cli.aviator.grpc.AviatorGrpcClient;
 import com.fortify.cli.aviator.grpc.AviatorGrpcClientHelper;
 import com.fortify.cli.aviator.grpc.AviatorRequestPolicy;
 import com.fortify.cli.aviator.grpc.DastAuditStreamConfig;
 import com.fortify.cli.aviator.grpc.DastAuditStreamProcessor;
+import com.fortify.cli.aviator.ssc.cli.mixin.AviatorTimeoutMixin;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCAttributeHelper;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCAuditHelper;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCFprFilterHelper;
@@ -72,6 +74,7 @@ public class AviatorSSCDastAuditCommand extends AbstractSSCJsonNodeOutputCommand
     @Mixin private SSCAppVersionResolverMixin.RequiredOption appVersionResolver;
     @Mixin private AviatorUserSessionDescriptorSupplier sessionDescriptorSupplier;
     @Mixin private SSCAppVersionRefreshOptions refreshOptions;
+    @Mixin private AviatorTimeoutMixin aviatorTimeout;
     @Option(names = {"--app"}) private String appName;
     @Option(names = {"--tag-mapping"}) private String tagMapping;
 
@@ -180,15 +183,18 @@ public class AviatorSSCDastAuditCommand extends AbstractSSCJsonNodeOutputCommand
             .sscApplicationVersion(appVersion.getVersionName())
             .build();
         try (var grpcClient = AviatorGrpcClientHelper.createClient(session.getAviatorUrl(), logger, 30, AviatorRequestPolicy.WAIT_FOR_READY);
-             var streamProcessor = new DastAuditStreamProcessor(
-                 logger, grpcClient.getDastAuditAsyncStub(), grpcClient.getPingScheduler(),
-                 grpcClient.getPingIntervalSeconds());
+             var streamProcessor = createStreamProcessor(grpcClient, logger);
              var fprHandle = new FprHandle(fprPath)) {
             return DastAuditFPR.audit(fprHandle, config, tagMappingConfig, (streamConfig, workItems, totalReported) ->
                 streamProcessor.process(streamConfig, workItems, totalReported));
         } catch (CompletionException e) {
             throw e.getCause() instanceof Exception exception ? exception : e;
         }
+    }
+
+    DastAuditStreamProcessor createStreamProcessor(AviatorGrpcClient grpcClient, IAviatorLogger logger) {
+        return new DastAuditStreamProcessor(logger, grpcClient.getDastAuditAsyncStub(), grpcClient.getPingScheduler(),
+            grpcClient.getPingIntervalSeconds(), aviatorTimeout.getTimeout());
     }
 
     ObjectNode buildOutput(

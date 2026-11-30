@@ -29,6 +29,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 
 import org.junit.jupiter.api.Test;
@@ -56,7 +57,6 @@ import com.fortify.aviator.grpc.CorrelationServiceGrpc;
 import com.fortify.aviator.grpc.CorrelationValidationResponse;
 import com.fortify.aviator.grpc.UserPromptRequest;
 import com.fortify.cli.aviator._common.exception.AviatorStreamTimeoutException;
-import com.fortify.cli.aviator._common.exception.AviatorTechnicalException;
 import com.fortify.cli.aviator.audit.model.IssueData;
 import com.fortify.cli.aviator.audit.model.UserPrompt;
 import com.fortify.cli.aviator.config.IAviatorLogger;
@@ -87,9 +87,9 @@ class StreamResponseAcceptanceTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"audit", "skipped", "failed", "timeout"})
-    void finalDastResponseIsPublishedBeforeConcurrentSendFailureCanCompleteTheStream(String shape) throws Exception {
-        var channel = new TestChannel(true);
-        var callbacks = Executors.newSingleThreadExecutor();
+    void finalDastResponseIsPublishedBeforeConcurrentStreamFailureCanCompleteTheStream(String shape) throws Exception {
+        var channel = new TestChannel();
+        var callbacks = Executors.newFixedThreadPool(2);
         var log = (Logger) LoggerFactory.getLogger(DastAuditStreamProcessor.class);
         var previousLevel = log.getLevel();
         var gate = new ResponseGate();
@@ -114,14 +114,19 @@ class StreamResponseAcceptanceTest {
                     .setRequestId(request.getRequestId()).setStatus("skipped".equals(shape) ? "SKIPPED" : "FAILED")).build();
             var callback = callbacks.submit(() -> channel.respond(response));
             assertTrue(gate.entered.await(5, TimeUnit.SECONDS));
-            channel.releaseSend.countDown();
-            awaitFailureCompletionOrBlockedAcceptance(channel, future);
+            var failureThread = new AtomicReference<Thread>();
+            var failure = callbacks.submit(() -> {
+                failureThread.set(Thread.currentThread());
+                channel.fail(Status.UNAVAILABLE.withDescription("Injected concurrent stream failure"));
+            });
+            awaitFailureCompletionOrBlockedAcceptance(failureThread, future);
             if (future.isDone()) assertEquals(1, future.join().results().size(), "Premature success lost the final response");
-            assertFalse(future.isDone(), "Send failure must not publish an incomplete success during response acceptance");
+            assertFalse(future.isDone(), "Stream failure must not publish an incomplete success during response acceptance");
             if ("timeout".equals(shape)) {
                 Thread.sleep(1100);
                 gate.release.countDown();
                 callback.get(5, TimeUnit.SECONDS);
+                failure.get(5, TimeUnit.SECONDS);
                 var error = assertThrows(ExecutionException.class, () -> future.get(5, TimeUnit.SECONDS));
                 var timeout = (AviatorStreamTimeoutException) error.getCause();
                 assertEquals(0, timeout.getPartialResult(DastAuditStreamResult.class).results().size());
@@ -133,6 +138,7 @@ class StreamResponseAcceptanceTest {
             }
             gate.release.countDown();
             callback.get(5, TimeUnit.SECONDS);
+            failure.get(5, TimeUnit.SECONDS);
             var result = future.get(5, TimeUnit.SECONDS);
             assertEquals(1, result.results().size());
             assertEquals("DAST-1", result.results().get(0).issueId());
@@ -143,7 +149,6 @@ class StreamResponseAcceptanceTest {
             assertEquals(1, result.results().size(), "Delayed duplicates must not mutate the result");
         } finally {
             gate.release.countDown();
-            channel.releaseSend.countDown();
             callbacks.shutdownNow();
             log.detachAppender(gate);
             log.setLevel(previousLevel);
@@ -153,7 +158,7 @@ class StreamResponseAcceptanceTest {
 
     @Test
     void finalCorrelationValidationPublishesPairAndCountersTogether() throws Exception {
-        var channel = new TestChannel(false);
+        var channel = new TestChannel();
         try (var processor = new CorrelationStreamProcessor(null, LOGGER,
                 CorrelationServiceGrpc.newStub(channel), null, 0, 30, Duration.ofMinutes(1))) {
             var issue = new DastIssue();
@@ -184,7 +189,7 @@ class StreamResponseAcceptanceTest {
 
     @Test
     void finalSastResponseIsPresentWhenTheWorkerCompletesWhileCallbackProgressIsBlocked() throws Exception {
-        var channel = new TestChannel(false);
+        var channel = new TestChannel();
         var progressEntered = new CountDownLatch(1);
         var releaseProgress = new CountDownLatch(1);
         var logger = new IAviatorLogger() {
@@ -235,11 +240,12 @@ class StreamResponseAcceptanceTest {
         }
     }
 
-    private static void awaitFailureCompletionOrBlockedAcceptance(TestChannel channel, CompletableFuture<?> future) {
+    private static void awaitFailureCompletionOrBlockedAcceptance(
+            AtomicReference<Thread> failureThread, CompletableFuture<?> future) {
         long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (System.nanoTime() < until) {
             if (future.isDone()) return;
-            var thread = channel.sendingThread;
+            var thread = failureThread.get();
             if (thread != null && thread.getState() == Thread.State.BLOCKED) {
                 for (var frame : thread.getStackTrace()) {
                     if (frame.getClassName().equals(DastAuditStreamProcessor.class.getName())
@@ -248,7 +254,7 @@ class StreamResponseAcceptanceTest {
             }
             Thread.yield();
         }
-        throw new AssertionError("Send failure did not complete or reach the response acceptance monitor");
+        throw new AssertionError("Stream failure did not complete or reach the response acceptance monitor");
     }
 
     private static void await(CountDownLatch latch) {
@@ -273,13 +279,9 @@ class StreamResponseAcceptanceTest {
     }
 
     private static final class TestChannel extends Channel {
-        private final boolean failAuditSend;
-        private final CountDownLatch releaseSend = new CountDownLatch(1);
         private final BlockingQueue<Object> requests = new LinkedBlockingQueue<>();
         private volatile ClientCall.Listener<Object> listener;
-        private volatile Thread sendingThread;
         private volatile boolean cancelled;
-        TestChannel(boolean failAuditSend) { this.failAuditSend = failAuditSend; }
         @Override
         public String authority() { return "test"; }
         @Override
@@ -297,15 +299,11 @@ class StreamResponseAcceptanceTest {
                 public void halfClose() { listener.onClose(Status.OK, new Metadata()); }
                 public void sendMessage(ReqT message) {
                     requests.add(message);
-                    if (failAuditSend && message instanceof DastAuditClientMessage dast && dast.hasAudit()) {
-                        sendingThread = Thread.currentThread();
-                        await(releaseSend);
-                        throw new AviatorTechnicalException("Injected asynchronous send failure");
-                    }
                 }
             };
         }
         void respond(Object response) { listener.onMessage(response); }
+        void fail(Status status) { listener.onClose(status, new Metadata()); }
         <T> T next(Class<T> type, Predicate<T> filter) throws InterruptedException {
             long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
             while (System.nanoTime() < until) {

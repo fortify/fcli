@@ -14,6 +14,7 @@ package com.fortify.cli.aviator.grpc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -36,6 +37,8 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 
 import org.junit.jupiter.api.Test;
@@ -54,6 +57,7 @@ import com.fortify.aviator.grpc.AuditorServiceGrpc;
 import com.fortify.aviator.grpc.CorrelationCandidateMatch;
 import com.fortify.aviator.grpc.CorrelationClientMessage;
 import com.fortify.aviator.grpc.CorrelationDecision;
+import com.fortify.aviator.grpc.CorrelationErrorResponse;
 import com.fortify.aviator.grpc.CorrelationInitResponse;
 import com.fortify.aviator.grpc.CorrelationResponse;
 import com.fortify.aviator.grpc.CorrelationServerMessage;
@@ -64,6 +68,7 @@ import com.fortify.cli.aviator._common.exception.AviatorStreamTimeoutException;
 import com.fortify.cli.aviator.audit.model.AuditOutcome;
 import com.fortify.cli.aviator.audit.model.IssueData;
 import com.fortify.cli.aviator.audit.model.UserPrompt;
+import com.fortify.cli.aviator.config.AviatorTimeout;
 import com.fortify.cli.aviator.config.IAviatorLogger;
 import com.fortify.cli.common.cli.util.FcliExecutionContextHolder;
 import com.fortify.cli.common.fpr.Vulnerability;
@@ -72,8 +77,8 @@ import com.fortify.cli.common.fpr.dast.DastSession;
 import com.fortify.cli.common.fpr.utils.SourceDecoders;
 
 import io.grpc.CallOptions;
-import io.grpc.Channel;
 import io.grpc.ClientCall;
+import io.grpc.ManagedChannel;
 import io.grpc.Metadata;
 import io.grpc.MethodDescriptor;
 import io.grpc.Status;
@@ -276,6 +281,47 @@ class StreamInitializationTimeoutTest {
         } finally {
             caller.shutdownNow();
             workers.shutdownNow();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"default", "1h", "24h", "2h30m"})
+    void sastClientPropagatesTimeoutToTheOverallDeadline(String value) throws Exception {
+        Duration expected = switch (value) {
+            case "1h" -> Duration.ofHours(1);
+            case "24h" -> Duration.ofHours(24);
+            case "2h30m" -> Duration.ofMinutes(150);
+            default -> AviatorTimeout.DEFAULT;
+        };
+        var caller = Executors.newSingleThreadExecutor();
+        var channel = new SilentChannel();
+        try (var scheduler = new ManualScheduler();
+             var client = new AviatorGrpcClient(channel, 30, LOGGER, 30, AviatorRequestPolicy.WAIT_FOR_READY, null)) {
+            var schedulerField = AviatorGrpcClient.class.getDeclaredField("pingScheduler");
+            schedulerField.setAccessible(true);
+            var originalScheduler = client.getPingScheduler();
+            schedulerField.set(client, scheduler);
+            originalScheduler.shutdownNow();
+            var requests = new ArrayDeque<UserPrompt>();
+            requests.add(UserPrompt.builder().issueData(IssueData.builder().instanceID("SAST-1")
+                .accuracy("").confidence("").impact("").likelihood("").probability("").build())
+                .files(new ArrayList<>()).programmingLanguages(Set.of()).build());
+            var invocation = caller.submit(() -> "default".equals(value)
+                ? client.processBatchRequests(requests, "app", "build", "ssc-app", "version", "token",
+                    null, List.of(), SourceDecoders.defaults(), null)
+                : client.processBatchRequests(requests, "app", "build", "ssc-app", "version", "token",
+                    null, List.of(), SourceDecoders.defaults(), null, expected));
+            assertTrue(channel.sent.await(5, TimeUnit.SECONDS));
+            assertTrue(scheduler.initializationArmed.await(5, TimeUnit.SECONDS));
+            long remaining = scheduler.overallDelayNanos;
+            assertTrue(remaining <= expected.toNanos() && remaining > expected.minusSeconds(5).toNanos(),
+                "The overall timer must use the requested duration, not the initialization timeout");
+            assertFalse(invocation.isDone());
+            scheduler.fire();
+            assertThrows(CompletionException.class, invocation.get(5, TimeUnit.SECONDS)::join);
+            assertTrue(channel.cancelled);
+        } finally {
+            caller.shutdownNow();
         }
     }
 
@@ -520,16 +566,180 @@ class StreamInitializationTimeoutTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"default", "1h", "24h", "2h30m"})
+    void dastReconnectRetainsTheConfiguredOperationDeadline(String value) throws Exception {
+        var timeout = configuredTimeout(value);
+        try (var scheduler = new ManualScheduler()) {
+            var channel = new SilentChannel();
+            try (var processor = new DastAuditStreamProcessor(LOGGER,
+                    DastAuditServiceGrpc.newStub(channel), scheduler, 0, timeout)) {
+                var issue = new DastIssue();
+                issue.setId("DAST-1");
+                var future = processor.process(DastAuditStreamConfig.builder().token("unused").applicationName("app").build(),
+                    List.of(new DastAuditWorkItem(new DastSession(), issue)), 1);
+                var deadline = (StreamDeadline<?>) future;
+                var clock = controlClock(deadline);
+                long started = clock.get();
+                channel.next(DastAuditClientMessage.class, DastAuditClientMessage::hasInit);
+                channel.respond(DastAuditServerMessage.newBuilder().setInit(
+                    DastAuditInitResponse.newBuilder().setStatus("SUCCESS")).build());
+                channel.next(DastAuditClientMessage.class, DastAuditClientMessage::hasAudit);
+                clock.set(started + timeout.dividedBy(2).toNanos());
+                channel.fail(Status.UNAVAILABLE);
+                scheduler.fireRetry();
+                channel.next(DastAuditClientMessage.class, DastAuditClientMessage::hasInit);
+                assertSame(deadline, processorDeadline(processor, "resultFuture"));
+                assertEquals(1, scheduler.overallTimers, "Reconnect must not arm a new overall timeout");
+                clock.set(started + timeout.toNanos());
+                scheduler.fireOverall();
+                assertTrue(assertThrows(CompletionException.class, future::join).getCause()
+                    instanceof AviatorStreamTimeoutException);
+                assertTrue(channel.cancelled);
+                int messages = channel.messages;
+                scheduler.fireRetry();
+                assertEquals(messages, channel.messages, "Expired reconnect must not submit more work");
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"default", "1h", "24h", "2h30m"})
+    void correlationRequestRetryRetainsTheConfiguredOperationDeadline(String value) throws Exception {
+        var timeout = configuredTimeout(value);
+        try (var scheduler = new ManualScheduler()) {
+            var channel = new SilentChannel();
+            try (var processor = new CorrelationStreamProcessor(null, LOGGER,
+                    CorrelationServiceGrpc.newStub(channel), scheduler, 0, 30, timeout)) {
+                var issue = new DastIssue();
+                issue.setId("DAST-1");
+                issue.setSessionUrl("https://example.com");
+                var bucket = new CorrelationStreamProcessor.CorrelationBucketData("SQL Injection",
+                    List.of(Vulnerability.builder().instanceID("SAST-1").build()), List.of(issue));
+                var future = processor.processCorrelation(
+                    new CorrelationStreamConfig("unused", "app", null, null, null), List.of(bucket), "scan");
+                var deadline = (StreamDeadline<?>) future;
+                var clock = controlClock(deadline);
+                long started = clock.get();
+                channel.respond(CorrelationServerMessage.newBuilder().setInit(
+                    CorrelationInitResponse.newBuilder().setStatus("SUCCESS")).build());
+                var request = channel.next(CorrelationClientMessage.class, CorrelationClientMessage::hasCorrelation).getCorrelation();
+                clock.set(started + timeout.dividedBy(2).toNanos());
+                channel.respond(CorrelationServerMessage.newBuilder().setError(CorrelationErrorResponse.newBuilder()
+                    .setRequestId(request.getRequestId()).setStatus("SERVER_BUSY")).build());
+                scheduler.fireRetry();
+                var retry = channel.next(CorrelationClientMessage.class, CorrelationClientMessage::hasCorrelation).getCorrelation();
+                assertEquals(request.getRequestId(), retry.getRequestId());
+                assertSame(deadline, processorDeadline(processor, "resultFuture"));
+                assertEquals(1, scheduler.overallTimers, "Request retry must not arm a new overall timeout");
+                clock.set(started + timeout.toNanos());
+                scheduler.fireOverall();
+                assertTrue(assertThrows(CompletionException.class, future::join).getCause()
+                    instanceof AviatorStreamTimeoutException);
+                assertTrue(channel.cancelled);
+                int messages = channel.messages;
+                scheduler.fireRetry();
+                assertEquals(messages, channel.messages, "Expired request retry must not submit more work");
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"default", "1h", "24h", "2h30m"})
+    void sastReconnectBackoffRetainsTheConfiguredOperationDeadline(String value) throws Exception {
+        var timeout = configuredTimeout(value);
+        var retryStarted = new CountDownLatch(1);
+        var retryLogger = new IAviatorLogger() {
+            public void progress(String format, Object... args) {}
+            public void info(String format, Object... args) {
+                if (format.startsWith("Retrying stream connection")) retryStarted.countDown();
+            }
+            public void warn(String format, Object... args) {}
+            public void error(String format, Object... args) {}
+        };
+        var workers = Executors.newFixedThreadPool(2);
+        var caller = Executors.newSingleThreadExecutor();
+        var channel = new SilentChannel();
+        try (var scheduler = new ManualScheduler();
+             var client = new AviatorGrpcClient(channel, 30, retryLogger, 0, AviatorRequestPolicy.WAIT_FOR_READY, null);
+             var processor = new AviatorStreamProcessor(client, retryLogger,
+                 AuditorServiceGrpc.newStub(channel), workers, scheduler, 30, 30,
+                 null, SourceDecoders.defaults(), null, timeout)) {
+            var requests = new ArrayDeque<UserPrompt>();
+            requests.add(UserPrompt.builder().issueData(IssueData.builder().instanceID("SAST-1")
+                .accuracy("").confidence("").impact("").likelihood("").probability("").build())
+                .files(new ArrayList<>()).programmingLanguages(Set.of()).build());
+            var invocation = caller.submit(() -> processor.processBatchRequests(
+                requests, "app", "build", "ssc-app", "version", "unused", List.of()));
+            channel.next(UserPromptRequest.class, UserPromptRequest::hasInit);
+            var deadline = processorDeadline(processor, "activeResultFuture");
+            var clock = controlClock(deadline);
+            long started = clock.get();
+            channel.respond(AuditorResponse.newBuilder().setStatus("SUCCESS").setRequestId("init").build());
+            channel.next(UserPromptRequest.class, UserPromptRequest::hasAudit);
+            clock.set(started + timeout.dividedBy(2).toNanos());
+            channel.fail(Status.UNAVAILABLE);
+            assertTrue(retryStarted.await(5, TimeUnit.SECONDS));
+            assertSame(deadline, processorDeadline(processor, "activeResultFuture"));
+            assertEquals(1, scheduler.overallTimers, "Reconnect backoff must not arm a new overall timeout");
+            clock.set(started + timeout.toNanos());
+            scheduler.fireOverall();
+            var future = invocation.get(5, TimeUnit.SECONDS);
+            assertTrue(assertThrows(CompletionException.class, future::join).getCause()
+                instanceof AviatorStreamTimeoutException);
+            workers.submit(() -> {}).get(5, TimeUnit.SECONDS);
+            assertEquals(2, channel.messages, "Expiry during backoff must prevent another stream initialization");
+            assertTrue(channel.cancelled);
+        } finally {
+            caller.shutdownNow();
+            workers.shutdownNow();
+        }
+    }
+
+    private static Duration configuredTimeout(String value) {
+        return switch (value) {
+            case "1h" -> Duration.ofHours(1);
+            case "24h" -> Duration.ofHours(24);
+            case "2h30m" -> Duration.ofMinutes(150);
+            default -> AviatorTimeout.DEFAULT;
+        };
+    }
+
+    private static StreamDeadline<?> processorDeadline(Object processor, String fieldName) throws Exception {
+        var field = processor.getClass().getDeclaredField(fieldName);
+        field.setAccessible(true);
+        return (StreamDeadline<?>) field.get(processor);
+    }
+
+    /** Controls the existing deadline clock without changing production constructors or waiting in real time. */
+    private static AtomicLong controlClock(StreamDeadline<?> deadline) throws Exception {
+        var started = StreamDeadline.class.getDeclaredField("started");
+        started.setAccessible(true);
+        var clock = new AtomicLong(started.getLong(deadline));
+        var nanoTime = StreamDeadline.class.getDeclaredField("nanoTime");
+        nanoTime.setAccessible(true);
+        nanoTime.set(deadline, (LongSupplier) clock::get);
+        return clock;
+    }
+
     private static final class ManualScheduler extends ScheduledThreadPoolExecutor implements AutoCloseable {
         private final Map<Long, Runnable> tasks = new ConcurrentHashMap<>();
         private final CountDownLatch armed = new CountDownLatch(1);
         private final CountDownLatch initializationArmed = new CountDownLatch(1);
         private Runnable firstTask;
+        private long overallDelayNanos;
+        private int overallTimers;
+        private Runnable retryTask;
         ManualScheduler() { super(1); }
         @Override
         public ScheduledFuture<?> schedule(Runnable command, long delay, TimeUnit unit) {
             long delayNanos = unit.toNanos(delay);
-            if (firstTask == null) firstTask = command;
+            if (unit == TimeUnit.NANOSECONDS) overallTimers++;
+            if (unit == TimeUnit.MILLISECONDS) retryTask = command;
+            if (firstTask == null) {
+                firstTask = command;
+                overallDelayNanos = delayNanos;
+            }
             tasks.put(delayNanos, command);
             armed.countDown();
             if (delayNanos == TimeUnit.SECONDS.toNanos(30)) initializationArmed.countDown();
@@ -537,6 +747,10 @@ class StreamInitializationTimeoutTest {
         }
         void fire() { fire(Duration.ofSeconds(30)); }
         void fireOverall() { firstTask.run(); }
+        void fireRetry() {
+            assertTrue(retryTask != null, "Expected a scheduled retry");
+            retryTask.run();
+        }
         void fire(Duration delay) {
             long target = delay.toNanos();
             tasks.entrySet().stream()
@@ -551,7 +765,13 @@ class StreamInitializationTimeoutTest {
         public void close() { shutdownNow(); }
     }
 
-    private static final class SilentChannel extends Channel {
+    private static final class SilentChannel extends ManagedChannel {
+        private boolean shutdown;
+        public ManagedChannel shutdown() { shutdown = true; return this; }
+        public ManagedChannel shutdownNow() { return shutdown(); }
+        public boolean isShutdown() { return shutdown; }
+        public boolean isTerminated() { return shutdown; }
+        public boolean awaitTermination(long timeout, TimeUnit unit) { return shutdown; }
         private ClientCall.Listener<Object> listener;
         private volatile boolean cancelled;
         private final CountDownLatch started = new CountDownLatch(1);
@@ -579,6 +799,7 @@ class StreamInitializationTimeoutTest {
             };
         }
         void respond(Object response) { listener.onMessage(response); }
+        void fail(Status status) { listener.onClose(status, new Metadata()); }
         <T> T next(Class<T> type, Predicate<T> filter) throws InterruptedException {
             long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
             while (System.nanoTime() < until) {
