@@ -89,12 +89,36 @@ class NativeReflectConfigTest {
             "com.fortify.aviator.application.ServerCapabilities",
             "com.fortify.aviator.application.ServerCapabilities$Builder",
             "com.google.rpc.ErrorInfo",
-            "com.google.rpc.RetryInfo"
+            "com.google.rpc.ErrorInfo$Builder",
+            "com.google.rpc.RetryInfo",
+            "com.google.rpc.RetryInfo$Builder",
+            "com.google.protobuf.Duration",
+            "com.google.protobuf.Duration$Builder"
     })
     void testApplicationResponseReflection(String className) throws IOException {
         var entry = getReflectConfigEntry(loadReflectConfig(GRPC_REFLECT_CONFIG), className);
         assertTrue(entry.path("allPublicMethods").asBoolean(),
                 () -> "Expected public protobuf accessor registration for " + className);
+    }
+
+    /**
+     * Protobuf resolves field accessors of a generated message by reflection, on the message and on its Builder.
+     * Without all declared methods and fields, e.g. reading the ErrorInfo of a gRPC failure fails in the native
+     * image with 'Generated message class "com.google.rpc.ErrorInfo$Builder" missing method "getReason"'.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "com.google.rpc.ErrorInfo",
+            "com.google.rpc.ErrorInfo$Builder",
+            "com.google.rpc.RetryInfo",
+            "com.google.rpc.RetryInfo$Builder",
+            "com.google.protobuf.Duration",
+            "com.google.protobuf.Duration$Builder"
+    })
+    void testRpcErrorDetailReflectionCoversFieldAccessors(String className) throws IOException {
+        var entry = getReflectConfigEntry(loadReflectConfig(GRPC_REFLECT_CONFIG), className);
+        assertTrue(entry.path("allDeclaredMethods").asBoolean(), () -> "Expected allDeclaredMethods for " + className);
+        assertTrue(entry.path("allDeclaredFields").asBoolean(), () -> "Expected allDeclaredFields for " + className);
     }
 
     @ParameterizedTest
