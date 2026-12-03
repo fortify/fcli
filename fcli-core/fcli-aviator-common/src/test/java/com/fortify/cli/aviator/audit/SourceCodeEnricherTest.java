@@ -49,8 +49,9 @@ class SourceCodeEnricherTest {
         "java,,//", "java,'   ',//", "cpp,SECONDARY,//", "custom,CUSTOM,NONE",
         "cpy,COBOL,NONE", "cbl,JAVA,NONE", "cpp,CLOUDFORMATION,//", "cpp,AI_RULES_FILES,//",
         "cpp,JINJA,//", "cpp,JUPYTER,//", "cpp,FORTRAN,//", "cpp,POWERSHELL,//",
-        "rs,JAVA,NONE", "sh,JAVA,NONE", "svg,XML,NONE", "java,COBOL,NONE"})
-    void productionEnrichmentLinesAndFragmentsRetainHistoricalExtensionSyntax(String extension, String language, String symbol) throws Exception {
+        "rs,JAVA,NONE", "sh,JAVA,NONE", "svg,XML,<!--", "java,COBOL,NONE",
+        "hcl,HCL,#", "tf,HCL,#", "sol,SOLIDITY,//"})
+    void productionEnrichmentLinesAndFragmentsUseConfiguredExtensionSyntax(String extension, String language, String symbol) throws Exception {
         String path = "src/file." + extension;
         String source = "one\r\ntwo\r\nthree";
         var metadata = new FVDLMetadata();

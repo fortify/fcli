@@ -16,12 +16,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.Map;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import com.fortify.cli.common.fpr.config.LanguagesCommentConfig;
 
 class FileUtilTest {
+    @AfterAll
+    static void resetCommentConfig() {
+        LanguageCommentMapperUtil.initializeConfig(null);
+    }
+
     @Test
     void standaloneRuleFileExtensionsAreRecognizedForBothSlashTypes() {
         for (String prefix : new String[] {"", "./", "src/", "src\\", ".\\"}) {

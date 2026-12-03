@@ -35,6 +35,7 @@ import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
@@ -47,11 +48,18 @@ import com.fortify.cli.aviator.fpr.remediation.applier.RemediationApplier;
 import com.fortify.cli.aviator.fpr.remediation.classifier.AppliedChangeLedger;
 import com.fortify.cli.aviator.fpr.remediation.model.Hunk;
 import com.fortify.cli.aviator.fpr.remediation.model.RemediationMetric;
+import com.fortify.cli.common.fpr.config.LanguagesCommentConfig;
 import com.fortify.cli.common.fpr.util.FileUtil;
 import com.fortify.cli.common.fpr.util.FprHandle;
+import com.fortify.cli.common.fpr.util.LanguageCommentMapperUtil;
 import com.fortify.cli.common.fpr.utils.SourceDecoders;
 
 class RemediationProcessorTest {
+    @AfterEach
+    void resetCommentConfig() {
+        LanguageCommentMapperUtil.initializeConfig(null);
+    }
+
     @Test
     void directApplierLeavesRustMarkerLikeLiteralSuffixesUnchanged() {
         String original = "before\r\nTARGET\r\nafter\r\n";
@@ -90,8 +98,8 @@ class RemediationProcessorTest {
         }
     }
     @ParameterizedTest
-    @CsvSource({"rs,RUST,//", "custom,RUST,//", "sh,BASH,#", "svg,XML,<!--"})
-    void previewAndApplyRetainNewExtensionAndOverrideMarkerLikeText(String extension, String language, String symbol) throws Exception {
+    @CsvSource({"rs,RUST,//", "custom,RUST,//", "sh,BASH,#"})
+    void previewAndApplyRetainTextWithoutConfiguredExtensionSyntax(String extension, String language, String symbol) throws Exception {
         String filename = "example." + extension;
         String original = "before\r\nTARGET\r\nafter\r\n";
         Path sourceFile = writeSourceFile(filename, original);
@@ -137,7 +145,29 @@ class RemediationProcessorTest {
     }
 
     @Test
+    void configuredSvgMarkersRemainDistinctForClassificationWhileApplicationCleansThem() throws Exception {
+        Path sourceFile = writeSourceFile("example.svg", "before\nTARGET\nafter\n");
+        String first = "<![CDATA[value <!-- L1 -->]]>";
+        String different = "<![CDATA[value <!-- L2 -->]]>";
+        Path fpr = buildFpr(List.of(
+            new MultiHunkRemediationSpec("first", List.of(new FileSpec("example.svg", List.of(
+                new HunkSpec(2, 2, 1, 1, "before\nTARGET\nafter", "TARGET", first))))),
+            new MultiHunkRemediationSpec("different", List.of(new FileSpec("example.svg", List.of(
+                new HunkSpec(2, 2, 1, 1, "before\nTARGET\nafter", "TARGET", different))))),
+            new MultiHunkRemediationSpec("equal", List.of(new FileSpec("example.svg", List.of(
+                new HunkSpec(2, 2, 1, 1, "before\nTARGET\nafter", "TARGET", first)))))));
+        var metric = apply(fpr);
+        assertEquals(1, metric.appliedRemediations());
+        assertEquals(Set.of("equal"), metric.identicalIssueIds());
+        assertEquals(Set.of("different"), metric.possiblyRemediatedIssueIds());
+        assertEquals("before\nvalue\nafter\n", Files.readString(sourceFile));
+    }
+
+    @Test
     void distinctRustUrlsAtSameLocationAreNotDuplicatesButEqualUrlsAre() throws Exception {
+        LanguagesCommentConfig comments = new LanguagesCommentConfig();
+        comments.setLineCommentSymbols(Map.of("RUST", "//"));
+        LanguageCommentMapperUtil.initializeConfig(comments);
         Path sourceFile = writeSourceFile("example.rs", "before\nTARGET\nafter\n");
         String first = "let url = \"https://first.example\";";
         String second = "let url = \"https://second.example\";";
@@ -157,6 +187,9 @@ class RemediationProcessorTest {
 
     @Test
     void rustUrlWritesAndOffsetStagingRetainBothDifferentUrls() throws Exception {
+        LanguagesCommentConfig comments = new LanguagesCommentConfig();
+        comments.setLineCommentSymbols(Map.of("RUST", "//"));
+        LanguageCommentMapperUtil.initializeConfig(comments);
         Path sourceFile = writeSourceFile("example.rs", "before\nONE\nmiddle\nTWO\nafter\n");
         String first = "let a = \"https://first.example\";\nlet extra = 1;";
         String second = "let b = \"https://second.example\";";
@@ -173,8 +206,10 @@ class RemediationProcessorTest {
     @CsvSource({"custom,XML,'value <!-- L2 -->','value <!-- L2 -->'",
         "template,CLOUDFORMATION,'value // L2',value", "cbl,COBOL,'value * L2',value",
         "cpp,SECONDARY,'value // L2',value", "java,PYTHON,'value # L2','value # L2'",
-        "rs,JAVA,'value // L2','value // L2'", "cpy,COBOL,'value * L2','value * L2'"})
-    void applyCleanupRetainsHistoricalExtensionBoundary(String extension, String language, String proposed, String expected) throws Exception {
+        "rs,JAVA,'value // L2','value // L2'", "cpy,COBOL,'value * L2',value",
+        "svg,XML,'value <!-- L2 -->',value", "tf,HCL,'value # L2',value",
+        "hcl,HCL,'value # L2',value", "sol,SOLIDITY,'value // L2',value"})
+    void applyCleanupUsesConfiguredExtensionSyntax(String extension, String language, String proposed, String expected) throws Exception {
         String filename = "example." + extension;
         Path sourceFile = writeSourceFile(filename, "before\nTARGET\nafter\n");
         Path fpr = buildFpr(List.of(new MultiHunkRemediationSpec("fix", List.of(new FileSpec(filename, List.of(

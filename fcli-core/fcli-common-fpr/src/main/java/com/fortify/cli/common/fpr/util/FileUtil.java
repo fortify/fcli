@@ -163,7 +163,19 @@ public final class FileUtil {
         if (content == null || content.isEmpty()) {
             return content;
         }
-        String commentSymbol = legacyCommentSymbol(fileName);
+        String language = FileTypeLanguageMapperUtil.getProgrammingLanguage(getFileExtension(fileName));
+        return stripLineMarkers(content, LanguageCommentMapperUtil.getProgrammingLanguageComment(language), lineSeparator);
+    }
+
+    /** Comparison alone retains historical marker syntax, independently of annotation/cleanup config. */
+    public static String stripComparisonLineMarkers(String content, String fileName, String lineSeparator) {
+        return stripLineMarkers(content, legacyCommentSymbol(fileName), lineSeparator);
+    }
+
+    private static String stripLineMarkers(String content, String commentSymbol, String lineSeparator) {
+        if (content == null || content.isEmpty()) {
+            return content;
+        }
         String stripped = content;
         if (commentSymbol != null && !"Unknown".equals(commentSymbol)) {
             String closingToken = commentSymbol.equals("<!--") ? "-->"
@@ -188,7 +200,7 @@ public final class FileUtil {
 
     /**
      * Frozen pre-alignment extension spellings and syntax. Null means the extension was not mapped;
-     * Unknown means it was mapped without annotation syntax. Shared by annotation, comparison and cleanup.
+     * Unknown means it was mapped without annotation syntax. Used only for remediation comparison.
      */
     public static String legacyCommentSymbol(String fileName) {
         return switch (getFileExtension(fileName)) {
@@ -208,24 +220,6 @@ public final class FileUtil {
             case "vb", "asp", "vbscript", "vbs", "bas", "frm", "ctl" -> "'";
             case "json" -> "Unknown";
             default -> null;
-        };
-    }
-
-    /** Syntax for the pre-existing explicit-language annotation overload; not an FPR resolver. */
-    public static String legacyCommentSymbolForLanguage(String language) {
-        if (language == null) return "Unknown";
-        return switch (language) {
-            case "JAVA", "SCALA", "TYPESCRIPT", "VUE", "PHP", "CFML", "MSIL", "CSHARP", "APEX",
-                 "APEX_OBJECT", "APEX_TRIGGER", "ACTIONSCRIPT", "SWIFT", "GO", "KOTLIN", "DART",
-                 "SOLANA", "BICEP", "ARM", "C", "C++", "OBJECTIVE_C" -> "//";
-            case "PYTHON", "HOCON", "YAML", "FLIGHT", "JAVA_PROPERTIES", "RUBY", "RUBY_ERB",
-                 "DOCKERFILE", "KEY_FILE" -> "#";
-            case "TLD", "JSPX", "HTML", "XML", "MXML", "VISUAL_FORCE", "MARKDOWN" -> "<!--";
-            case "JSP", "ASPNET" -> "<%--";
-            case "SQL", "PLSQL", "TSQL" -> "--";
-            case "COBOL", "ABAP" -> "*";
-            case "VB", "ASP", "VBSCRIPT", "VB6" -> "'";
-            default -> "Unknown";
         };
     }
 

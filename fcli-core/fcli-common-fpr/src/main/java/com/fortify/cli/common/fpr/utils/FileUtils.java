@@ -237,10 +237,8 @@ public class FileUtils {
             FileTypeLanguageMapperUtil.getProgrammingLanguage(extension.toLowerCase(Locale.ROOT)))) {
             return content;
         }
-        String legacySymbol = FileUtil.legacyCommentSymbol(fileName);
-        String commentSymbol = resolvedLanguage == null || resolvedLanguage.isBlank() || "Unknown".equalsIgnoreCase(resolvedLanguage.trim())
-            ? legacySymbol : FileUtil.legacyCommentSymbolForLanguage(language);
-        if(commentSymbol == null || commentSymbol.equals("Unknown")) {
+        String commentSymbol = LanguageCommentMapperUtil.getProgrammingLanguageComment(language);
+        if(commentSymbol.equals("Unknown")) {
             if (languagesWithoutCommentSymbol.add(String.valueOf(language))) {
                 logger.warn("No comment symbol for language {}; line numbers not appended", language);
             }

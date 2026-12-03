@@ -106,7 +106,7 @@ public final class Hunk {
 
     private static String normalizeProposedCode(String content, String fileName) {
         if (content == null) return null;
-        return trimBlankLines(FileUtil.stripSyntheticLineMarkers(content, fileName, System.lineSeparator()));
+        return trimBlankLines(FileUtil.stripComparisonLineMarkers(content, fileName, System.lineSeparator()));
     }
 
     private static String createComparisonCode(String normalizedCode, String fileName) {

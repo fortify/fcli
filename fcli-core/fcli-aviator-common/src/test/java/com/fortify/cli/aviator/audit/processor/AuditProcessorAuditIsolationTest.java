@@ -59,8 +59,8 @@ import com.fortify.cli.common.fpr.util.FprHandle;
  */
 class AuditProcessorAuditIsolationTest {
     @ParameterizedTest
-    @CsvSource({"rs,RUST,//", "custom,RUST,//", "sh,BASH,#", "svg,XML,<!--"})
-    void generationLeavesNewExtensionAndOverrideMarkerLikeTextUnchanged(String extension, String language, String symbol) throws Exception {
+    @CsvSource({"rs,RUST,//", "custom,RUST,//", "sh,BASH,#"})
+    void generationLeavesTextUnchangedWithoutConfiguredExtensionSyntax(String extension, String language, String symbol) throws Exception {
         String file = "example." + extension;
         String closing = "<!--".equals(symbol) ? " -->" : "";
         String literal = "let message = r#\"first " + symbol + " L12" + closing + "\nsecond\"#;";
@@ -102,8 +102,10 @@ class AuditProcessorAuditIsolationTest {
     @CsvSource({"custom,XML,'value <!-- L2 -->','value <!-- L2 -->'",
         "template,CLOUDFORMATION,'value // L2',value", "cob,COBOL,'value * L2',value",
         "cpp,SECONDARY,'value // L2',value", "java,PYTHON,'value # L2','value # L2'",
-        "rs,JAVA,'value // L2','value // L2'", "cpy,COBOL,'value * L2','value * L2'"})
-    void generatedRemediationCleanupRetainsHistoricalExtensionBoundary(String extension, String language, String newCode, String expected) throws Exception {
+        "rs,JAVA,'value // L2','value // L2'", "cpy,COBOL,'value * L2',value",
+        "svg,XML,'value <!-- L2 -->',value", "tf,HCL,'value # L2',value",
+        "hcl,HCL,'value # L2',value", "sol,SOLIDITY,'value // L2',value"})
+    void generatedRemediationCleanupUsesConfiguredExtensionSyntax(String extension, String language, String newCode, String expected) throws Exception {
         String file = "example." + extension;
         createTestFprWithSource(multiIssueAuditXml("instance-A"), file, "before\nTARGET\nafter\n");
         var metadata = new com.fortify.cli.common.fpr.model.FVDLMetadata();

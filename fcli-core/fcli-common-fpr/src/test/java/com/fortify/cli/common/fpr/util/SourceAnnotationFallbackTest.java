@@ -23,10 +23,10 @@ import com.fortify.cli.common.fpr.model.FVDLMetadata;
 import com.fortify.cli.common.fpr.utils.FileUtils;
 import com.fortify.cli.common.fpr.utils.SourceDecoders;
 
-class DeferredSourceAnnotationTest {
+class SourceAnnotationFallbackTest {
     @ParameterizedTest
-    @ValueSource(strings = {"rs", "sh", "svg", "cpy", "ps1", "f90", "mdc"})
-    void newlyMappedExtensionsDoNotActivateAnnotationOrCleanup(String extension) {
+    @ValueSource(strings = {"rs", "sh", "ps1", "f90", "mdc"})
+    void typesWithoutConfiguredSymbolsRemainUnchanged(String extension) {
         String content = "first // L12\r\nsecond # L3\nthird <!-- L4 -->";
         assertEquals(content, new FileUtils().appendLineNumbers(content, "example." + extension, 0));
         assertEquals(content, FileUtil.stripSyntheticLineMarkers(content, "example." + extension));

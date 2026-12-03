@@ -35,7 +35,7 @@ class FileUtilsTest {
         assertEquals("       DISPLAY 'hello'.",
             utils.appendLineNumbers("       DISPLAY 'hello'.", "free." + extension, 0));
         String oldMarker = "DISPLAY 'hello'. * L12";
-        assertEquals("cbl".equals(extension) || "cob".equals(extension) ? "DISPLAY 'hello'." : oldMarker,
+        assertEquals("CoB".equals(extension) || "CpY".equals(extension) ? oldMarker : "DISPLAY 'hello'.",
             com.fortify.cli.common.fpr.util.FileUtil.stripSyntheticLineMarkers(oldMarker, "src/main." + extension));
     }
 
@@ -102,7 +102,7 @@ class FileUtilsTest {
 
     @ParameterizedTest
     @CsvSource({
-        "tf, #", "hcl, #", "sol, //", "template, //", "c, //", "cpp, //", "m, //",
+        "tf, #", "hcl, #", "sol, //", "template, //", "c, //", "cpp, //", "m, //", "svg, <!--",
         "java, //", "py, #", "sql, --", "jsp, <%--", "md, <!--"
     })
     void shouldAnnotateBundledMappingsWithExactLineNumbers(String extension, String symbol) {
@@ -117,9 +117,10 @@ class FileUtilsTest {
 
     @ParameterizedTest
     @CsvSource({
-        "FLIGHT, #", "SOLANA, //", "ARM, //", "C++, //", "OBJECTIVE_C, //"
+        "FLIGHT, #", "HCL, #", "SOLANA, //", "SOLIDITY, //", "ARM, //", "CLOUDFORMATION, //",
+        "C++, //", "OBJECTIVE_C, //"
     })
-    void shouldPreservePreexistingExplicitLanguageSyntax(String language, String symbol) {
+    void shouldUseConfiguredCanonicalAndLegacyLanguageSyntax(String language, String symbol) {
         FileUtils fileUtils = new FileUtils();
 
         assertEquals("value " + symbol + " L3",
@@ -128,7 +129,7 @@ class FileUtilsTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"mdc", "cursorrules", "windsurfrules", "ipynb", "jinja", "jinja2", "j2", "unknown",
-        "svg", "ada", "adb", "ads", "sh", "bash", "pas", "ex", "erl", "groovy", "ksh", "lua", "pl", "qs", "r", "R", "rs"})
+        "ada", "adb", "ads", "sh", "bash", "pas", "ex", "erl", "groovy", "ksh", "lua", "pl", "qs", "r", "R", "rs"})
     void shouldLeaveMixedOrUnknownContentExactlyUnchanged(String extension) {
         String content = "first\r\nsecond\n";
 
@@ -136,8 +137,8 @@ class FileUtilsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"AI_RULES_FILES", "JUPYTER", "JINJA", "CLOUDFORMATION", "FORTRAN", "POWERSHELL", "SECONDARY",
-        "HCL", "SOLIDITY", "CPP", "OBJC", "OBJCPP", "OBJECTIVE_CPP"})
+    @ValueSource(strings = {"AI_RULES_FILES", "JUPYTER", "JINJA", "FORTRAN", "POWERSHELL", "SECONDARY",
+        "CPP", "OBJC", "OBJCPP", "OBJECTIVE_CPP"})
     void shouldNotGuessSyntaxFromExtensionForUnconfiguredResolvedLanguage(String language) {
         String content = "first\r\nsecond\n";
 
