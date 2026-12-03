@@ -356,8 +356,8 @@ class AuditProcessorAuditIsolationTest {
 
         Map<String, AuditResponse> responses = new LinkedHashMap<>();
         responses.put("instance-D", fixResponse("instance-D", 2, 2, "D-CODE", List.of()));
-        // The wider fix is for a file that is not in the source archive, so it cannot be written.
-        responses.put("instance-A", fixResponse("instance-A", "Missing.java", 1, 3, "A-CODE", List.of("instance-D")));
+        // The wider fix contains the narrower one but has a character XML does not allow, so it cannot be written.
+        responses.put("instance-A", fixResponse("instance-A", 1, 3, "A-CODE", List.of("instance-D")));
         responses.get("instance-A").getAuditResult().setComment("Wider fix.\n\nNote: The automated remediation for this "
                 + "finding also contains the fix for issue instance-D, which falls within the lines it changes.");
         responses.put("instance-C", coveredResponse("instance-C", List.of("instance-D")));

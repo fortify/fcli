@@ -24,6 +24,9 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Predicate;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import com.fortify.cli.aviator.audit.model.AuditResponse;
 import com.fortify.cli.aviator.audit.model.Change;
 
@@ -32,6 +35,8 @@ import com.fortify.cli.aviator.audit.model.Change;
  * several fixes claim the same issue the widest one wins and ties go to the smaller id.
  */
 final class SupersedeGraph {
+    private static final Logger LOG = LoggerFactory.getLogger(SupersedeGraph.class);
+
     private SupersedeGraph() {
     }
 
@@ -54,7 +59,12 @@ final class SupersedeGraph {
                 AuditResponse supersededResponse = auditResponses.get(supersededId);
                 if (!supersededId.equals(fixId) && hasRemediationChanges(supersededResponse)
                         && hasWritableEntry.test(supersededId)) {
-                    claimedBy.computeIfAbsent(supersededId, k -> new ArrayList<>()).add(fixId);
+                    if (covers(entry.getValue(), supersededResponse)) {
+                        claimedBy.computeIfAbsent(supersededId, k -> new ArrayList<>()).add(fixId);
+                    } else {
+                        LOG.warn("WARN: Issue {} is declared as superseded by the fix for issue {}, but that fix does not contain "
+                                + "all of its changes (on every file); issue {} keeps its own fix.", supersededId, fixId, supersededId);
+                    }
                 }
             }
         }
@@ -74,6 +84,50 @@ final class SupersedeGraph {
             }
         }
         return acyclic;
+    }
+
+    /**
+     * True if every change of the superseded fix, on every file it changes, lies within a change of the superseding fix.
+     * A superseded issue has no fix of its own in remediations.xml, so anything the superseding fix does not contain
+     * would be lost. A range that cannot be read counts as not contained.
+     */
+    private static boolean covers(AuditResponse superseding, AuditResponse superseded) {
+        List<Change> outer = superseding.getAuditResult().getAutoremediation().getChanges();
+        for (Change inner : superseded.getAuditResult().getAutoremediation().getChanges()) {
+            if (outer.stream().noneMatch(candidate -> contains(candidate, inner))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean contains(Change outer, Change inner) {
+        if (outer == null || inner == null || !normalizePath(outer.getFile()).equals(normalizePath(inner.getFile()))) {
+            return false;
+        }
+        Integer outerFrom = toLine(outer.getFromLine());
+        Integer outerTo = toLine(outer.getToLine());
+        Integer innerFrom = toLine(inner.getFromLine());
+        Integer innerTo = toLine(inner.getToLine());
+        return outerFrom != null && outerTo != null && innerFrom != null && innerTo != null
+                && outerFrom <= innerFrom && outerTo >= innerTo;
+    }
+
+    private static Integer toLine(String value) {
+        try {
+            return value == null ? null : Integer.valueOf(value.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /** The same spelling rules as the server: separators, surrounding blanks and a leading "./" do not make another file. */
+    private static String normalizePath(String path) {
+        String normalized = path == null ? "" : path.trim().replace('\\', '/');
+        while (normalized.startsWith("./")) {
+            normalized = normalized.substring(2);
+        }
+        return normalized;
     }
 
     /** Widest change of a fix in lines (lineTo - lineFrom), the same measure fcli uses to apply the widest fix first. */
