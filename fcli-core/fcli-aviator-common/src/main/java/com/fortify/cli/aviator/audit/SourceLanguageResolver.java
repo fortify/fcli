@@ -12,12 +12,10 @@
  */
 package com.fortify.cli.aviator.audit;
 
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 import com.fortify.cli.common.fpr.Vulnerability;
 import com.fortify.cli.common.fpr.model.FVDLMetadata;
@@ -33,12 +31,17 @@ class SourceLanguageResolver {
     private final FVDLMetadata sourceFileTypeMetadata;
 
     SourceLanguageResolver(FVDLMetadata fvdlMetadata) {
-        this.sourceFileTypeMetadata = snapshotSourceFileTypeMetadata(fvdlMetadata);
+        this.sourceFileTypeMetadata = fvdlMetadata == null ? new FVDLMetadata() : fvdlMetadata;
     }
 
     String resolvePrimaryLanguage(Vulnerability vulnerability) {
         if (vulnerability == null) {
             return UNKNOWN_LANGUAGE;
+        }
+
+        String primaryType = primaryPathType(vulnerability);
+        if (usesPrimaryIdentity(vulnerability, primaryType)) {
+            return isUnknown(primaryType) ? "SECONDARY" : primaryType;
         }
 
         Set<String> candidateFileNames = collectCandidateFileNames(vulnerability);
@@ -124,6 +127,10 @@ class SourceLanguageResolver {
     String resolvePrimaryFileExtension(Vulnerability vulnerability) {
         if (vulnerability == null) {
             return UNKNOWN_LANGUAGE;
+        }
+
+        if (usesPrimaryIdentity(vulnerability, primaryPathType(vulnerability))) {
+            return normalizeExtension(getFileName(vulnerability.getLastStackTraceElement()));
         }
 
         Set<String> candidateFileNames = collectCandidateFileNames(vulnerability);
@@ -301,27 +308,14 @@ class SourceLanguageResolver {
         }
     }
 
-    private static FVDLMetadata snapshotSourceFileTypeMetadata(FVDLMetadata fvdlMetadata) {
-        FVDLMetadata sourceMetadata = new FVDLMetadata();
-        if (fvdlMetadata == null) {
-            return sourceMetadata;
-        }
+    private String primaryPathType(Vulnerability vulnerability) {
+        return normalizeLanguage(sourceFileTypeMetadata.findSourceFileTypeForPath(
+            getFileName(vulnerability.getLastStackTraceElement())));
+    }
 
-        sourceMetadata.setSourceFileTypesByPath(new ConcurrentHashMap<>(fvdlMetadata.getSourceFileTypesByPath()));
-        sourceMetadata.setSourceFileTypesByPathIgnoreCase(
-            new ConcurrentHashMap<>(fvdlMetadata.getSourceFileTypesByPathIgnoreCase()));
-        sourceMetadata.setSourceFileTypesByBaseName(new ConcurrentHashMap<>(fvdlMetadata.getSourceFileTypesByBaseName()));
-        sourceMetadata.setSourceFileTypesByBaseNameIgnoreCase(
-            new ConcurrentHashMap<>(fvdlMetadata.getSourceFileTypesByBaseNameIgnoreCase()));
-        sourceMetadata.setSourceFileTypesByExtension(
-            new ConcurrentHashMap<>(fvdlMetadata.getSourceFileTypesByExtension()));
-        sourceMetadata.setAmbiguousSourcePaths(new HashSet<>(fvdlMetadata.getAmbiguousSourcePaths()));
-        sourceMetadata.setAmbiguousSourcePathsIgnoreCase(new HashSet<>(fvdlMetadata.getAmbiguousSourcePathsIgnoreCase()));
-        sourceMetadata.setAmbiguousSourceBaseNames(new HashSet<>(fvdlMetadata.getAmbiguousSourceBaseNames()));
-        sourceMetadata.setAmbiguousSourceBaseNamesIgnoreCase(
-            new HashSet<>(fvdlMetadata.getAmbiguousSourceBaseNamesIgnoreCase()));
-        sourceMetadata.setAmbiguousSourceExtensions(new HashSet<>(fvdlMetadata.getAmbiguousSourceExtensions()));
-        return sourceMetadata;
+    private static boolean usesPrimaryIdentity(Vulnerability vulnerability, String primaryType) {
+        return "SECONDARY".equals(primaryType)
+            || "SECONDARY".equals(normalizeLanguage(vulnerability.getFiletype()));
     }
 
     private static String getFileName(StackTraceElement stackTraceElement) {

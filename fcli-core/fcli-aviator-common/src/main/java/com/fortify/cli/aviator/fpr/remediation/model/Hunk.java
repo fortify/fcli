@@ -15,9 +15,7 @@ package com.fortify.cli.aviator.fpr.remediation.model;
 import java.util.Arrays;
 import java.util.regex.Pattern;
 
-import com.fortify.cli.common.fpr.util.FileTypeLanguageMapperUtil;
 import com.fortify.cli.common.fpr.util.FileUtil;
-import com.fortify.cli.common.fpr.util.LanguageCommentMapperUtil;
 
 import lombok.Builder;
 
@@ -114,9 +112,7 @@ public final class Hunk {
     private static String createComparisonCode(String normalizedCode, String fileName) {
         if (normalizedCode == null) return null;
 
-        String language = FileTypeLanguageMapperUtil.getProgrammingLanguage(
-            FileUtil.getFileExtension(fileName));
-        String commentSymbol = LanguageCommentMapperUtil.getProgrammingLanguageComment(language);
+        String commentSymbol = comparisonCommentSymbol(fileName);
 
         if ("Unknown".equals(commentSymbol)) {
             return normalizeLiteralAliases(normalizedCode).replaceAll("\\s+", "");
@@ -142,9 +138,7 @@ public final class Hunk {
     private static String createLineNormalizedCode(String normalizedCode, String fileName) {
         if (normalizedCode == null) return null;
 
-        String language = FileTypeLanguageMapperUtil.getProgrammingLanguage(
-            FileUtil.getFileExtension(fileName));
-        String commentSymbol = LanguageCommentMapperUtil.getProgrammingLanguageComment(language);
+        String commentSymbol = comparisonCommentSymbol(fileName);
 
         if ("Unknown".equals(commentSymbol)) {
             return normalizeLinesByPreservingNewlines(normalizeLiteralAliases(normalizedCode));
@@ -174,6 +168,11 @@ public final class Hunk {
             lines[i] = lines[i].replaceAll("\\s+", "");
         }
         return String.join("\n", lines);
+    }
+
+    private static String comparisonCommentSymbol(String fileName) {
+        String symbol = FileUtil.legacyCommentSymbol(fileName);
+        return symbol == null ? "Unknown" : symbol;
     }
 
     /**

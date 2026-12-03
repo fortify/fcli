@@ -21,6 +21,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.util.Comparator;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -83,6 +84,10 @@ public final class FileUtil {
 
     public static String getFileExtension(String fileName) {
         if (fileName == null) return "";
+        String baseName = fileName.substring(Math.max(fileName.lastIndexOf('/'), fileName.lastIndexOf('\\')) + 1);
+        if (".cursorrules".equalsIgnoreCase(baseName) || ".windsurfrules".equalsIgnoreCase(baseName)) {
+            return baseName.substring(1).toLowerCase(Locale.ROOT);
+        }
         int lastIndexOfDot = fileName.lastIndexOf('.');
         if (lastIndexOfDot > 0 && lastIndexOfDot < fileName.length() - 1) {
             return fileName.substring(lastIndexOfDot + 1);
@@ -158,13 +163,11 @@ public final class FileUtil {
         if (content == null || content.isEmpty()) {
             return content;
         }
-        String language = FileTypeLanguageMapperUtil.getProgrammingLanguage(getFileExtension(fileName));
-        String commentSymbol = LanguageCommentMapperUtil.getProgrammingLanguageComment(language);
+        String commentSymbol = legacyCommentSymbol(fileName);
         String stripped = content;
-        if (!"Unknown".equals(commentSymbol)) {
+        if (commentSymbol != null && !"Unknown".equals(commentSymbol)) {
             String closingToken = commentSymbol.equals("<!--") ? "-->"
-                : commentSymbol.equals("<%--") ? "--%>"
-                : null;
+                : commentSymbol.equals("<%--") ? "--%>" : null;
             Pattern markerPattern = Pattern.compile(
                 "[ \\t]*" + Pattern.quote(commentSymbol) + " L\\d+"
                     + (closingToken != null ? "[ \\t]*" + Pattern.quote(closingToken) : "")
@@ -181,6 +184,49 @@ public final class FileUtil {
             stripped = result.toString();
         }
         return stripped;
+    }
+
+    /**
+     * Frozen pre-alignment extension spellings and syntax. Null means the extension was not mapped;
+     * Unknown means it was mapped without annotation syntax. Shared by annotation, comparison and cleanup.
+     */
+    public static String legacyCommentSymbol(String fileName) {
+        return switch (getFileExtension(fileName)) {
+            case "java", "scala", "js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx",
+                 "vue", "php", "phtml", "ctp", "cfm", "cfml", "cfc", "exe", "dll", "winmd",
+                 "mod", "mdl", "baml", "cs", "cls", "object", "trigger", "as", "swift",
+                 "go", "kt", "kts", "dart", "sol", "bicep", "template", "c", "cpp", "m" -> "//";
+            case "py", "conf", "yaml", "yml", "hcl", "tf", "properties", "ini", "rb", "erb",
+                 "Dockerfile", "dockerfile", "key" -> "#";
+            case "tld", "jspx", "xhtml", "faces", "jsff", "htm", "html", "xml", "xsd", "xmi",
+                 "wsdd", "config", "Config", "settings", "cpx", "xcfg", "cscfg", "csdef", "wadcfg",
+                 "wadcfgx", "appxmanifest", "wsdl", "plist", "mxml", "page", "component", "md" -> "<!--";
+            case "jsp", "jspf", "tag", "tagx", "aspx", "ascx", "asax", "ashx", "asmx",
+                 "master", "Master", "xaml", "cshtml", "vbhtml", "axml", "razor" -> "<%--";
+            case "sql", "pls", "pks", "pkh", "pkb", "SqlLanguage" -> "--";
+            case "cbl", "cob", "abap", "ABAP", "bsp", "BSP" -> "*";
+            case "vb", "asp", "vbscript", "vbs", "bas", "frm", "ctl" -> "'";
+            case "json" -> "Unknown";
+            default -> null;
+        };
+    }
+
+    /** Syntax for the pre-existing explicit-language annotation overload; not an FPR resolver. */
+    public static String legacyCommentSymbolForLanguage(String language) {
+        if (language == null) return "Unknown";
+        return switch (language) {
+            case "JAVA", "SCALA", "TYPESCRIPT", "VUE", "PHP", "CFML", "MSIL", "CSHARP", "APEX",
+                 "APEX_OBJECT", "APEX_TRIGGER", "ACTIONSCRIPT", "SWIFT", "GO", "KOTLIN", "DART",
+                 "SOLANA", "BICEP", "ARM", "C", "C++", "OBJECTIVE_C" -> "//";
+            case "PYTHON", "HOCON", "YAML", "FLIGHT", "JAVA_PROPERTIES", "RUBY", "RUBY_ERB",
+                 "DOCKERFILE", "KEY_FILE" -> "#";
+            case "TLD", "JSPX", "HTML", "XML", "MXML", "VISUAL_FORCE", "MARKDOWN" -> "<!--";
+            case "JSP", "ASPNET" -> "<%--";
+            case "SQL", "PLSQL", "TSQL" -> "--";
+            case "COBOL", "ABAP" -> "*";
+            case "VB", "ASP", "VBSCRIPT", "VB6" -> "'";
+            default -> "Unknown";
+        };
     }
 
 }

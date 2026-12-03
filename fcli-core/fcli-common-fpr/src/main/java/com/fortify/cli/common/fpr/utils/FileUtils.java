@@ -19,6 +19,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -220,15 +221,26 @@ public class FileUtils {
     }
 
     public String appendLineNumbers(String content, String fileName, int startLineNo) {
-        return appendLineNumbers(content, fileName, startLineNo, null);
+        // COBOL suppression is the only file-type metadata exception; syntax remains extension-based.
+        return appendLineNumbers(content, fileName, startLineNo,
+            fvdlMetadata != null && "COBOL".equalsIgnoreCase(fvdlMetadata.findSourceFileTypeForPath(fileName)) ? "COBOL" : null);
     }
 
     public String appendLineNumbers(String content, String fileName, int startLineNo, String resolvedLanguage) {
-        String language = StringUtil.isEmpty(resolvedLanguage) || "Unknown".equalsIgnoreCase(resolvedLanguage)
-                ? FileTypeLanguageMapperUtil.getProgrammingLanguage(FileUtil.getFileExtension(fileName))
-                : resolvedLanguage;
-        String commentSymbol = LanguageCommentMapperUtil.getProgrammingLanguageComment(language);
-        if(commentSymbol.equals("Unknown")) {
+        String extension = FileUtil.getFileExtension(fileName);
+        String extensionLanguage = FileTypeLanguageMapperUtil.getProgrammingLanguage(extension);
+        String language = resolvedLanguage == null || resolvedLanguage.isBlank() || "Unknown".equalsIgnoreCase(resolvedLanguage.trim())
+                ? extensionLanguage
+                : resolvedLanguage.trim();
+        // COBOL fixed/free format cannot safely accept an appended marker, including with a context override.
+        if ("COBOL".equalsIgnoreCase(language) || "COBOL".equalsIgnoreCase(
+            FileTypeLanguageMapperUtil.getProgrammingLanguage(extension.toLowerCase(Locale.ROOT)))) {
+            return content;
+        }
+        String legacySymbol = FileUtil.legacyCommentSymbol(fileName);
+        String commentSymbol = resolvedLanguage == null || resolvedLanguage.isBlank() || "Unknown".equalsIgnoreCase(resolvedLanguage.trim())
+            ? legacySymbol : FileUtil.legacyCommentSymbolForLanguage(language);
+        if(commentSymbol == null || commentSymbol.equals("Unknown")) {
             if (languagesWithoutCommentSymbol.add(String.valueOf(language))) {
                 logger.warn("No comment symbol for language {}; line numbers not appended", language);
             }
