@@ -204,6 +204,12 @@ public class RequestHandler<T> {
         return isCompleted.get();
     }
 
+    /** Stops local sending without waiting for a transport write lock; the caller cancels the RPC. */
+    public void abort() {
+        isCompleted.set(true);
+        requestQueue.clear();
+    }
+
     /**
      * Get simple metrics.
      */

@@ -19,7 +19,7 @@ import lombok.Builder;
 /**
  * Summary of processing one DAST FPR.
  */
-@Builder
+@Builder(toBuilder = true)
 public record DastAuditFprResult(
     File updatedFile,
     DastAuditFprStatus status,

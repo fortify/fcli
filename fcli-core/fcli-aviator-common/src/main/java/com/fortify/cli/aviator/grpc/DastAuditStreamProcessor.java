@@ -12,6 +12,7 @@
  */
 package com.fortify.cli.aviator.grpc;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -43,6 +44,7 @@ import com.fortify.aviator.dastaudit.DastAuditServiceGrpc;
 import com.fortify.aviator.dastaudit.DastAuditStreamInitRequest;
 import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 import com.fortify.cli.aviator._common.exception.AviatorTechnicalException;
+import com.fortify.cli.aviator.config.AviatorTimeout;
 import com.fortify.cli.aviator.config.IAviatorLogger;
 import com.fortify.cli.aviator.util.Constants;
 
@@ -61,6 +63,7 @@ public class DastAuditStreamProcessor implements AutoCloseable {
     private final DastAuditServiceGrpc.DastAuditServiceStub asyncStub;
     private final ScheduledExecutorService pingScheduler;
     private final long pingIntervalSeconds;
+    private final Duration streamTimeout;
     private final AtomicBoolean isPinging = new AtomicBoolean(false);
     private final AtomicBoolean isClosed = new AtomicBoolean(false);
     private final AtomicBoolean isRpcCompleted = new AtomicBoolean(false);
@@ -69,16 +72,16 @@ public class DastAuditStreamProcessor implements AutoCloseable {
     private final AtomicInteger stagnantRetryCount = new AtomicInteger();
     private final AtomicLong streamGeneration = new AtomicLong();
 
-    private RequestHandler<DastAuditClientMessage> requestHandler;
+    private volatile RequestHandler<DastAuditClientMessage> requestHandler;
     private ScheduledFuture<?> pingTask;
     private ScheduledFuture<?> retryTask;
-    private ClientCallStreamObserver<DastAuditClientMessage> activeRequestStream;
+    private volatile ClientCallStreamObserver<DastAuditClientMessage> activeRequestStream;
     private String streamId;
     private DastAuditStreamConfig config;
     private List<DastAuditWorkItem> workItems;
     private int totalReportedIssues;
     private int lastRetryCompletedCount;
-    private CompletableFuture<DastAuditStreamResult> resultFuture;
+    private StreamDeadline<DastAuditStreamResult> resultFuture;
     private final List<DastAuditResult> results = Collections.synchronizedList(new ArrayList<>());
     private final Map<String, String> requestIssueIds = new ConcurrentHashMap<>();
     private final Map<String, String> requestIdsByIssue = new ConcurrentHashMap<>();
@@ -101,10 +104,21 @@ public class DastAuditStreamProcessor implements AutoCloseable {
             DastAuditServiceGrpc.DastAuditServiceStub asyncStub,
             ScheduledExecutorService pingScheduler,
             long pingIntervalSeconds) {
+        this(logger, asyncStub, pingScheduler, pingIntervalSeconds, AviatorTimeout.DEFAULT);
+    }
+
+
+    public DastAuditStreamProcessor(
+            IAviatorLogger logger,
+            DastAuditServiceGrpc.DastAuditServiceStub asyncStub,
+            ScheduledExecutorService pingScheduler,
+            long pingIntervalSeconds,
+            Duration streamTimeout) {
         this.logger = logger;
         this.asyncStub = asyncStub;
         this.pingScheduler = pingScheduler;
         this.pingIntervalSeconds = pingIntervalSeconds;
+        this.streamTimeout = AviatorTimeout.requirePositive(streamTimeout);
     }
 
     public CompletableFuture<DastAuditStreamResult> process(
@@ -113,7 +127,8 @@ public class DastAuditStreamProcessor implements AutoCloseable {
             int totalReportedIssues) {
         this.config = config;
         this.totalReportedIssues = totalReportedIssues;
-        this.resultFuture = new CompletableFuture<>();
+        this.resultFuture = new StreamDeadline<>(streamTimeout, "Aviator DAST audit", pingScheduler, System::nanoTime);
+        resultFuture.onTimeoutSnapshot(() -> createResultSnapshot(true));
         this.requestIdsByIssue.clear();
         this.completedRequestIds.clear();
         this.results.clear();
@@ -123,7 +138,14 @@ public class DastAuditStreamProcessor implements AutoCloseable {
         this.isClosed.set(false);
         this.quotaMetadataInitialized = false;
         initializeWorkItems(workItems);
-        resultFuture.whenComplete((result, error) -> closeInitializationTimeout());
+        resultFuture.whenComplete((result, error) -> {
+            closeInitializationTimeout();
+            if (error == null) return;
+            stopPingPong();
+            if (retryTask != null) retryTask.cancel(false);
+            if (requestHandler != null) requestHandler.abort();
+        });
+        resultFuture.arm();
         startStream();
         return resultFuture;
     }
@@ -151,12 +173,18 @@ public class DastAuditStreamProcessor implements AutoCloseable {
 
         try {
             var attemptHandler = requestHandler;
+            resultFuture.whenComplete((result, error) -> {
+                if (error != null) attemptHandler.abort();
+            });
+            if (resultFuture.isDone()) return;
             var attemptTimeout = new StreamInitializationTimeout(pingScheduler,
                 () -> attemptHandler.sendError(StreamInitializationTimeout.expiredError("DAST audit")));
+            resultFuture.whenComplete((result, error) -> attemptTimeout.close());
             initializationTimeout = attemptTimeout;
             StreamObserver<DastAuditClientMessage> requestObserver =
                 asyncStub.processDastAuditStream(new ResponseObserver(generation, attemptTimeout));
-            requestHandler.initialize(requestObserver);
+            if (generation != streamGeneration.get() || resultFuture.isDone()) return;
+            attemptHandler.initialize(requestObserver);
             startPingPong();
             sendInit();
             attemptTimeout.arm();
@@ -210,6 +238,7 @@ public class DastAuditStreamProcessor implements AutoCloseable {
     List<DastAuditClientMessage> prepareAuditRequests(List<DastAuditWorkItem> items, String requestStreamId) {
         List<DastAuditClientMessage> requests = new ArrayList<>(items.size());
         for (DastAuditWorkItem item : items) {
+            if (resultFuture != null && resultFuture.isDone()) break;
             String issueId = item.issue().getId();
             String requestId = requestIdsByIssue.computeIfAbsent(issueId, ignored -> UUID.randomUUID().toString());
             var request = DastAuditRequest.newBuilder()
@@ -251,17 +280,23 @@ public class DastAuditStreamProcessor implements AutoCloseable {
     }
 
     private void handleAudit(DastAuditResponse response) {
-        String issueId = completeRequest(response.getRequestId());
-        if (issueId == null) {
-            LOG.warn("Ignoring DAST audit response for unknown or completed request {}", response.getRequestId());
-            return;
+        synchronized (resultFuture) {
+            if (!resultFuture.isActive()) return;
+            String issueId = requestIssueIds.get(response.getRequestId());
+            if (issueId == null) {
+                LOG.warn("Ignoring DAST audit response for unknown or completed request {}", response.getRequestId());
+                return;
+            }
+            var decision = response.hasDecision() ? response.getDecision() : null;
+            LOG.debug("Received DAST audit response: issueId={}, requestId={}, status={}, confidence={}, tier={}, hasDecision={}",
+                issueId, response.getRequestId(), response.getStatus(),
+                decision != null ? decision.getConfidence() : null,
+                decision != null ? decision.getTier() : null, decision != null);
+            var result = DastAuditResponseMapper.map(response, issueId);
+            if (!resultFuture.isActive()) return;
+            results.add(result);
+            completeRequest(response.getRequestId());
         }
-        var decision = response.hasDecision() ? response.getDecision() : null;
-        LOG.debug("Received DAST audit response: issueId={}, requestId={}, status={}, confidence={}, tier={}, hasDecision={}",
-            issueId, response.getRequestId(), response.getStatus(),
-            decision != null ? decision.getConfidence() : null,
-            decision != null ? decision.getTier() : null, decision != null);
-        results.add(DastAuditResponseMapper.map(response, issueId));
         logger.progress("Audited %d of %d DAST findings", results.size(), workItems.size());
         completeRequestsIfDone();
         sendQueuedRequests();
@@ -271,21 +306,29 @@ public class DastAuditStreamProcessor implements AutoCloseable {
         if (ServerBusyBackoff.isServerBusy(response.getStatus()) && scheduleServerBusyRetry(response.getRequestId())) {
             return;
         }
-        String issueId = completeRequest(response.getRequestId());
+        String issueId;
+        synchronized (resultFuture) {
+            if (!resultFuture.isActive()) return;
+            issueId = requestIssueIds.get(response.getRequestId());
+            if (issueId != null) {
+                LOG.debug("Received DAST audit error response: issueId={}, requestId={}, status={}, statusMessage={}",
+                    issueId, response.getRequestId(), response.getStatus(), response.getStatusMessage());
+                DastAuditResult result = "SKIPPED".equalsIgnoreCase(response.getStatus())
+                    ? DastAuditResult.Skipped.builder()
+                        .issueId(issueId)
+                        .statusMessage(response.getStatusMessage())
+                        .build()
+                    : DastAuditResult.Failure.builder()
+                        .issueId(issueId)
+                        .status(response.getStatus())
+                        .statusMessage(response.getStatusMessage())
+                        .build();
+                if (!resultFuture.isActive()) return;
+                results.add(result);
+                completeRequest(response.getRequestId());
+            }
+        }
         if (issueId != null) {
-            LOG.debug("Received DAST audit error response: issueId={}, requestId={}, status={}, statusMessage={}",
-                issueId, response.getRequestId(), response.getStatus(), response.getStatusMessage());
-            DastAuditResult result = "SKIPPED".equalsIgnoreCase(response.getStatus())
-                ? DastAuditResult.Skipped.builder()
-                    .issueId(issueId)
-                    .statusMessage(response.getStatusMessage())
-                    .build()
-                : DastAuditResult.Failure.builder()
-                    .issueId(issueId)
-                    .status(response.getStatus())
-                    .statusMessage(response.getStatusMessage())
-                    .build();
-            results.add(result);
             logger.progress("Audited %d of %d DAST findings", results.size(), workItems.size());
             completeRequestsIfDone();
             sendQueuedRequests();
@@ -323,11 +366,7 @@ public class DastAuditStreamProcessor implements AutoCloseable {
                     || !requestIssueIds.containsKey(requestId)) return;
             sendRequest(message);
         };
-        if (pingScheduler == null) {
-            CompletableFuture.delayedExecutor(delay, TimeUnit.MILLISECONDS).execute(resend);
-        } else {
-            pingScheduler.schedule(resend, delay, TimeUnit.MILLISECONDS);
-        }
+        resultFuture.schedule(resend, delay, TimeUnit.MILLISECONDS);
         return true;
     }
 
@@ -356,12 +395,20 @@ public class DastAuditStreamProcessor implements AutoCloseable {
 
         @Override
         public void beforeStart(ClientCallStreamObserver<DastAuditClientMessage> requestStream) {
-            if (isCurrent()) activeRequestStream = requestStream;
+            resultFuture.cancelOnFailure(requestStream);
+            if (isCurrent()) {
+                activeRequestStream = requestStream;
+                if (resultFuture.isDone()) {
+                    requestStream.cancel("Aviator DAST audit has already ended", null);
+                }
+            } else {
+                requestStream.cancel("Obsolete Aviator DAST audit stream", null);
+            }
         }
 
         @Override
         public void onNext(DastAuditServerMessage message) {
-            if (!isCurrent()) return;
+            if (!isCurrent() || resultFuture.isDone()) return;
             switch (message.getResponseTypeCase()) {
                 case INIT -> handleInit(message.getInit());
                 case AUDIT -> handleAudit(message.getAudit());
@@ -375,6 +422,7 @@ public class DastAuditStreamProcessor implements AutoCloseable {
         public void onError(Throwable throwable) {
             if (!isCurrent()) return;
             isRpcCompleted.set(true);
+            if (resultFuture.isDone()) return;
             if (attemptTimeout.isExpired()) {
                 stopPingPong();
                 completeExceptionally(StreamInitializationTimeout.expiredError("DAST audit"));
@@ -388,9 +436,9 @@ public class DastAuditStreamProcessor implements AutoCloseable {
             if (!isCurrent()) return;
             isRpcCompleted.set(true);
             stopPingPong();
+            if (resultFuture.isDone()) return;
             LOG.debug("DAST audit stream {} completed with {} terminal responses for {} submitted findings",
                 streamId, results.size(), workItems.size());
-            if (resultFuture.isDone()) return;
             if (!pendingIssueIds.isEmpty()) {
                 handleStreamError(Status.UNAVAILABLE
                     .withDescription("DAST audit stream completed before all findings received terminal responses")
@@ -403,7 +451,8 @@ public class DastAuditStreamProcessor implements AutoCloseable {
 
     private void startPingPong() {
         if (pingScheduler == null || pingIntervalSeconds <= 0) return;
-        pingTask = pingScheduler.scheduleAtFixedRate(() -> {
+        pingTask = resultFuture.track(pingScheduler.scheduleAtFixedRate(() -> {
+            if (resultFuture.isDone()) return;
             if (isPinging.compareAndSet(false, true)) {
                 try {
                     if (requestHandler != null && requestHandler.isReady()) {
@@ -417,7 +466,7 @@ public class DastAuditStreamProcessor implements AutoCloseable {
                     isPinging.set(false);
                 }
             }
-        }, pingIntervalSeconds, pingIntervalSeconds, TimeUnit.SECONDS);
+        }, pingIntervalSeconds, pingIntervalSeconds, TimeUnit.SECONDS));
     }
 
     private void handleStreamError(Throwable throwable) {
@@ -425,9 +474,12 @@ public class DastAuditStreamProcessor implements AutoCloseable {
         stopPingPong();
         if (resultFuture.isDone() || isClosed.get() || isRetryScheduled.get()) return;
 
-        if (pendingIssueIds.isEmpty()) {
-            completeSuccessfully();
-            return;
+        synchronized (resultFuture) {
+            if (!resultFuture.isActive()) return;
+            if (pendingIssueIds.isEmpty()) {
+                completeSuccessfully();
+                return;
+            }
         }
 
         if (isRetryableError(throwable) && canRetry(throwable)) {
@@ -471,11 +523,7 @@ public class DastAuditStreamProcessor implements AutoCloseable {
         if (!isRpcCompleted.get() && activeRequestStream != null) {
             activeRequestStream.cancel("Retrying DAST audit stream", null);
         }
-        if (pingScheduler == null) {
-            CompletableFuture.delayedExecutor(delay, TimeUnit.MILLISECONDS).execute(retry);
-        } else {
-            retryTask = pingScheduler.schedule(retry, delay, TimeUnit.MILLISECONDS);
-        }
+        retryTask = resultFuture.schedule(retry, delay, TimeUnit.MILLISECONDS);
     }
 
     static boolean isRetryableError(Throwable throwable) {
@@ -500,6 +548,7 @@ public class DastAuditStreamProcessor implements AutoCloseable {
     }
 
     private void sendRequest(DastAuditClientMessage request) {
+        if (!resultFuture.isActive()) return;
         RequestHandler<DastAuditClientMessage> currentHandler = requestHandler;
         currentHandler.sendRequest(request).whenComplete((sent, throwable) -> {
             if (currentHandler != requestHandler || resultFuture.isDone() || isClosed.get()) return;
@@ -525,15 +574,25 @@ public class DastAuditStreamProcessor implements AutoCloseable {
     }
 
     private void completeSuccessfully() {
-        if (!resultFuture.isDone()) {
-            resultFuture.complete(DastAuditStreamResult.builder()
-                .results(List.copyOf(results))
+        synchronized (resultFuture) {
+            if (!resultFuture.isDone()) {
+                resultFuture.complete(createResultSnapshot(false));
+            }
+        }
+    }
+
+    private DastAuditStreamResult createResultSnapshot(boolean completedOnly) {
+        synchronized (results) {
+            return DastAuditStreamResult.builder()
+                .results(results.stream()
+                    .filter(result -> !completedOnly || result instanceof DastAuditResult.Success)
+                    .toList())
                 .reservedQuota(reservedQuota)
                 .exceededCount(exceededCount)
                 .unlimitedQuota(unlimitedQuota)
                 .quotaLastUpdated(quotaLastUpdated)
                 .nextQuotaUpdateMessage(nextQuotaUpdateMessage)
-                .build());
+                .build();
         }
     }
 

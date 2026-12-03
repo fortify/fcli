@@ -28,8 +28,6 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
@@ -37,6 +35,7 @@ import org.slf4j.LoggerFactory;
 
 import com.fortify.cli.aviator._common.exception.AviatorQuotaFilterException;
 import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
+import com.fortify.cli.aviator._common.exception.AviatorStreamTimeoutException;
 import com.fortify.cli.aviator._common.exception.AviatorTechnicalException;
 import com.fortify.cli.aviator.audit.model.AuditFprOptions;
 import com.fortify.cli.aviator.audit.model.AuditOutcome;
@@ -160,6 +159,7 @@ public class IssueAuditor {
 
         ConcurrentLinkedDeque<UserPrompt> promptsToAudit = prepareAndFilterPrompts();
         int totalIssuesToAudit = promptsToAudit.size();
+        String timeoutMessage = null;
         options.getLogger().progress("Final count of issues to be audited: %d", totalIssuesToAudit);
 
         if (promptsToAudit.isEmpty()) {
@@ -169,14 +169,19 @@ public class IssueAuditor {
                 CompletableFuture<Map<String, AuditResponse>> future =
                         client.processBatchRequests(promptsToAudit, projectName, fprInfo.getBuildId(), SSCApplicationName,
                             SSCApplicationVersion, options.getToken(), options.getFprHandle(),
-                            options.getFolderPriorityOrder(), options.getSourceDecoder(), fvdlMetadata);
-                Map<String, AuditResponse> responses = future.get(500, TimeUnit.MINUTES);
+                            options.getFolderPriorityOrder(), options.getSourceDecoder(), fvdlMetadata, options.getAviatorTimeout());
+                Map<String, AuditResponse> responses = future.get();
                 responses.forEach((requestId, response) -> auditResponses.put(response.getIssueId(), response));
                 options.getLogger().progress("Audit completed");
             } catch (ExecutionException e) {
                 Throwable cause = e.getCause();
                 // Handle quota filtering exception (all issues filtered out)
-                if (cause instanceof AviatorQuotaFilterException) {
+                if (cause instanceof AviatorStreamTimeoutException timeout) {
+                    var partial = timeout.getPartialResult(AuditOutcome.class);
+                    partial.getAuditResponses().values().forEach(response -> auditResponses.put(response.getIssueId(), response));
+                    timeoutMessage = "TIMEOUT: " + timeout.getMessage();
+                    options.getLogger().error("%s; preserving %d completed audits", timeoutMessage, auditResponses.size());
+                } else if (cause instanceof AviatorQuotaFilterException) {
                     options.getLogger().progress("All issues filtered out due to quota constraints: %s", cause.getMessage());
                     // Update totalIssuesToAudit to reflect actual auditable count (0)
                     totalIssuesToAudit = 0;
@@ -187,9 +192,6 @@ public class IssueAuditor {
                 } else {
                     throw new AviatorTechnicalException("Unexpected error during audit execution", cause);
                 }
-            } catch (TimeoutException e) {
-                options.getLogger().error("Audit failed due to timeout after 500 minutes");
-                throw new AviatorTechnicalException("Audit timed out after 500 minutes", e);
             } catch (InterruptedException e) {
                 options.getLogger().error("Audit failed due to interruption");
                 Thread.currentThread().interrupt();
@@ -200,7 +202,9 @@ public class IssueAuditor {
         if (resultsTag != null) {
             fprInfo.setResultsTag(resultsTag.getId());
         }
-        return new AuditOutcome(auditResponses, totalIssuesToAudit);
+        var outcome = new AuditOutcome(auditResponses, totalIssuesToAudit);
+        outcome.setTimeoutMessage(timeoutMessage);
+        return outcome;
     }
 
     private ConcurrentLinkedDeque<UserPrompt> prepareAndFilterPrompts() {

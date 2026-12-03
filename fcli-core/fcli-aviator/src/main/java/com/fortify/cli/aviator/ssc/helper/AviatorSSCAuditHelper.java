@@ -200,7 +200,9 @@ public final class AviatorSSCAuditHelper {
             result.put("artifactId", upload.artifactId());
         } else {
             result.putNull("artifactId");
-            result.put(IActionCommandResultSupplier.actionFieldName, AUDITED_NOT_UPLOADED);
+            if (!"TIMEOUT".equals(result.path(IActionCommandResultSupplier.actionFieldName).asText())) {
+                result.put(IActionCommandResultSupplier.actionFieldName, AUDITED_NOT_UPLOADED);
+            }
             ObjectNode audit = (ObjectNode) result.path("operation").path("audit");
             var messages = ResourceBundle.getBundle("com.fortify.cli.aviator.i18n.AviatorMessages");
             audit.put("message", String.format(messages.getString("fcli.aviator.ssc.audit.upload.audit-result"),
@@ -209,7 +211,8 @@ public final class AviatorSSCAuditHelper {
     }
 
     public static int getAuditExitCode(JsonNode result) {
-        return AUDITED_NOT_UPLOADED.equals(result.path(IActionCommandResultSupplier.actionFieldName).asText()) ? 1 : 0;
+        String action = result.path(IActionCommandResultSupplier.actionFieldName).asText();
+        return AUDITED_NOT_UPLOADED.equals(action) || "TIMEOUT".equals(action) ? 1 : 0;
     }
 
     private static String getDastAuditMessage(DastAuditFprResult auditResult) {
@@ -221,6 +224,7 @@ public final class AviatorSSCAuditHelper {
                 ? auditResult.message() : "No DAST findings to audit";
             case FAILED -> auditResult.message() != null
                 ? auditResult.message() : "DAST audit failed";
+            case TIMEOUT -> auditResult.message();
         };
     }
 
@@ -257,6 +261,8 @@ public final class AviatorSSCAuditHelper {
      */
     public static String getProgressMessage(FPRAuditResult auditResult) {
         switch (auditResult.getStatus()) {
+            case "TIMEOUT":
+                return auditResult.getMessage();
             case "SKIPPED":
                 return (auditResult.getMessage() != null ? auditResult.getMessage() : "No issues to audit")
                         + ", skipping upload";
