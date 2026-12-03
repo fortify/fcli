@@ -1,5 +1,191 @@
 # Changelog
 
+## [3.31.0](https://github.com/fortify/fcli/compare/v3.30.1...v3.31.0) (2026-12-03)
+
+
+### Features
+
+* `fcli aviator ssc audit-dast`: Add `--aviator-timeout`, with a 1-to-24-hour range and a 500-minute default ([ff097d1](https://github.com/fortify/fcli/commit/ff097d197f6b24e9c1aaddca537c3b0494b0da0d))
+* `fcli aviator ssc audit-sast`: Add `--aviator-timeout`, with a 1-to-24-hour range and a 500-minute default ([ff097d1](https://github.com/fortify/fcli/commit/ff097d197f6b24e9c1aaddca537c3b0494b0da0d))
+* `fcli aviator ssc correlate-sast-dast`: Add `--aviator-timeout`, with a 1-to-24-hour range and a 500-minute default ([ff097d1](https://github.com/fortify/fcli/commit/ff097d197f6b24e9c1aaddca537c3b0494b0da0d))
+
+
+### Bug Fixes
+
+* `fcli aviator ssc audit-dast`: Enforce a 500-minute stream timeout and upload completed audit results on timeout ([ff097d1](https://github.com/fortify/fcli/commit/ff097d197f6b24e9c1aaddca537c3b0494b0da0d))
+* `fcli aviator ssc audit-sast`: Enforce a 500-minute stream timeout and upload completed audit results on timeout ([ff097d1](https://github.com/fortify/fcli/commit/ff097d197f6b24e9c1aaddca537c3b0494b0da0d))
+* `fcli aviator ssc audit`: Align C and C++ finding languages with Aviator tiers ([0929660](https://github.com/fortify/fcli/commit/0929660405232f6c3b466741d29459e8a016f2b0))
+* `fcli aviator ssc correlate-sast-dast`: Upload completed correlation results on timeout and allow retries against unchanged scans ([ff097d1](https://github.com/fortify/fcli/commit/ff097d197f6b24e9c1aaddca537c3b0494b0da0d))
+
+## [3.30.1](https://github.com/fortify/fcli/compare/v3.30.0...v3.30.1) (2026-11-24)
+
+
+### Bug Fixes
+
+* `fcli aviator ssc audit-dast`: Upload engine-specific FPRs ([a979461](https://github.com/fortify/fcli/commit/a979461f16aaf0bc7df2a9727bea54680a945299))
+* `fcli aviator ssc audit-sast`: Upload engine-specific FPRs ([a979461](https://github.com/fortify/fcli/commit/a979461f16aaf0bc7df2a9727bea54680a945299))
+* Build native binaries with GraalVM CE 25.6.5.1 (based on JDK 25.0.5.1), which includes the November 2026 Java security fixes ([a25cb5b](https://github.com/fortify/fcli/commit/a25cb5b99c06df31816a3b1541f216eba3ed2177))
+
+## [3.30.0](https://github.com/fortify/fcli/compare/v3.29.1...v3.30.0) (2026-11-12)
+
+
+### Features
+
+* Add Linux/arm64 release asset ([494a653](https://github.com/fortify/fcli/commit/494a653f14b9b3642da124e84ada72e316a24afb))
+
+## [3.29.1](https://github.com/fortify/fcli/compare/v3.29.0...v3.29.1) (2026-11-02)
+
+
+### Bug Fixes
+
+* `fcli aviator ssc audit-dast`: Improve reliability for large DAST FPRs and avoid failures caused by server overload ([43607ce](https://github.com/fortify/fcli/commit/43607ceef19c83e9b77580a6c82527a6b1efc2ea))
+* `fcli aviator ssc audit-sast`: Fix inconsistency in error handling of mismatched audit types ([1a73e8f](https://github.com/fortify/fcli/commit/1a73e8f9a8dad6a9372b608074516362cacf90c5))
+* `fcli aviator ssc correlate-sast-dast`: Improve reliability for large correlations and report partial results when individual requests fail ([43607ce](https://github.com/fortify/fcli/commit/43607ceef19c83e9b77580a6c82527a6b1efc2ea))
+
+## [3.29.0](https://github.com/fortify/fcli/compare/v3.28.3...v3.29.0) (2026-10-28)
+
+
+### Features
+
+* `fcli sc-sast scan prioritize`: New command to prioritize SC-SAST scan ([#1140](https://github.com/fortify/fcli/issues/1140)) ([d8c2cfd](https://github.com/fortify/fcli/commit/d8c2cfd07e9406a9d1a0467114ebce050c4c4466))
+
+
+### Bug Fixes
+
+* `fcli aviator`: Do not show credentials from the Aviator URL in messages and logs ([bb10f54](https://github.com/fortify/fcli/commit/bb10f54717aa785f39baf99bbc9cb0aba2860a12))
+* `fcli aviator`: Fail fast with clear messages when ordinary commands cannot connect ([bb10f54](https://github.com/fortify/fcli/commit/bb10f54717aa785f39baf99bbc9cb0aba2860a12))
+* `fcli aviator`: Keep the existing user session and admin config when validation fails ([bb10f54](https://github.com/fortify/fcli/commit/bb10f54717aa785f39baf99bbc9cb0aba2860a12))
+* Enforce built-in CA-key distrust for certificate-verified fcli connections in JAR and native distributions, including default, custom, OS and trusted-URL stores, while preserving original trust-manager validation (CVE-2026-91403 and CVE-2026-114820) ([25a3752](https://github.com/fortify/fcli/commit/25a37525adb4256dcbd876f7d89616a8c8f264de))
+* Remove distrusted CA certificates from the embedded default trust store in native binaries (CVE-2026-91403 and CVE-2026-114820) ([25a3752](https://github.com/fortify/fcli/commit/25a37525adb4256dcbd876f7d89616a8c8f264de))
+* Upgrade dependencies ([e4a2aa2](https://github.com/fortify/fcli/commit/e4a2aa21e171bb25ea428bc6a885927537db11a4))
+
+## [3.28.3](https://github.com/fortify/fcli/compare/v3.28.2...v3.28.3) (2026-10-21)
+
+
+### Bug Fixes
+
+* Don't attempt to load MacOS platform trust store in native binaries as this is broken (see https://github.com/oracle/graal/issues/10387) ([4aeade1](https://github.com/fortify/fcli/commit/4aeade13c74882e7f4da3a20becb5efeff3539b5))
+* Fix warning messages not appearing on console ([4aeade1](https://github.com/fortify/fcli/commit/4aeade13c74882e7f4da3a20becb5efeff3539b5))
+* SpEL expressions & queries: Automatically convert integer literals that exceed the maximum integer range to long values, to prevent expression parsing errors when the `L` (long) suffix is omitted by the user ([2f8cf43](https://github.com/fortify/fcli/commit/2f8cf43ea815e9f8448c042931c0c8af35b4e879))
+
+## [3.28.2](https://github.com/fortify/fcli/compare/v3.28.1...v3.28.2) (2026-10-16)
+
+
+### Bug Fixes
+
+* `fcli aviator ssc audit-dast`: Improve exception output for non-technical errors; for example, report a clear message instead of a stack trace when the FPR is not a DAST FPR ([ff9fff9](https://github.com/fortify/fcli/commit/ff9fff9e8cb4080c1ae22c5c7e3457b1fe133e8c))
+* `fcli aviator ssc audit-sast`: Report unavailable counts and quota decisions accurately ([6587f4f](https://github.com/fortify/fcli/commit/6587f4f2e0ceec5546d85ef852c5ed00b7f5ea5b))
+* `fcli aviator ssc audit-sast`: Stop the presence check after the first eligible issue and validate counts for quota checks ([6587f4f](https://github.com/fortify/fcli/commit/6587f4f2e0ceec5546d85ef852c5ed00b7f5ea5b))
+* `fcli aviator ssc audit-sast`: Throw exception & return non-zero exit code on failure, instead of returning a `FAILED` result with exit code 0                                                                              ([ff9fff9](https://github.com/fortify/fcli/commit/ff9fff9e8cb4080c1ae22c5c7e3457b1fe133e8c))
+* `fcli aviator ssc audit`: Throw exception & return non-zero exit code on failure, instead of returning a `FAILED` result with exit code 0                                                                                   ([ff9fff9](https://github.com/fortify/fcli/commit/ff9fff9e8cb4080c1ae22c5c7e3457b1fe133e8c))
+* `fcli aviator ssc audit`: Use the same preflight and quota checks as `audit-sast` ([6587f4f](https://github.com/fortify/fcli/commit/6587f4f2e0ceec5546d85ef852c5ed00b7f5ea5b))
+* `fcli aviator ssc correlate-sast-dast`: Improve exception output for non-technical errors; for example, show the server error message (such as another operation already running for the application) without a stack trace ([ff9fff9](https://github.com/fortify/fcli/commit/ff9fff9e8cb4080c1ae22c5c7e3457b1fe133e8c))
+* `fcli aviator`: Reduce repeated work and object retention during FPR parsing ([6587f4f](https://github.com/fortify/fcli/commit/6587f4f2e0ceec5546d85ef852c5ed00b7f5ea5b))
+* `fcli aviator`: Resolve forward Reason trace references and parse ExternalEntries fields ([6587f4f](https://github.com/fortify/fcli/commit/6587f4f2e0ceec5546d85ef852c5ed00b7f5ea5b))
+
+## [3.28.1](https://github.com/fortify/fcli/compare/v3.28.0...v3.28.1) (2026-10-09)
+
+
+### Bug Fixes
+
+* `fcli aviator ssc apply-remediations`: Add issue instance id's for skipped issues to output ([5b9f905](https://github.com/fortify/fcli/commit/5b9f905e3a685f2f0b039b7efb75953a65c78596))
+* `fcli fod aviator apply-remediations`: Add issue instance id's for skipped issues to output ([5b9f905](https://github.com/fortify/fcli/commit/5b9f905e3a685f2f0b039b7efb75953a65c78596))
+* `fcli tool fortifyaa`: Various fixes (consistent help output, allow use through `fcli tool env init`, ...) ([779c911](https://github.com/fortify/fcli/commit/779c91130ebabffa2baa480e7382c5a722cc6f2e))
+
+## [3.28.0](https://github.com/fortify/fcli/compare/v3.27.0...v3.28.0) (2026-10-05)
+
+
+### Features
+
+* `fcli aviator connection diagnose`: New command for diagnosing Aviator connectivity and credentials ([bc1dbaf](https://github.com/fortify/fcli/commit/bc1dbafee482b5fccb3501348e31dfeeb83923ce))
+* `fcli aviator ssc apply-remediations`: Add `--from-cache` to apply cached remediations offline ([bc1dbaf](https://github.com/fortify/fcli/commit/bc1dbafee482b5fccb3501348e31dfeeb83923ce))
+* `fcli aviator ssc apply-remediations`: Add `--issue-ids` filtering for `--from-cache` ([bc1dbaf](https://github.com/fortify/fcli/commit/bc1dbafee482b5fccb3501348e31dfeeb83923ce))
+* `fcli aviator ssc apply-remediations`: Add `--preview` to show proposed changes without modifying files ([bc1dbaf](https://github.com/fortify/fcli/commit/bc1dbafee482b5fccb3501348e31dfeeb83923ce))
+* `fcli aviator ssc audit-dast`: New command for auditing DAST findings in SSC ([bc1dbaf](https://github.com/fortify/fcli/commit/bc1dbafee482b5fccb3501348e31dfeeb83923ce))
+* `fcli aviator ssc audit-sast`: New command for auditing SAST findings in SSC ([bc1dbaf](https://github.com/fortify/fcli/commit/bc1dbafee482b5fccb3501348e31dfeeb83923ce))
+* `fcli aviator ssc audit`: Deprecated; use `fcli aviator ssc audit-sast` instead ([bc1dbaf](https://github.com/fortify/fcli/commit/bc1dbafee482b5fccb3501348e31dfeeb83923ce))
+* `fcli aviator ssc download-remediations-cache`: New command for caching Aviator-audited FPRs from SSC ([bc1dbaf](https://github.com/fortify/fcli/commit/bc1dbafee482b5fccb3501348e31dfeeb83923ce))
+* `fcli aviator ssc prepare`: Add `last_dast_audit` attribute for bulk audit selection ([bc1dbaf](https://github.com/fortify/fcli/commit/bc1dbafee482b5fccb3501348e31dfeeb83923ce))
+* `fcli fod aviator apply-remediations`: Add `--from-cache` to apply cached remediations offline ([bc1dbaf](https://github.com/fortify/fcli/commit/bc1dbafee482b5fccb3501348e31dfeeb83923ce))
+* `fcli fod aviator apply-remediations`: Add `--issue-ids` filtering for `--from-cache` ([bc1dbaf](https://github.com/fortify/fcli/commit/bc1dbafee482b5fccb3501348e31dfeeb83923ce))
+* `fcli fod aviator apply-remediations`: Add `--preview` to show proposed changes without modifying files ([bc1dbaf](https://github.com/fortify/fcli/commit/bc1dbafee482b5fccb3501348e31dfeeb83923ce))
+* `fcli fod aviator download-remediations-cache`: New command for caching the latest static audited FPR ([bc1dbaf](https://github.com/fortify/fcli/commit/bc1dbafee482b5fccb3501348e31dfeeb83923ce))
+* SSC `bulkaudit-dast` action: New preview action for bulk DAST auditing ([bc1dbaf](https://github.com/fortify/fcli/commit/bc1dbafee482b5fccb3501348e31dfeeb83923ce))
+* SSC `bulkaudit-sast` action: New action for bulk SAST auditing ([bc1dbaf](https://github.com/fortify/fcli/commit/bc1dbafee482b5fccb3501348e31dfeeb83923ce))
+* SSC `bulkaudit` action: Deprecated; use `bulkaudit-sast` instead ([bc1dbaf](https://github.com/fortify/fcli/commit/bc1dbafee482b5fccb3501348e31dfeeb83923ce))
+
+
+### Bug Fixes
+
+* `fcli aviator ssc apply-remediations`: Fix overlap detection for nested remediations ([bc1dbaf](https://github.com/fortify/fcli/commit/bc1dbafee482b5fccb3501348e31dfeeb83923ce))
+* `fcli aviator ssc audit-dast`: Skip ineligible findings and honor server-provided audit tiers ([bc1dbaf](https://github.com/fortify/fcli/commit/bc1dbafee482b5fccb3501348e31dfeeb83923ce))
+* `fcli aviator ssc correlate-sast-dast`: Correct result counts and report skip reasons ([bc1dbaf](https://github.com/fortify/fcli/commit/bc1dbafee482b5fccb3501348e31dfeeb83923ce))
+* `fcli aviator ssc correlate-sast-dast`: Preserve correlation state and skip previously tried pairs ([bc1dbaf](https://github.com/fortify/fcli/commit/bc1dbafee482b5fccb3501348e31dfeeb83923ce))
+* `fcli aviator`: Fix incorrect and duplicate warnings for built-in SSC Aviator tags ([bc1dbaf](https://github.com/fortify/fcli/commit/bc1dbafee482b5fccb3501348e31dfeeb83923ce))
+* `fcli aviator`: Harden FPR XML processing against external entities ([bc1dbaf](https://github.com/fortify/fcli/commit/bc1dbafee482b5fccb3501348e31dfeeb83923ce))
+* `fcli fod aviator apply-remediations`: Fix overlap detection for nested remediations ([bc1dbaf](https://github.com/fortify/fcli/commit/bc1dbafee482b5fccb3501348e31dfeeb83923ce))
+* SSC `bulkcorrelate` action: Resolve `last_correlation` from SSC attribute definitions ([bc1dbaf](https://github.com/fortify/fcli/commit/bc1dbafee482b5fccb3501348e31dfeeb83923ce))
+
+## [3.27.0](https://github.com/fortify/fcli/compare/v3.26.1...v3.27.0) (2026-10-02)
+
+
+### Features
+
+* `fcli * rest call`: Add `--response-file` option to save non-JSON responses to a file ([e4e0d1f](https://github.com/fortify/fcli/commit/e4e0d1f6951809529d05bcd0274a0918fc6f339d))
+* `fcli tool faa`: New commands for registering and running Fortify Agentic Analyzer through fcli ([7a1254c](https://github.com/fortify/fcli/commit/7a1254cee2124c36d69a6400f22dfc29b855134f))
+* `fod sast-scan start`: Add `--scan-policy` option to allow for specifying scan policy ([fd69bae](https://github.com/fortify/fcli/commit/fd69bae8ef9f5b8e475ab1fb836e5bbd50a6fdc6))
+* fcli `--style` option: Add `[no-]csv-escape` styles to control escaping of cells that start with a formula trigger character like `=` or `@`; such cells are now escaped bhy default unless the `no-csv-escape` style is used ([6939022](https://github.com/fortify/fcli/commit/6939022571b7710435dda8c7010dea5a49d009c1))
+* fcli actions framework: `rest.call`: Add `response.type` and `response.file` properties to save responses to a file ([e4e0d1f](https://github.com/fortify/fcli/commit/e4e0d1f6951809529d05bcd0274a0918fc6f339d))
+* fcli actions framework: `rest.call`: Add support for text/non-JSON responses ([e4e0d1f](https://github.com/fortify/fcli/commit/e4e0d1f6951809529d05bcd0274a0918fc6f339d))
+
+
+### Bug Fixes
+
+* `fcli * rest call`: Show clear error message for non-JSON responses, suggesting `--response-file` ([e4e0d1f](https://github.com/fortify/fcli/commit/e4e0d1f6951809529d05bcd0274a0918fc6f339d))
+* `fcli ai-assist mcp`: Validate query field names ([93ed367](https://github.com/fortify/fcli/commit/93ed3677255de0d9cc9c309dc20756b2b889feb6))
+* `fcli aviator`: Add maximum recursion depth when parsing FPR files ([6939022](https://github.com/fortify/fcli/commit/6939022571b7710435dda8c7010dea5a49d009c1))
+* `fcli aviator`: Improve log masking ([be4d2aa](https://github.com/fortify/fcli/commit/be4d2aa9c574c30662db84b87582c493d56a4667))
+* `fcli license`: Don't follow symbolic links when recursively cleaning report directory ([6939022](https://github.com/fortify/fcli/commit/6939022571b7710435dda8c7010dea5a49d009c1))
+* `fcli ssc access-control create-local-user`: Improve log masking of sensitive values ([93ed367](https://github.com/fortify/fcli/commit/93ed3677255de0d9cc9c309dc20756b2b889feb6))
+* `fcli ssc access-control update-local-user`: Improve log masking of sensitive values ([93ed367](https://github.com/fortify/fcli/commit/93ed3677255de0d9cc9c309dc20756b2b889feb6))
+* `fcli ssc action run`: Disable DTD processing & external entities when processing FPR files ([93ed367](https://github.com/fortify/fcli/commit/93ed3677255de0d9cc9c309dc20756b2b889feb6))
+* `fcli tool definitions update`: Skip up-to-date check for local update file or different source ([a484363](https://github.com/fortify/fcli/commit/a4843636c242b6f4c3b991e0c18e78f0647c1449))
+* `fcli tool`: Fail on HTTP errors when downloading tools, tool definitions or extensions, instead of saving the error page as the downloaded file ([e4e0d1f](https://github.com/fortify/fcli/commit/e4e0d1f6951809529d05bcd0274a0918fc6f339d))
+* `fcli tool`: Validate version strings ([be4d2aa](https://github.com/fortify/fcli/commit/be4d2aa9c574c30662db84b87582c493d56a4667))
+* `fod sast-scan start`: Don't override existing scan policy if `--scan-policy` is not supplied (fixes [#1095](https://github.com/fortify/fcli/issues/1095)) ([fd69bae](https://github.com/fortify/fcli/commit/fd69bae8ef9f5b8e475ab1fb836e5bbd50a6fdc6))
+* Download commands: Don't overwrite existing files if download fails or file is not ready yet ([e4e0d1f](https://github.com/fortify/fcli/commit/e4e0d1f6951809529d05bcd0274a0918fc6f339d))
+* fcli actions framework: `rest.call`: Consistently invoke `on.fail` handlers for failing single SSC requests, like for other targets ([e4e0d1f](https://github.com/fortify/fcli/commit/e4e0d1f6951809529d05bcd0274a0918fc6f339d))
+* fcli actions: Don't fail custom signature verification if public-keys directory doesn't exist (fixes [#1121](https://github.com/fortify/fcli/issues/1121)) ([500c7ae](https://github.com/fortify/fcli/commit/500c7aee323f3e09e8cf7e23b584b4492bc12d64))
+* Show error response bodies retrieved as bytes or files as text in HTTP error messages, instead of object references like `[B@54d116d5` ([e4e0d1f](https://github.com/fortify/fcli/commit/e4e0d1f6951809529d05bcd0274a0918fc6f339d))
+
+## [3.26.1](https://github.com/fortify/fcli/compare/v3.26.0...v3.26.1) (2026-09-22)
+
+
+### Bug Fixes
+
+* Skip unused FoD vulnerability filters for large-tenant performance ([80c6b1b](https://github.com/fortify/fcli/commit/80c6b1bd24de0c51ee6a9bfe4f919f6af9b83f2d))
+
+## [3.26.0](https://github.com/fortify/fcli/compare/v3.25.0...v3.26.0) (2026-09-18)
+
+
+### Features
+
+* SSC `ci` action: Add support for running DAST scans using existing DAST settings in SSC, and optionally waiting for DAST scan completion ([3bc78d7](https://github.com/fortify/fcli/commit/3bc78d72b8ddcea7a21080113ecea6cca8b0319c))
+
+
+### Bug Fixes
+
+* `fcli aviator ssc apply-remediations`: Improve handling of non-writable files ([270a143](https://github.com/fortify/fcli/commit/270a143777ec57ebae2acc951781657dd914aac3))
+* `fcli aviator ssc apply-remediations`: Improve handling of overlapping remediations ([f4a46aa](https://github.com/fortify/fcli/commit/f4a46aa2d04bbcbfd6c865888c52b9ff519f9cce))
+* `fcli aviator ssc apply-remediations`: More accurate application of auto-remediations ([f4a46aa](https://github.com/fortify/fcli/commit/f4a46aa2d04bbcbfd6c865888c52b9ff519f9cce))
+* `fcli fod aviator apply-remediations`: Improve handling of non-writable files ([270a143](https://github.com/fortify/fcli/commit/270a143777ec57ebae2acc951781657dd914aac3))
+* `fcli fod aviator apply-remediations`: Improve handling of overlapping remediations ([f4a46aa](https://github.com/fortify/fcli/commit/f4a46aa2d04bbcbfd6c865888c52b9ff519f9cce))
+* `fcli fod aviator apply-remediations`: More accurate application of auto-remediations ([f4a46aa](https://github.com/fortify/fcli/commit/f4a46aa2d04bbcbfd6c865888c52b9ff519f9cce))
+* `fcli fod`: Change id fields from `int` to `long` to avoid potential integer overflows ([93f166d](https://github.com/fortify/fcli/commit/93f166d09c0c0c033f25e458e3a26de1c9052001))
+* `fcli ssc ac create-local-user`: The `--roles` option now properly accepts role names as per option description ([05bf6c4](https://github.com/fortify/fcli/commit/05bf6c4c89343a0c31af3a5269b4396866c399ef))
+* `fcli ssc ac update-local-user`: The `--roles`, `--add-roles`, and `--rm-roles` options now properly accept role names as per option description ([05bf6c4](https://github.com/fortify/fcli/commit/05bf6c4c89343a0c31af3a5269b4396866c399ef))
+* Various MCP & Aviator security fixes ([99fa798](https://github.com/fortify/fcli/commit/99fa798125fada823d64265470ddf0f86fba1c21))
+
 ## [3.25.0](https://github.com/fortify/fcli/compare/v3.24.0...v3.25.0) (2026-08-31)
 
 

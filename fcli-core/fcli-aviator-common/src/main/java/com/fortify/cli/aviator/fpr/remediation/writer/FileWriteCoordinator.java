@@ -26,7 +26,6 @@ import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.fortify.cli.aviator.fpr.model.FVDLMetadata;
 import com.fortify.cli.aviator.fpr.remediation.SkipReason;
 import com.fortify.cli.aviator.fpr.remediation.applier.AppliedChangeResult;
 import com.fortify.cli.aviator.fpr.remediation.applier.RemediationApplier;
@@ -38,11 +37,12 @@ import com.fortify.cli.aviator.fpr.remediation.model.FileChange;
 import com.fortify.cli.aviator.fpr.remediation.model.Hunk;
 import com.fortify.cli.aviator.fpr.remediation.model.Remediation;
 import com.fortify.cli.aviator.fpr.remediation.model.RemediationKey;
-import com.fortify.cli.aviator.fpr.utils.ISourceDecoder;
-import com.fortify.cli.aviator.fpr.utils.ISourceDecoder.DecodeResult;
-import com.fortify.cli.aviator.fpr.utils.ISourceDecoder.SourceDecodeException;
-import com.fortify.cli.aviator.fpr.utils.SourceEncoder;
-import com.fortify.cli.aviator.fpr.utils.SourceEncoder.SourceEncodeException;
+import com.fortify.cli.common.fpr.model.FVDLMetadata;
+import com.fortify.cli.common.fpr.utils.ISourceDecoder;
+import com.fortify.cli.common.fpr.utils.ISourceDecoder.DecodeResult;
+import com.fortify.cli.common.fpr.utils.ISourceDecoder.SourceDecodeException;
+import com.fortify.cli.common.fpr.utils.SourceEncoder;
+import com.fortify.cli.common.fpr.utils.SourceEncoder.SourceEncodeException;
 
 /** Houses the original prepareFileChanges/processFileChanges/commit/rollback/read/encode logic, unmodified. */
 public final class FileWriteCoordinator {
@@ -72,6 +72,10 @@ public final class FileWriteCoordinator {
                 appliedKeys, ledger);
         }
         return new PreparedFileChanges(pendingWrites, appliedKeys);
+    }
+
+    public Charset encodingFor(Path filePath, String filename, FVDLMetadata fvdlMetadata) {
+        return readSourceFile(filePath, filename, fvdlMetadata).charset();
     }
 
     private void processFileChanges(Remediation remediation, FileChange fileChange, Path sourceBasePath, FVDLMetadata fvdlMetadata,
@@ -130,7 +134,16 @@ public final class FileWriteCoordinator {
             int linesAfterChange = updatedContent.split("\n", -1).length;
             int delta = linesAfterChange - linesBeforeChange;
             String lineNormalizedCode = hunk.lineNormalizedCode(filename);
-            ledger.stage(new PendingAppliedChange(filePath, actualLineFrom, actualLineTo, delta, comparisonCode, lineNormalizedCode));
+            ledger.stage(PendingAppliedChange.builder()
+                .filePath(filePath)
+                .lineFrom(actualLineFrom)
+                .lineTo(actualLineTo)
+                .declaredLineFrom(declaredLineFrom)
+                .declaredLineTo(declaredLineTo)
+                .deltaLines(delta)
+                .comparisonCode(comparisonCode)
+                .lineNormalizedCode(lineNormalizedCode)
+                .build());
             appliedKeysOut.add(key);
             appliedInThisFile++;
         }
@@ -151,12 +164,25 @@ public final class FileWriteCoordinator {
             throws RemediationCommitException {
         List<RollbackFileWrite> rollbacks = new ArrayList<>();
         for (PendingFileWrite pendingWrite : pendingWrites.values()) {
+            Path filePath = pendingWrite.filePath();
+            // A permission failure is rejected atomically before any bytes are written, so a file
+            // that's already known unwritable needs no rollback entry at all: attempting one would
+            // just retry the same failing write. Checking this upfront (rather than relying on
+            // Files.write's exception to prove the file was untouched) matters once a write CAN
+            // start: e.g. running out of disk space mid-write can truncate/partially overwrite the
+            // file before failing, so a write that's confirmed writable must be recorded for
+            // rollback before attempting it, not after.
+            if (!Files.isWritable(filePath)) {
+                throw new RemediationCommitException(
+                        "Source code file is not writable: '" + pendingWrite.filename() + "'",
+                        new IOException("File not writable: " + filePath), rollbacks);
+            }
             try {
-                byte[] originalBytes = Files.readAllBytes(pendingWrite.filePath());
-                rollbacks.add(new RollbackFileWrite(pendingWrite.filename(), pendingWrite.filePath(), originalBytes));
+                byte[] originalBytes = Files.readAllBytes(filePath);
+                rollbacks.add(new RollbackFileWrite(pendingWrite.filename(), filePath, originalBytes));
                 LOG.debug("Writing remediation {} to '{}' using staged bytes; encodedBytes={}", instanceId, pendingWrite.filename(),
                         pendingWrite.updatedBytes().length);
-                Files.write(pendingWrite.filePath(), pendingWrite.updatedBytes());
+                Files.write(filePath, pendingWrite.updatedBytes());
             } catch (Exception e) {
                 throw new RemediationCommitException("Error writing source code file '" + pendingWrite.filename() + "'", e, rollbacks);
             }
