@@ -17,7 +17,7 @@ fcli_version:
 </head>
 <body class="manpage toc2 toc-left">
 
-{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261202.045852-dev_v3.x" %}
+{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261203.083735-dev_v3.x" %}
 
 
 <div id="header">
@@ -48,7 +48,8 @@ fcli_version:
 <p><strong>fcli aviator ssc audit-sast</strong> [<strong>--default-quota-fallback</strong>] [<strong>--force-reaudit</strong>]
                             [<strong>--no-filterset</strong>] [<strong>--[no-]refresh</strong>]
                             [<strong>--test-exceeding-quota</strong>] [<strong>--app</strong>=<em>&lt;appName&gt;</em>]
-                            <strong>--av</strong>=<em>&lt;appVersionNameOrId&gt;</em> [<strong>--delim</strong>=<em>&lt;delimiter&gt;</em>]
+                            <strong>--av</strong>=<em>&lt;appVersionNameOrId&gt;</em>
+                            [<strong>--aviator-timeout</strong>=<em>&lt;timeout&gt;</em>] [<strong>--delim</strong>=<em>&lt;delimiter&gt;</em>]
                             [<strong>--fs</strong>=<em>&lt;filterSetTitleOrId&gt;</em>] [<strong>--progress</strong>=<em>&lt;type&gt;</em>]
                             [<strong>--refresh-timeout</strong>=<em>&lt;timeoutPeriod&gt;</em>]
                             [<strong>--tag-mapping</strong>=<em>&lt;tagMapping&gt;</em>] [<strong>--folder</strong>=<em>&lt;folderNames&gt;</em>
@@ -88,6 +89,10 @@ fcli_version:
 <dt class="hdlist1"><strong>--av, --appversion</strong>=<em>&lt;appVersionNameOrId&gt;</em></dt>
 <dd>
 <p>Application version id or &lt;application&gt;:&lt;version&gt; name.</p>
+</dd>
+<dt class="hdlist1"><strong>--aviator-timeout</strong>=<em>&lt;timeout&gt;</em></dt>
+<dd>
+<p>Overall Aviator stream time-out, including initialization, processing, and retries. Use fcli durations, for example 500m or 2h30m; minimum 1h and maximum 24h (inclusive). Default value: 500m. Excludes SSC download, FPR write-back, and upload. On expiry, reports TIMEOUT, preserves completed partial results for write-back/upload where available, and exits nonzero; unfinished work can be retried.</p>
 </dd>
 <dt class="hdlist1"><strong>--default-quota-fallback</strong></dt>
 <dd>
@@ -238,7 +243,7 @@ fcli_version:
 <div id="footer">
 <div id="footer-text">
 Version <br>
-Last updated 2026-12-02 05:02:02 UTC
+Last updated 2026-12-03 08:40:43 UTC
 </div>
 </div>
 </body>
