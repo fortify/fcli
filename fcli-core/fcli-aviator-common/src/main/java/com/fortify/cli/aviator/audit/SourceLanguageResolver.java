@@ -45,14 +45,15 @@ class SourceLanguageResolver {
         }
 
         Set<String> candidateFileNames = collectCandidateFileNames(vulnerability);
+        String primaryName = getFileName(vulnerability.getLastStackTraceElement());
         String fallbackFileType = vulnerability.getFiletype();
 
-        String exactFprLanguage = resolveFromFprExactMatches(candidateFileNames);
+        String exactFprLanguage = resolveFromFprExactMatches(candidateFileNames, primaryName);
         if (!isUnknown(exactFprLanguage)) {
             return exactFprLanguage;
         }
 
-        String extensionFprLanguage = resolveFromFprExtensionMatches(candidateFileNames);
+        String extensionFprLanguage = resolveFromFprExtensionMatches(candidateFileNames, primaryName);
         if (!isUnknown(extensionFprLanguage)) {
             return extensionFprLanguage;
         }
@@ -134,12 +135,13 @@ class SourceLanguageResolver {
         }
 
         Set<String> candidateFileNames = collectCandidateFileNames(vulnerability);
-        String exactFprExtension = resolveFileExtensionForFirstExactFprMatch(candidateFileNames);
+        String primaryName = getFileName(vulnerability.getLastStackTraceElement());
+        String exactFprExtension = resolveFileExtensionForFirstExactFprMatch(candidateFileNames, primaryName);
         if (!isUnknown(exactFprExtension)) {
             return exactFprExtension;
         }
 
-        String fprExtension = resolveFileExtensionForFirstFprExtensionMatch(candidateFileNames);
+        String fprExtension = resolveFileExtensionForFirstFprExtensionMatch(candidateFileNames, primaryName);
         if (!isUnknown(fprExtension)) {
             return fprExtension;
         }
@@ -191,24 +193,37 @@ class SourceLanguageResolver {
         return normalizeLanguage(FileTypeLanguageMapperUtil.getProgrammingLanguage(fileExtension));
     }
 
-    private String resolveFromFprExactMatches(Set<String> candidateFileNames) {
+    private String resolveFromFprExactMatches(Set<String> candidateFileNames, String primaryName) {
         for (String candidateFileName : candidateFileNames) {
             String resolvedLanguage = resolveFromFprExactMatch(candidateFileName);
-            if (!isUnknown(resolvedLanguage)) {
+            if (!isUnknown(resolvedLanguage)
+                && !isSecondaryNonPrimaryCandidate(resolvedLanguage, candidateFileName, primaryName)) {
                 return resolvedLanguage;
             }
         }
         return UNKNOWN_LANGUAGE;
     }
 
-    private String resolveFromFprExtensionMatches(Set<String> candidateFileNames) {
+    private String resolveFromFprExtensionMatches(Set<String> candidateFileNames, String primaryName) {
         for (String candidateFileName : candidateFileNames) {
             String resolvedLanguage = resolveFromFprExtension(candidateFileName);
-            if (!isUnknown(resolvedLanguage)) {
+            if (!isUnknown(resolvedLanguage)
+                && !isSecondaryNonPrimaryCandidate(resolvedLanguage, candidateFileName, primaryName)) {
                 return resolvedLanguage;
             }
         }
         return UNKNOWN_LANGUAGE;
+    }
+
+    private static boolean isSecondaryNonPrimaryCandidate(String language, String candidateFileName, String primaryName) {
+        return "SECONDARY".equals(language)
+            && primaryName != null
+            && !sameFileName(candidateFileName, primaryName);
+    }
+
+    private static boolean sameFileName(String first, String second) {
+        return first != null && second != null
+            && first.trim().replace('\\', '/').equalsIgnoreCase(second.trim().replace('\\', '/'));
     }
 
     private String resolveFromYamlMappings(Set<String> candidateFileNames) {
@@ -239,18 +254,22 @@ class SourceLanguageResolver {
         }
     }
 
-    private String resolveFileExtensionForFirstExactFprMatch(Set<String> candidateFileNames) {
+    private String resolveFileExtensionForFirstExactFprMatch(Set<String> candidateFileNames, String primaryName) {
         for (String candidateFileName : candidateFileNames) {
-            if (!isUnknown(resolveFromFprExactMatch(candidateFileName))) {
+            String language = resolveFromFprExactMatch(candidateFileName);
+            if (!isUnknown(language)
+                && !isSecondaryNonPrimaryCandidate(language, candidateFileName, primaryName)) {
                 return normalizeExtension(candidateFileName);
             }
         }
         return UNKNOWN_LANGUAGE;
     }
 
-    private String resolveFileExtensionForFirstFprExtensionMatch(Set<String> candidateFileNames) {
+    private String resolveFileExtensionForFirstFprExtensionMatch(Set<String> candidateFileNames, String primaryName) {
         for (String candidateFileName : candidateFileNames) {
-            if (!isUnknown(resolveFromFprExtension(candidateFileName))) {
+            String language = resolveFromFprExtension(candidateFileName);
+            if (!isUnknown(language)
+                && !isSecondaryNonPrimaryCandidate(language, candidateFileName, primaryName)) {
                 return normalizeExtension(candidateFileName);
             }
         }

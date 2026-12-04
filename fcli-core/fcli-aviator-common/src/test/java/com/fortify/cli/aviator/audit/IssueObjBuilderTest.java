@@ -55,6 +55,20 @@ class IssueObjBuilderTest {
     }
 
     @Test
+    void unrelatedSecondaryHeaderDoesNotDeterminePrimaryRequestIdentity() {
+        var metadata = new FVDLMetadata();
+        metadata.registerSourceFileType("src/header.hpp", "SECONDARY");
+        var vulnerability = Vulnerability.builder().filetype("Unknown")
+            .lastStackTraceElement(stackTraceElement("src/source.rs"))
+            .stackTrace(List.of(List.of(stackTraceElement("src/header.hpp")))).build();
+
+        UserPrompt prompt = IssueObjBuilder.buildIssueObj(vulnerability, new SourceLanguageResolver(metadata));
+
+        assertEquals("RUST", prompt.getLanguage());
+        assertEquals("rs", prompt.getFileExtension());
+    }
+
+    @Test
     void shouldUseFprSourceTypeForSqlFiles() {
         FVDLMetadata metadata = new FVDLMetadata();
         metadata.registerSourceFileType("db/t1.sql", "PLSQL");
