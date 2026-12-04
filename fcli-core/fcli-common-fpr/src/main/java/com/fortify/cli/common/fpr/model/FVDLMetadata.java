@@ -146,6 +146,19 @@ public class FVDLMetadata {
             foldCase(baseName));
     }
 
+    /** Path-only lookup: never borrows a basename or extension from another source file. */
+    public String findSourceFileTypeForPath(String fileName) {
+        String path = normalizeFileName(fileName);
+        if (path.isEmpty() || ambiguousSourcePaths.contains(path)) {
+            return null;
+        }
+        String exact = sourceFileTypesByPath.get(path);
+        if (exact != null) {
+            return exact;
+        }
+        return getUniqueMapping(sourceFileTypesByPathIgnoreCase, ambiguousSourcePathsIgnoreCase, foldCase(path));
+    }
+
     public String findSourceFileTypeForExtension(String extension) {
         String normalizedExtension = normalizeExtension(extension);
         if (normalizedExtension.isEmpty()) {

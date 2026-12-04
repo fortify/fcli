@@ -113,9 +113,9 @@ public class AuditFPR {
 
     private static AuditOutcome performAviatorAudit(ParsedFprData parsedData, Map<String, AuditResponse> auditResponsesToFill,
             FilterSelection filterSelection, AuditFprOptions options) {
+        // Retain one shared source index for language resolution rather than duplicating a resolver snapshot.
         SourceLanguageResolver sourceLanguageResolver =
             new SourceLanguageResolver(parsedData.streamingFVDLProcessor.getFvdlMetadata());
-        parsedData.streamingFVDLProcessor.getFvdlMetadata().clearSourceFileTypeIndexes();
 
         IssueAuditor issueAuditor = IssueAuditor.builder()
                 .vulnerabilities(parsedData.vulnerabilities)

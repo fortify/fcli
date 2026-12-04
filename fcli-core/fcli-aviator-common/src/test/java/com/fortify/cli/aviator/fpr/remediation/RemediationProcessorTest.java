@@ -35,18 +35,195 @@ import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.fortify.cli.aviator.applyRemediation.ApplyAutoRemediationOnSource;
+import com.fortify.cli.aviator.fpr.remediation.applier.RemediationApplier;
+import com.fortify.cli.aviator.fpr.remediation.classifier.AppliedChangeLedger;
+import com.fortify.cli.aviator.fpr.remediation.model.Hunk;
 import com.fortify.cli.aviator.fpr.remediation.model.RemediationMetric;
+import com.fortify.cli.common.fpr.config.LanguagesCommentConfig;
 import com.fortify.cli.common.fpr.util.FileUtil;
 import com.fortify.cli.common.fpr.util.FprHandle;
+import com.fortify.cli.common.fpr.util.LanguageCommentMapperUtil;
 import com.fortify.cli.common.fpr.utils.SourceDecoders;
 
 class RemediationProcessorTest {
+    @AfterEach
+    void resetCommentConfig() {
+        LanguageCommentMapperUtil.initializeConfig(null);
+    }
+
+    @Test
+    void directApplierLeavesRustMarkerLikeLiteralSuffixesUnchanged() {
+        String original = "before\r\nTARGET\r\nafter\r\n";
+        var hunk = Hunk.builder().lineFromRaw("2").lineToRaw("2")
+            .originalCodeRaw("TARGET").contextTextRaw("before\nTARGET\nafter").contextBeforeRaw("1").contextAfterRaw("1")
+            .newCodeRaw("let message = r#\"first // L12 // L1\nsecond\"#;").build();
+        var applier = new RemediationApplier();
+        for (int repeat = 0; repeat < 2; repeat++) {
+            var result = applier.applyChange("fix", "example.rs", tempDir.resolve("example.rs"),
+                    TestHashUtil.sha256Base64Unix(FileUtil.canonicalizeForHash(original)), StandardCharsets.UTF_8, original, hunk, 1,
+                    new AppliedChangeLedger());
+            assertEquals("before\r\nlet message = r#\"first // L12 // L1\r\nsecond\"#;\r\nafter\r\n",
+                result.updatedContent());
+        }
+    }
+
+    @Test
+    void newExtensionMarkerLikeTextRemainsDistinctDuringClassification() throws Exception {
+        String first = "let message = r#\"first\nsecond\"#;";
+        String ambiguous = "let message = r#\"first // L12\nsecond\"#;";
+        Path sourceFile = writeSourceFile("example.rs", "before\nTARGET\nafter\n");
+        Path fpr = buildFpr(List.of(
+            new MultiHunkRemediationSpec("first", List.of(new FileSpec("example.rs", List.of(
+                new HunkSpec(2, 2, 1, 1, "before\nTARGET\nafter", "TARGET", "<![CDATA[" + first + "]]>"))))),
+            new MultiHunkRemediationSpec("ambiguous", List.of(new FileSpec("example.rs", List.of(
+                new HunkSpec(2, 2, 1, 1, "before\nTARGET\nafter", "TARGET", "<![CDATA[" + ambiguous + "]]>")))))));
+        try (FprHandle handle = new FprHandle(fpr)) {
+            Files.writeString(handle.getPath("/audit.fvdl"), """
+                <FVDL><Build><SourceFiles><File type="RUST"><Name>example.rs</Name></File></SourceFiles></Build></FVDL>
+                """);
+            var metric = new RemediationProcessor(handle, tempDir.toString()).processRemediationXML();
+            assertEquals(1, metric.appliedRemediations());
+            assertEquals(0, metric.identicalRemediations());
+            assertEquals(Set.of("ambiguous"), metric.possiblyRemediatedIssueIds());
+            assertEquals("before\n" + first + "\nafter\n", Files.readString(sourceFile));
+        }
+    }
+    @ParameterizedTest
+    @CsvSource({"rs,RUST,//", "custom,RUST,//", "sh,BASH,#"})
+    void previewAndApplyRetainTextWithoutConfiguredExtensionSyntax(String extension, String language, String symbol) throws Exception {
+        String filename = "example." + extension;
+        String original = "before\r\nTARGET\r\nafter\r\n";
+        Path sourceFile = writeSourceFile(filename, original);
+        String closing = "<!--".equals(symbol) ? " -->" : "";
+        String literal = "let message = r#\"first " + symbol + " L12" + closing + "\nsecond\"#;";
+        for (String proposed : List.of(literal, literal.replace(" L12" + closing, " L12" + closing + " " + symbol + " L1" + closing))) {
+            Path fpr = buildFpr(List.of(new MultiHunkRemediationSpec("fix", List.of(new FileSpec(filename, List.of(
+                new HunkSpec(2, 2, 1, 1, "before\nTARGET\nafter", "TARGET", "<![CDATA[" + proposed + "]]>")))))));
+            try (FprHandle handle = new FprHandle(fpr)) {
+                Files.writeString(handle.getPath("/audit.fvdl"), """
+                    <FVDL><Build><SourceFiles><File type="%s" encoding="UTF-8"><Name>%s</Name></File></SourceFiles></Build></FVDL>
+                    """.formatted(language, filename));
+                for (RemediationExecutionMode mode : RemediationExecutionMode.values()) {
+                    for (int repeat = 0; repeat < 2; repeat++) {
+                        Files.writeString(sourceFile, original);
+                        var metric = new RemediationProcessor(handle, tempDir.toString(), options(Set.of(), mode)).processRemediationXML();
+                        assertEquals(0, metric.skippedRemediations());
+                        if (mode == RemediationExecutionMode.PREVIEW) {
+                            assertEquals("available", metric.previewDetails().get(0).status());
+                            assertEquals(proposed, metric.previewDetails().get(0).files().get(filename).changes().get(0).newCode());
+                            assertEquals(original, Files.readString(sourceFile));
+                        } else {
+                            assertEquals(1, metric.appliedRemediations());
+                            assertEquals("before\r\n" + proposed.replace("\n", "\r\n") + "\r\nafter\r\n",
+                                Files.readString(sourceFile));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void markerFreeRustApplyPreservesCrlfAndNoTrailingNewline() throws Exception {
+        String literal = "let message = r#\"first // L12 second\r\nthird\"#;";
+        Path sourceFile = writeSourceFile("example.rs", "before\r\nTARGET\r\nafter");
+        Path fpr = buildFpr(List.of(new MultiHunkRemediationSpec("fix", List.of(new FileSpec("example.rs", List.of(
+            new HunkSpec(2, 2, 1, 1, "before\nTARGET\nafter", "TARGET", "<![CDATA[" + literal + "]]>")))))));
+        var metric = apply(fpr);
+        assertEquals(1, metric.appliedRemediations());
+        assertEquals(0, metric.skippedRemediations());
+        assertEquals("before\r\n" + literal + "\r\nafter", Files.readString(sourceFile));
+    }
+
+    @Test
+    void configuredSvgMarkersRemainDistinctForClassificationWhileApplicationCleansThem() throws Exception {
+        Path sourceFile = writeSourceFile("example.svg", "before\nTARGET\nafter\n");
+        String first = "<![CDATA[value <!-- L1 -->]]>";
+        String different = "<![CDATA[value <!-- L2 -->]]>";
+        Path fpr = buildFpr(List.of(
+            new MultiHunkRemediationSpec("first", List.of(new FileSpec("example.svg", List.of(
+                new HunkSpec(2, 2, 1, 1, "before\nTARGET\nafter", "TARGET", first))))),
+            new MultiHunkRemediationSpec("different", List.of(new FileSpec("example.svg", List.of(
+                new HunkSpec(2, 2, 1, 1, "before\nTARGET\nafter", "TARGET", different))))),
+            new MultiHunkRemediationSpec("equal", List.of(new FileSpec("example.svg", List.of(
+                new HunkSpec(2, 2, 1, 1, "before\nTARGET\nafter", "TARGET", first)))))));
+        var metric = apply(fpr);
+        assertEquals(1, metric.appliedRemediations());
+        assertEquals(Set.of("equal"), metric.identicalIssueIds());
+        assertEquals(Set.of("different"), metric.possiblyRemediatedIssueIds());
+        assertEquals("before\nvalue\nafter\n", Files.readString(sourceFile));
+    }
+
+    @Test
+    void distinctRustUrlsAtSameLocationAreNotDuplicatesButEqualUrlsAre() throws Exception {
+        LanguagesCommentConfig comments = new LanguagesCommentConfig();
+        comments.setLineCommentSymbols(Map.of("RUST", "//"));
+        LanguageCommentMapperUtil.initializeConfig(comments);
+        Path sourceFile = writeSourceFile("example.rs", "before\nTARGET\nafter\n");
+        String first = "let url = \"https://first.example\";";
+        String second = "let url = \"https://second.example\";";
+        Path fpr = buildFpr(List.of(
+            new MultiHunkRemediationSpec("first", List.of(new FileSpec("example.rs", List.of(
+                new HunkSpec(2, 2, 1, 1, "before\nTARGET\nafter", "TARGET", first))))),
+            new MultiHunkRemediationSpec("different", List.of(new FileSpec("example.rs", List.of(
+                new HunkSpec(2, 2, 1, 1, "before\nTARGET\nafter", "TARGET", second))))),
+            new MultiHunkRemediationSpec("equal", List.of(new FileSpec("example.rs", List.of(
+                new HunkSpec(2, 2, 1, 1, "before\nTARGET\nafter", "TARGET", first)))))));
+        var metric = apply(fpr);
+        assertEquals(1, metric.appliedRemediations());
+        assertEquals(Set.of("equal"), metric.identicalIssueIds());
+        assertEquals(Set.of("different"), metric.possiblyRemediatedIssueIds());
+        assertEquals("before\n" + first + "\nafter\n", Files.readString(sourceFile));
+    }
+
+    @Test
+    void rustUrlWritesAndOffsetStagingRetainBothDifferentUrls() throws Exception {
+        LanguagesCommentConfig comments = new LanguagesCommentConfig();
+        comments.setLineCommentSymbols(Map.of("RUST", "//"));
+        LanguageCommentMapperUtil.initializeConfig(comments);
+        Path sourceFile = writeSourceFile("example.rs", "before\nONE\nmiddle\nTWO\nafter\n");
+        String first = "let a = \"https://first.example\";\nlet extra = 1;";
+        String second = "let b = \"https://second.example\";";
+        Path fpr = buildFpr(List.of(new MultiHunkRemediationSpec("both", List.of(new FileSpec("example.rs", List.of(
+            new HunkSpec(2, 2, 1, 1, "before\nONE\nmiddle", "ONE", first),
+            new HunkSpec(4, 4, 1, 1, "middle\nTWO\nafter", "TWO", second)))))));
+        var metric = apply(fpr);
+        assertEquals(1, metric.appliedRemediations());
+        assertEquals(0, metric.skippedRemediations());
+        assertEquals("before\n" + first + "\nmiddle\n" + second + "\nafter\n", Files.readString(sourceFile));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"custom,XML,'value <!-- L2 -->','value <!-- L2 -->'",
+        "template,CLOUDFORMATION,'value // L2',value", "cbl,COBOL,'value * L2',value",
+        "cpp,SECONDARY,'value // L2',value", "java,PYTHON,'value # L2','value # L2'",
+        "rs,JAVA,'value // L2','value // L2'", "cpy,COBOL,'value * L2',value",
+        "svg,XML,'value <!-- L2 -->',value", "tf,HCL,'value # L2',value",
+        "hcl,HCL,'value # L2',value", "sol,SOLIDITY,'value // L2',value"})
+    void applyCleanupUsesConfiguredExtensionSyntax(String extension, String language, String proposed, String expected) throws Exception {
+        String filename = "example." + extension;
+        Path sourceFile = writeSourceFile(filename, "before\nTARGET\nafter\n");
+        Path fpr = buildFpr(List.of(new MultiHunkRemediationSpec("fix", List.of(new FileSpec(filename, List.of(
+            new HunkSpec(2, 2, 1, 1, "before\nTARGET\nafter", "TARGET", "<![CDATA[" + proposed + "]]>")))))));
+        try (FprHandle handle = new FprHandle(fpr)) {
+            Files.writeString(handle.getPath("/audit.fvdl"), """
+                <FVDL><Build><SourceFiles><File type="%s" encoding="UTF-8"><Name>%s</Name></File>
+                <File type="PYTHON"><Name>other/%s</Name></File></SourceFiles></Build></FVDL>
+                """.formatted(language, filename, filename));
+            var metric = new RemediationProcessor(handle, tempDir.toString()).processRemediationXML();
+            assertEquals(1, metric.appliedRemediations());
+            assertEquals("before\n" + expected + "\nafter\n", Files.readString(sourceFile));
+        }
+    }
     private static final String REMEDIATIONS_NAMESPACE = "xmlns://www.fortify.com/schema/remediations";
 
     @TempDir

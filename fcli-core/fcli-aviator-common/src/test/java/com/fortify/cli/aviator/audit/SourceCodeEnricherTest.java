@@ -33,6 +33,8 @@ import java.util.zip.ZipOutputStream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.fortify.cli.aviator.audit.model.AuditResponse.AuditSkipReason;
 import com.fortify.cli.common.fpr.model.FVDLMetadata;
@@ -42,6 +44,37 @@ import com.fortify.cli.common.fpr.utils.ISourceDecoder;
 import com.fortify.cli.common.fpr.utils.SourceDecoders;
 
 class SourceCodeEnricherTest {
+    @ParameterizedTest
+    @CsvSource({"custom,JAVA,NONE", "template,CLOUDFORMATION,//", "java,Unknown,//", "sql,XML,--",
+        "java,,//", "java,'   ',//", "cpp,SECONDARY,//", "custom,CUSTOM,NONE",
+        "cpy,COBOL,NONE", "cbl,JAVA,NONE", "cpp,CLOUDFORMATION,//", "cpp,AI_RULES_FILES,//",
+        "cpp,JINJA,//", "cpp,JUPYTER,//", "cpp,FORTRAN,//", "cpp,POWERSHELL,//",
+        "rs,JAVA,NONE", "sh,JAVA,NONE", "svg,XML,<!--", "java,COBOL,NONE",
+        "hcl,HCL,#", "tf,HCL,#", "sol,SOLIDITY,//"})
+    void productionEnrichmentLinesAndFragmentsUseConfiguredExtensionSyntax(String extension, String language, String symbol) throws Exception {
+        String path = "src/file." + extension;
+        String source = "one\r\ntwo\r\nthree";
+        var metadata = new FVDLMetadata();
+        metadata.registerSourceFileType(path, language);
+        metadata.registerSourceFileType("other/file." + extension, "PYTHON");
+        Path fpr = createFpr(Map.of(path, source.getBytes(StandardCharsets.UTF_8)));
+        try (FprHandle handle = new FprHandle(fpr)) {
+            var files = new SourceCodeEnricher(handle, SourceDecoders.defaults(), metadata)
+                .enrichWithSourceCode(List.of(List.of(element(path))));
+            boolean annotated = !"NONE".equals(symbol);
+            String closing = "<!--".equals(symbol) ? " -->" : "";
+            String expected = annotated ? "one " + symbol + " L1" + closing + System.lineSeparator()
+                + "two " + symbol + " L2" + closing + System.lineSeparator() + "three " + symbol + " L3" + closing : source;
+            assertEquals(expected, files.get(path).getContent());
+            var utils = new com.fortify.cli.common.fpr.utils.FileUtils(SourceDecoders.defaults(), metadata);
+            assertEquals(annotated ? "two " + symbol + " L2" + closing : "two", utils.getLineFromFile(handle, path, 2));
+            String fragment = utils.getFragmentFromFile(handle, path, 2, 1, 0).getContent();
+            assertTrue(fragment.contains(annotated ? "two " + symbol + " L2" + closing : "two"));
+            assertEquals(annotated, fragment.contains(" L2"));
+            assertEquals("one", com.fortify.cli.common.fpr.util.FileUtil.stripSyntheticLineMarkers(
+                annotated ? "one " + symbol + " L1" + closing : "one", path));
+        }
+    }
 
     @TempDir
     Path tempDir;

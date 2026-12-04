@@ -12,12 +12,10 @@
  */
 package com.fortify.cli.aviator.audit;
 
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 import com.fortify.cli.common.fpr.Vulnerability;
 import com.fortify.cli.common.fpr.model.FVDLMetadata;
@@ -33,7 +31,7 @@ class SourceLanguageResolver {
     private final FVDLMetadata sourceFileTypeMetadata;
 
     SourceLanguageResolver(FVDLMetadata fvdlMetadata) {
-        this.sourceFileTypeMetadata = snapshotSourceFileTypeMetadata(fvdlMetadata);
+        this.sourceFileTypeMetadata = fvdlMetadata == null ? new FVDLMetadata() : fvdlMetadata;
     }
 
     String resolvePrimaryLanguage(Vulnerability vulnerability) {
@@ -41,15 +39,21 @@ class SourceLanguageResolver {
             return UNKNOWN_LANGUAGE;
         }
 
+        String primaryType = primaryPathType(vulnerability);
+        if (usesPrimaryIdentity(vulnerability, primaryType)) {
+            return isUnknown(primaryType) ? "SECONDARY" : primaryType;
+        }
+
         Set<String> candidateFileNames = collectCandidateFileNames(vulnerability);
+        String primaryName = getFileName(vulnerability.getLastStackTraceElement());
         String fallbackFileType = vulnerability.getFiletype();
 
-        String exactFprLanguage = resolveFromFprExactMatches(candidateFileNames);
+        String exactFprLanguage = resolveFromFprExactMatches(candidateFileNames, primaryName);
         if (!isUnknown(exactFprLanguage)) {
             return exactFprLanguage;
         }
 
-        String extensionFprLanguage = resolveFromFprExtensionMatches(candidateFileNames);
+        String extensionFprLanguage = resolveFromFprExtensionMatches(candidateFileNames, primaryName);
         if (!isUnknown(extensionFprLanguage)) {
             return extensionFprLanguage;
         }
@@ -126,13 +130,18 @@ class SourceLanguageResolver {
             return UNKNOWN_LANGUAGE;
         }
 
+        if (usesPrimaryIdentity(vulnerability, primaryPathType(vulnerability))) {
+            return normalizeExtension(getFileName(vulnerability.getLastStackTraceElement()));
+        }
+
         Set<String> candidateFileNames = collectCandidateFileNames(vulnerability);
-        String exactFprExtension = resolveFileExtensionForFirstExactFprMatch(candidateFileNames);
+        String primaryName = getFileName(vulnerability.getLastStackTraceElement());
+        String exactFprExtension = resolveFileExtensionForFirstExactFprMatch(candidateFileNames, primaryName);
         if (!isUnknown(exactFprExtension)) {
             return exactFprExtension;
         }
 
-        String fprExtension = resolveFileExtensionForFirstFprExtensionMatch(candidateFileNames);
+        String fprExtension = resolveFileExtensionForFirstFprExtensionMatch(candidateFileNames, primaryName);
         if (!isUnknown(fprExtension)) {
             return fprExtension;
         }
@@ -184,24 +193,37 @@ class SourceLanguageResolver {
         return normalizeLanguage(FileTypeLanguageMapperUtil.getProgrammingLanguage(fileExtension));
     }
 
-    private String resolveFromFprExactMatches(Set<String> candidateFileNames) {
+    private String resolveFromFprExactMatches(Set<String> candidateFileNames, String primaryName) {
         for (String candidateFileName : candidateFileNames) {
             String resolvedLanguage = resolveFromFprExactMatch(candidateFileName);
-            if (!isUnknown(resolvedLanguage)) {
+            if (!isUnknown(resolvedLanguage)
+                && !isSecondaryNonPrimaryCandidate(resolvedLanguage, candidateFileName, primaryName)) {
                 return resolvedLanguage;
             }
         }
         return UNKNOWN_LANGUAGE;
     }
 
-    private String resolveFromFprExtensionMatches(Set<String> candidateFileNames) {
+    private String resolveFromFprExtensionMatches(Set<String> candidateFileNames, String primaryName) {
         for (String candidateFileName : candidateFileNames) {
             String resolvedLanguage = resolveFromFprExtension(candidateFileName);
-            if (!isUnknown(resolvedLanguage)) {
+            if (!isUnknown(resolvedLanguage)
+                && !isSecondaryNonPrimaryCandidate(resolvedLanguage, candidateFileName, primaryName)) {
                 return resolvedLanguage;
             }
         }
         return UNKNOWN_LANGUAGE;
+    }
+
+    private static boolean isSecondaryNonPrimaryCandidate(String language, String candidateFileName, String primaryName) {
+        return "SECONDARY".equals(language)
+            && primaryName != null
+            && !sameFileName(candidateFileName, primaryName);
+    }
+
+    private static boolean sameFileName(String first, String second) {
+        return first != null && second != null
+            && first.trim().replace('\\', '/').equalsIgnoreCase(second.trim().replace('\\', '/'));
     }
 
     private String resolveFromYamlMappings(Set<String> candidateFileNames) {
@@ -232,18 +254,22 @@ class SourceLanguageResolver {
         }
     }
 
-    private String resolveFileExtensionForFirstExactFprMatch(Set<String> candidateFileNames) {
+    private String resolveFileExtensionForFirstExactFprMatch(Set<String> candidateFileNames, String primaryName) {
         for (String candidateFileName : candidateFileNames) {
-            if (!isUnknown(resolveFromFprExactMatch(candidateFileName))) {
+            String language = resolveFromFprExactMatch(candidateFileName);
+            if (!isUnknown(language)
+                && !isSecondaryNonPrimaryCandidate(language, candidateFileName, primaryName)) {
                 return normalizeExtension(candidateFileName);
             }
         }
         return UNKNOWN_LANGUAGE;
     }
 
-    private String resolveFileExtensionForFirstFprExtensionMatch(Set<String> candidateFileNames) {
+    private String resolveFileExtensionForFirstFprExtensionMatch(Set<String> candidateFileNames, String primaryName) {
         for (String candidateFileName : candidateFileNames) {
-            if (!isUnknown(resolveFromFprExtension(candidateFileName))) {
+            String language = resolveFromFprExtension(candidateFileName);
+            if (!isUnknown(language)
+                && !isSecondaryNonPrimaryCandidate(language, candidateFileName, primaryName)) {
                 return normalizeExtension(candidateFileName);
             }
         }
@@ -301,27 +327,14 @@ class SourceLanguageResolver {
         }
     }
 
-    private static FVDLMetadata snapshotSourceFileTypeMetadata(FVDLMetadata fvdlMetadata) {
-        FVDLMetadata sourceMetadata = new FVDLMetadata();
-        if (fvdlMetadata == null) {
-            return sourceMetadata;
-        }
+    private String primaryPathType(Vulnerability vulnerability) {
+        return normalizeLanguage(sourceFileTypeMetadata.findSourceFileTypeForPath(
+            getFileName(vulnerability.getLastStackTraceElement())));
+    }
 
-        sourceMetadata.setSourceFileTypesByPath(new ConcurrentHashMap<>(fvdlMetadata.getSourceFileTypesByPath()));
-        sourceMetadata.setSourceFileTypesByPathIgnoreCase(
-            new ConcurrentHashMap<>(fvdlMetadata.getSourceFileTypesByPathIgnoreCase()));
-        sourceMetadata.setSourceFileTypesByBaseName(new ConcurrentHashMap<>(fvdlMetadata.getSourceFileTypesByBaseName()));
-        sourceMetadata.setSourceFileTypesByBaseNameIgnoreCase(
-            new ConcurrentHashMap<>(fvdlMetadata.getSourceFileTypesByBaseNameIgnoreCase()));
-        sourceMetadata.setSourceFileTypesByExtension(
-            new ConcurrentHashMap<>(fvdlMetadata.getSourceFileTypesByExtension()));
-        sourceMetadata.setAmbiguousSourcePaths(new HashSet<>(fvdlMetadata.getAmbiguousSourcePaths()));
-        sourceMetadata.setAmbiguousSourcePathsIgnoreCase(new HashSet<>(fvdlMetadata.getAmbiguousSourcePathsIgnoreCase()));
-        sourceMetadata.setAmbiguousSourceBaseNames(new HashSet<>(fvdlMetadata.getAmbiguousSourceBaseNames()));
-        sourceMetadata.setAmbiguousSourceBaseNamesIgnoreCase(
-            new HashSet<>(fvdlMetadata.getAmbiguousSourceBaseNamesIgnoreCase()));
-        sourceMetadata.setAmbiguousSourceExtensions(new HashSet<>(fvdlMetadata.getAmbiguousSourceExtensions()));
-        return sourceMetadata;
+    private static boolean usesPrimaryIdentity(Vulnerability vulnerability, String primaryType) {
+        return "SECONDARY".equals(primaryType)
+            || "SECONDARY".equals(normalizeLanguage(vulnerability.getFiletype()));
     }
 
     private static String getFileName(StackTraceElement stackTraceElement) {

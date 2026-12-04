@@ -16,12 +16,30 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.Map;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import com.fortify.cli.common.fpr.config.LanguagesCommentConfig;
 
 class FileUtilTest {
+    @AfterAll
+    static void resetCommentConfig() {
+        LanguageCommentMapperUtil.initializeConfig(null);
+    }
+
+    @Test
+    void standaloneRuleFileExtensionsAreRecognizedForBothSlashTypes() {
+        for (String prefix : new String[] {"", "./", "src/", "src\\", ".\\"}) {
+            assertEquals("cursorrules", FileUtil.getFileExtension(prefix + ".CuRsOrRuLeS"));
+            assertEquals("windsurfrules", FileUtil.getFileExtension(prefix + ".windsurfrules"));
+        }
+        assertEquals("", FileUtil.getFileExtension(".env"));
+        assertEquals("env", FileUtil.getFileExtension("src/.env"));
+        assertEquals("txt", FileUtil.getFileExtension("src/.cursorrules.txt"));
+        assertEquals("", FileUtil.getFileExtension("name."));
+        assertEquals("java", FileUtil.getFileExtension("name.java"));
+    }
 
     @BeforeAll
     static void initializeCommentConfig() {

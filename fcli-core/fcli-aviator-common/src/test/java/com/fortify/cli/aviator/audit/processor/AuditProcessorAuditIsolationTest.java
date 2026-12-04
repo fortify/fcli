@@ -37,6 +37,8 @@ import javax.xml.validation.SchemaFactory;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
@@ -56,6 +58,67 @@ import com.fortify.cli.common.fpr.util.FprHandle;
  * preserves concurrent tag edits on Non-SAST / non-audited SAST findings.
  */
 class AuditProcessorAuditIsolationTest {
+    @ParameterizedTest
+    @CsvSource({"rs,RUST,//", "custom,RUST,//", "sh,BASH,#"})
+    void generationLeavesTextUnchangedWithoutConfiguredExtensionSyntax(String extension, String language, String symbol) throws Exception {
+        String file = "example." + extension;
+        String closing = "<!--".equals(symbol) ? " -->" : "";
+        String literal = "let message = r#\"first " + symbol + " L12" + closing + "\nsecond\"#;";
+        String originalSource = literal.replace("\n", "\r\n");
+        createTestFprWithSource(multiIssueAuditXml("instance-A"), file, originalSource);
+        var metadata = new com.fortify.cli.common.fpr.model.FVDLMetadata();
+        metadata.registerSourceFileType(file, language);
+        AuditProcessor processor = new AuditProcessor(fprHandle);
+        processor.processAuditXML();
+        // Neither one nor two marker-shaped literal suffixes acquire cleanup semantics.
+        for (String proposed : List.of(literal, literal.replace(" L12" + closing, " L12" + closing + " " + symbol + " L1" + closing))) {
+            for (int repeat = 0; repeat < 2; repeat++) {
+                processor.updateAndSaveAuditAndRemediationsXml(Map.of("instance-A",
+                    fixResponse("instance-A", file, 1, 2, proposed, List.of())), createTagMappingConfig(),
+                    Map.of("instance-A", "SQL Injection"), new FPRInfo(fprHandle), metadata);
+                assertEquals(0, processor.getLastRemediationGenerationMetric().skippedRemediations());
+                assertEquals(proposed, readRemediationEntries().get("instance-A")
+                    .getElementsByTagNameNS(REMEDIATIONS_NS, "NewCode").item(0).getTextContent());
+                assertEquals(originalSource, Files.readString(fprHandle.getPath("/src-archive/" + file)));
+            }
+        }
+    }
+
+    @Test
+    void rustGenerationWithoutMarkerShapedSuffixPreservesLiteral() throws Exception {
+        String literal = "let message = r#\"first // L12 second\"#;";
+        createTestFprWithSource(multiIssueAuditXml("instance-A"), "example.rs", "TARGET\n");
+        AuditProcessor processor = new AuditProcessor(fprHandle);
+        processor.processAuditXML();
+        processor.updateAndSaveAuditAndRemediationsXml(Map.of("instance-A",
+            fixResponse("instance-A", "example.rs", 1, 1, literal, List.of())), createTagMappingConfig(),
+            Map.of("instance-A", "SQL Injection"), new FPRInfo(fprHandle));
+        assertEquals(0, processor.getLastRemediationGenerationMetric().skippedRemediations());
+        assertEquals(literal, readRemediationEntries().get("instance-A")
+            .getElementsByTagNameNS(REMEDIATIONS_NS, "NewCode").item(0).getTextContent());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"custom,XML,'value <!-- L2 -->','value <!-- L2 -->'",
+        "template,CLOUDFORMATION,'value // L2',value", "cob,COBOL,'value * L2',value",
+        "cpp,SECONDARY,'value // L2',value", "java,PYTHON,'value # L2','value # L2'",
+        "rs,JAVA,'value // L2','value // L2'", "cpy,COBOL,'value * L2',value",
+        "svg,XML,'value <!-- L2 -->',value", "tf,HCL,'value # L2',value",
+        "hcl,HCL,'value # L2',value", "sol,SOLIDITY,'value // L2',value"})
+    void generatedRemediationCleanupUsesConfiguredExtensionSyntax(String extension, String language, String newCode, String expected) throws Exception {
+        String file = "example." + extension;
+        createTestFprWithSource(multiIssueAuditXml("instance-A"), file, "before\nTARGET\nafter\n");
+        var metadata = new com.fortify.cli.common.fpr.model.FVDLMetadata();
+        metadata.registerSourceFileType(file, language);
+        metadata.registerSourceFileType("other/" + file, "PYTHON");
+        AuditProcessor processor = new AuditProcessor(fprHandle);
+        processor.processAuditXML();
+        processor.updateAndSaveAuditAndRemediationsXml(Map.of("instance-A",
+            fixResponse("instance-A", file, 2, 2, newCode, List.of())), createTagMappingConfig(),
+            Map.of("instance-A", "SQL Injection"), new FPRInfo(fprHandle), metadata);
+        Element entry = readRemediationEntries().get("instance-A");
+        assertEquals(expected, entry.getElementsByTagNameNS(REMEDIATIONS_NS, "NewCode").item(0).getTextContent());
+    }
     private static final String AUDIT_NS = "xmlns://www.fortify.com/schema/audit";
 
     private Path tempFprFile;
