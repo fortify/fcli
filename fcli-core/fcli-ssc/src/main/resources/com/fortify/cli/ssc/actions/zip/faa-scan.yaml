@@ -7,15 +7,17 @@ usage:
     This action runs a Fortify Agentic Analyzer (FAA) scan on the project source code
     and uploads the results to SSC as a SARIF report.
     
-    The action automatically downloads the latest processed SAST scan results for the
-    specified application version. FAA uses this context to avoid reporting duplicate
+    The action automatically downloads the current application state (FPR) for the
+    specified application version, which includes the latest SAST results processed by SSC
+    and any previously uploaded FAA results. FAA uses this context to avoid reporting duplicate
     issues that were already found by SAST, resulting in higher quality analysis results.
-    If no processed SAST results are available, FAA runs without SAST context.
+    If the application state cannot be downloaded, FAA runs without SAST context.
     
-    NOTE: SAST context is taken from the latest SAST artifact that has been fully processed
-    by SSC at the time this action runs. If a more recent SAST scan hasn't been processed
-    yet, results from an earlier SAST scan will be used. The fcli 'ci' action waits for SAST
-    scan completion (unless waiting is disabled) before running this action.
+    NOTE: SAST context is taken from the application state at the time this action runs,
+    so it only includes SAST scans that have been fully processed by SSC. If a more recent
+    SAST scan hasn't been processed yet, results from an earlier SAST scan will be used. The
+    fcli 'ci' action waits for SAST scan completion (unless waiting is disabled) before running
+    this action.
 
 config:
   output: immediate
@@ -73,9 +75,8 @@ steps:
   - var.set:
       # Used for passing extra options from ci action without bothering about escaping
       extraScanOpts: ${#join(" ", {cli.extraScanOpts, global.faaScan?.extraOpts})}
-      sastFprFile: faa_input_${#action.runID().replace('-','_')}.fpr
+      appStateFile: faa_input_${#action.runID().replace('-','_')}.fpr
       fprArg: ''
-      sastArtifactId: null
       # fcli variable storing the uploaded artifact, used for waiting for artifact processing
       faaArtifactVarName: faa_scan_${#action.runID().replace('-','_')}
   
@@ -85,45 +86,20 @@ steps:
         cmd: >-
           fcli tool env init "--tools=fortifyaa${#isNotBlank(cli.faaPath) ? ':' + cli.faaPath : ''}"
   
-  # Determine latest processed SAST artifact for the application version (optional)
-  - do:
-      - var.set:
-          sastAv: ${#ssc.appVersion(cli.appVersion)}
-      - rest.call:
-          sastArtifacts:
-            uri: /api/v1/projectVersions/${sastAv.id}/artifacts
-            type: paged
-            query:
-              embed: scans
-              orderby: uploadDate DESC
-            records.for-each:
-              record.var-name: artifact
-              breakIf: ${sastArtifactId!=null}
-              do:
-                - if: >-
-                    ${artifact.status=='PROCESS_COMPLETE' && artifact._embed.scans?.^[type=='SCA']!=null}
-                  var.set:
-                    sastArtifactId: ${artifact.id}
-      - if: ${sastArtifactId==null}
-        log.info: No processed SAST artifact found for application version '${cli.appVersion}'; FAA scan will run without SAST context.
-    on.fail:
-      - log.warn:
-          msg: Unable to query SAST artifacts for application version '${cli.appVersion}'; FAA scan will run without SAST context.
-          cause: ${lastException}
-  
-  - if: ${sastArtifactId!=null}
-    run.fcli:
-      DOWNLOAD_SAST_FPR:
-        cmd: fcli ssc artifact download "${sastArtifactId}" -f "${sastFprFile}"
+  # Download the application version's current state (FPR), optional. This contains the latest
+  # processed SAST results and any previously uploaded FAA SARIF results.
+  - run.fcli:
+      DOWNLOAD_APP_STATE:
+        cmd: fcli ssc appversion download-state "${cli.appVersion}" -f "${appStateFile}" --no-include-sources
         on.success:
           - var.set:
-              fprArg: '--fpr "${sastFprFile}"'
+              fprArg: '--fpr "${appStateFile}"'
         on.fail:
           - log.warn:
-              msg: Failed to download SAST FPR artifact; FAA scan will run without SAST context.
+              msg: Failed to download application state for application version '${cli.appVersion}'; FAA scan will run without SAST context.
               cause: ${lastException}
   
-  # Run FAA scan with SAST FPR context if SAST results are available, otherwise run without SAST context
+  # Run FAA scan with application state FPR if available, otherwise run without SAST context
   - run.fcli:
       RUN_FAA_SCAN:
         cmd: >
