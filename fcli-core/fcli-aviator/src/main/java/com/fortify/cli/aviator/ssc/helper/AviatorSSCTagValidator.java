@@ -22,6 +22,7 @@ import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 import com.fortify.cli.aviator.config.IAviatorLogger;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCTagDefs.TagDefinition;
 import com.fortify.cli.common.json.JsonHelper;
@@ -52,6 +53,81 @@ public final class AviatorSSCTagValidator {
     private static final String RUN_PREPARE = "Run 'fcli aviator ssc prepare' to resolve this.";
 
     private AviatorSSCTagValidator() {}
+
+    /**
+     * Resolves assigned version metadata, never a tag name or the fixed Analysis GUID.
+     * Older responses without primaryTag flags may expose masterAttrGuid on the version DTO.
+     */
+    public static String requirePrimaryTag(UnirestInstance unirest, String versionId) {
+        ArrayNode tags;
+        try {
+            tags = fetchCustomTags(unirest, versionId);
+        } catch (RuntimeException e) {
+            throw new AviatorSimpleException("Cannot determine the current SSC application version primary tag; "
+                    + "no audit performed. Verify access to the version's custom tags", e);
+        }
+        if (tags == null) {
+            throw new AviatorSimpleException("SSC application version primary-tag metadata is unavailable; no audit performed");
+        }
+        List<JsonNode> primaryTags = JsonHelper.stream(tags)
+                .filter(tag -> tag.path("primaryTag").isBoolean() && tag.path("primaryTag").asBoolean()).toList();
+        if (primaryTags.size() > 1) {
+            throw new AviatorSimpleException("SSC application version must expose exactly one primary custom tag; "
+                    + "no audit performed. Confirm the primary tag in SSC");
+        }
+        String guid = primaryTags.isEmpty() ? requireVersionPrimaryGuid(unirest, versionId)
+                : primaryTags.get(0).path("guid").asText();
+        if (!guid.matches("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+                || JsonHelper.stream(tags).filter(tag -> guid.equalsIgnoreCase(tag.path("guid").asText())).count() != 1) {
+            throw new AviatorSimpleException("SSC application version primary-tag GUID is invalid or ambiguous; no audit performed");
+        }
+        JsonNode primary = findByGuid(tags, guid);
+        if (primary.path("primaryTag").isBoolean() && !primary.path("primaryTag").asBoolean()) {
+            throw new AviatorSimpleException("SSC application version and custom-tag primary metadata disagree; no audit performed");
+        }
+        return guid;
+    }
+
+    private static String requireVersionPrimaryGuid(UnirestInstance unirest, String versionId) {
+        try {
+            return unirest.get(SSCUrls.PROJECT_VERSION(versionId)).asObject(JsonNode.class).getBody()
+                    .path("data").path("masterAttrGuid").asText();
+        } catch (RuntimeException e) {
+            throw new AviatorSimpleException("Cannot determine the current SSC application version primary tag; "
+                    + "no audit performed. SSC must expose primaryTag or masterAttrGuid metadata", e);
+        }
+    }
+
+    public static void requireValidSastOutput(UnirestInstance unirest, String versionId,
+            String tagId, Set<String> values) {
+        if (values == null || values.isEmpty()) {
+            return;
+        }
+        ArrayNode tags = fetchCustomTags(unirest, versionId);
+        if (tags == null || tagId == null || tagId.isBlank()
+                || JsonHelper.stream(tags).filter(tag -> tagId.equalsIgnoreCase(tag.path("guid").asText())).count() != 1) {
+            throw new AviatorSimpleException("SSC output mapping tag '" + tagId
+                    + "' is missing or ambiguous; specify a valid --tag-mapping before auditing");
+        }
+        JsonNode target = findByGuid(tags, tagId);
+        String valueType = target.path("valueType").asText();
+        if (valueType.isBlank()) {
+            valueType = unirest.get(SSCUrls.CUSTOM_TAG(target.path("id").asText())).asObject(JsonNode.class).getBody()
+                    .path("data").path("valueType").asText();
+        }
+        if (!"LIST".equalsIgnoreCase(valueType) && !"TEXT".equalsIgnoreCase(valueType)) {
+            throw new AviatorSimpleException("SSC output tag '" + tagId
+                    + "' has an unavailable or unsupported value type; output mapping cannot be validated");
+        }
+        List<String> problems = new ArrayList<>();
+        if ("LIST".equalsIgnoreCase(valueType)) {
+            warnForMissingAnalysisValues(unirest, target, tagId, values, problems);
+        }
+        if (!problems.isEmpty()) {
+            throw new AviatorSimpleException("Invalid SSC output mapping: " + String.join("; ", problems)
+                    + " Specify a valid --tag-mapping; output will not be redirected to the primary tag");
+        }
+    }
 
     /**
      * Checks Aviator tags and Analysis values for one application version.
@@ -127,6 +203,9 @@ public final class AviatorSSCTagValidator {
         JsonNode body = request.asObject(JsonNode.class).getBody();
         LOG.debug("SSC version custom tags response body: {}", body);
         ArrayNode tags = dataArray(body);
+        if (tags != null && body.has("count") && body.path("count").asLong(-1) != tags.size()) {
+            return null;
+        }
         if (tags == null) {
             LOG.debug("SSC version custom tags response has no data array.");
         }

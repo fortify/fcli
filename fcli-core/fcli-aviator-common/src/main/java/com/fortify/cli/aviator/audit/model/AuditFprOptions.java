@@ -33,6 +33,7 @@ public class AuditFprOptions {
     private final String appVersion;
     private final String sscAppName;
     private final String sscAppVersion;
+    private final String sscPrimaryTagId;
     private final IAviatorLogger logger;
     private final String tagMappingPath;
     private final String filterSetNameOrId;

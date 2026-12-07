@@ -106,6 +106,7 @@ public final class AviatorFilterTemplateCustomizer implements FilterTemplateCust
         TagDefinition tagDefinition = new TagDefinition();
         tagDefinition.setId(id);
         tagDefinition.setName(name);
+        tagDefinition.setValueType("LIST");
         tagDefinition.setValues(values.stream().map(value -> {
             TagValue tagValue = new TagValue();
             tagValue.setValue(value);

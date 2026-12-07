@@ -287,12 +287,22 @@ public final class AviatorSSCAuditHelper {
      */
     public static long getAuditableIssueCount(UnirestInstance unirest, SSCAppVersionDescriptor av, AviatorLoggerImpl logger,
             boolean noFilterSet, String filterSetTitleOrId, List<String> folderNames, boolean forceReaudit) {
+        return getAuditableIssueCount(unirest, av, logger, noFilterSet, filterSetTitleOrId, folderNames,
+                forceReaudit, Constants.ANALYSIS_TAG_ID);
+    }
+
+    public static long getAuditableIssueCount(UnirestInstance unirest, SSCAppVersionDescriptor av, AviatorLoggerImpl logger,
+            boolean noFilterSet, String filterSetTitleOrId, List<String> folderNames, boolean forceReaudit, String outputTagId) {
         logger.progress("Status: Checking for auditable issues...");
         LOG.debug("Starting auditable issue count for SSC version {} (application='{}', version='{}') with pageLimit={}, noFilterSet={}, forceReaudit={}",
             av.getVersionId(), av.getApplicationName(), av.getVersionName(), PAGE_LIMIT, noFilterSet, forceReaudit);
 
         AuditableIssueCountQuery query = resolveAuditableIssueCountQuery(
-                unirest, av, logger, noFilterSet, filterSetTitleOrId, folderNames, forceReaudit);
+                unirest, av, logger, noFilterSet, filterSetTitleOrId, folderNames, forceReaudit, outputTagId);
+        if (forceReaudit) {
+            logger.warn("SSC force re-audit counts are conservative download-candidate counts; "
+                    + "FPR tag history may exclude primary-triaged issues from the final audit");
+        }
         if (query.folderFilter() == null) {
             long serverCount = forceReaudit ? countForceIssuesOnServer(query) : countNormalIssuesOnServer(query);
             if (serverCount >= 0) {
@@ -311,9 +321,16 @@ public final class AviatorSSCAuditHelper {
     public static AuditableIssuePresence getAuditableIssuePresence(UnirestInstance unirest, SSCAppVersionDescriptor av,
             AviatorLoggerImpl logger, boolean noFilterSet, String filterSetTitleOrId, List<String> folderNames,
             boolean forceReaudit) {
+        return getAuditableIssuePresence(unirest, av, logger, noFilterSet, filterSetTitleOrId, folderNames,
+                forceReaudit, Constants.ANALYSIS_TAG_ID);
+    }
+
+    public static AuditableIssuePresence getAuditableIssuePresence(UnirestInstance unirest, SSCAppVersionDescriptor av,
+            AviatorLoggerImpl logger, boolean noFilterSet, String filterSetTitleOrId, List<String> folderNames,
+            boolean forceReaudit, String outputTagId) {
         logger.progress("Status: Checking for auditable issues...");
         AuditableIssueCountQuery query = resolveAuditableIssueCountQuery(
-                unirest, av, logger, noFilterSet, filterSetTitleOrId, folderNames, forceReaudit);
+                unirest, av, logger, noFilterSet, filterSetTitleOrId, folderNames, forceReaudit, outputTagId);
         long count = countEligibleIssues(query, logger, true);
         return count < 0 ? AuditableIssuePresence.UNKNOWN
                 : count == 0 ? AuditableIssuePresence.NONE : AuditableIssuePresence.PRESENT;
@@ -344,7 +361,7 @@ public final class AviatorSSCAuditHelper {
     }
 
     private record AuditableIssueCountQuery(UnirestInstance unirest, SSCAppVersionDescriptor av, boolean noFilterSet,
-            String filterSetGuid, String folderFilter, boolean forceReaudit) {}
+            String filterSetGuid, String folderFilter, boolean forceReaudit, String primaryTagId, String outputTagId) {}
 
     private record CustomTagSelectors(String notSetFilter, List<String> setFilters) {}
 
@@ -354,13 +371,17 @@ public final class AviatorSSCAuditHelper {
      * without an OR expression. Other populations retain the full client check.
      */
     private static long countForceIssuesOnServer(AuditableIssueCountQuery query) {
+        if (!Constants.ANALYSIS_TAG_ID.equalsIgnoreCase(query.primaryTagId())
+                || !Constants.ANALYSIS_TAG_ID.equalsIgnoreCase(query.outputTagId())) {
+            return -1;
+        }
         try {
             CustomTagSelectors analysis = resolveCustomTagSelectors(query, Constants.ANALYSIS_TAG_ID);
             if (analysis == null || !hasVerifiedSuppressionExclusion(query)) {
                 return -1;
             }
             long total = fetchServerIssueCount(createServerCountRequest(query, null),
-                    issue -> isEligibleForRequestedAudit(issue, true));
+                    issue -> isEligibleForRequestedAudit(issue, query));
             if (total <= 0) {
                 return total;
             }
@@ -391,7 +412,7 @@ public final class AviatorSSCAuditHelper {
                 return total;
             }
             long unprocessed = fetchServerIssueCount(createServerCountRequest(query, selectors.notSetFilter()),
-                    issue -> isEligibleForRequestedAudit(issue, false));
+                    issue -> isEligibleForRequestedAudit(issue, query));
             if (unprocessed < 0 || unprocessed > total) {
                 return -1;
             }
@@ -524,7 +545,8 @@ public final class AviatorSSCAuditHelper {
 
     private static AuditableIssueCountQuery resolveAuditableIssueCountQuery(UnirestInstance unirest, SSCAppVersionDescriptor av,
             AviatorLoggerImpl logger, boolean noFilterSet, String filterSetTitleOrId, List<String> folderNames,
-            boolean forceReaudit) {
+            boolean forceReaudit, String outputTagId) {
+        String primaryTagId = AviatorSSCTagValidator.requirePrimaryTag(unirest, av.getVersionId());
         String effectiveFilterSetTitleOrId = filterSetTitleOrId != null && !filterSetTitleOrId.isBlank()
                 ? filterSetTitleOrId
                 : null;
@@ -533,7 +555,8 @@ public final class AviatorSSCAuditHelper {
                 unirest, av, logger, effectiveNoFilterSet, effectiveFilterSetTitleOrId);
         String filterSetGuid = filterSetDescriptor != null ? filterSetDescriptor.getGuid() : null;
         String folderFilter = resolveFolderFilter(logger, av, effectiveNoFilterSet, filterSetDescriptor, folderNames);
-        return new AuditableIssueCountQuery(unirest, av, effectiveNoFilterSet, filterSetGuid, folderFilter, forceReaudit);
+        return new AuditableIssueCountQuery(unirest, av, effectiveNoFilterSet, filterSetGuid, folderFilter,
+                forceReaudit, primaryTagId, outputTagId);
     }
 
     private static SSCIssueFilterSetDescriptor resolveFilterSet(UnirestInstance unirest, SSCAppVersionDescriptor av,
@@ -585,6 +608,9 @@ public final class AviatorSSCAuditHelper {
                     return issueCountUnavailable(logger, "reported count changed during pagination");
                 }
                 ArrayNode issues = (ArrayNode) response.get("data");
+                if (JsonHelper.stream(issues).anyMatch(issue -> !issue.path("_embed").path("auditValues").isArray())) {
+                    return issueCountUnavailable(logger, "issue audit values are unavailable");
+                }
                 if (start > totalFromServer || issues.size() > totalFromServer - start) {
                     return issueCountUnavailable(logger, "page size disagrees with the reported count");
                 }
@@ -596,7 +622,7 @@ public final class AviatorSSCAuditHelper {
                             query.av().getVersionId(), start, totalAuditableCount, totalFromServer);
                     break;
                 }
-                long auditableOnPage = countEligibleOnPage(issues, query.forceReaudit(), stopAfterFirst);
+                long auditableOnPage = countEligibleOnPage(issues, query, stopAfterFirst);
                 if (stopAfterFirst && auditableOnPage > 0) {
                     LOG.debug("Found an auditable SSC issue for version {} at pageStart={}; stopping presence check",
                             query.av().getVersionId(), start);
@@ -663,8 +689,8 @@ public final class AviatorSSCAuditHelper {
         return request;
     }
 
-    private static long countEligibleOnPage(ArrayNode issues, boolean forceReaudit, boolean stopAfterFirst) {
-        var eligibleIssues = JsonHelper.stream(issues).filter(issue -> isEligibleForRequestedAudit(issue, forceReaudit));
+    private static long countEligibleOnPage(ArrayNode issues, AuditableIssueCountQuery query, boolean stopAfterFirst) {
+        var eligibleIssues = JsonHelper.stream(issues).filter(issue -> isEligibleForRequestedAudit(issue, query));
         return stopAfterFirst ? (eligibleIssues.findFirst().isPresent() ? 1 : 0) : eligibleIssues.count();
     }
 
@@ -673,17 +699,18 @@ public final class AviatorSSCAuditHelper {
      * Analysis-tag candidates even when SSC already marks them audited. Normal audit
      * still excludes processed issues.
      */
-    private static boolean isEligibleForRequestedAudit(JsonNode issue, boolean forceReaudit) {
+    private static boolean isEligibleForRequestedAudit(JsonNode issue, AuditableIssueCountQuery query) {
         if (issue.path("suppressed").asBoolean(false)) {
             return false;
         }
         if (isProcessedByAviator(issue)) {
-            return forceReaudit;
+            return query.forceReaudit();
         }
         if (!issue.path("audited").asBoolean(false)) {
             return true;
         }
-        return forceReaudit && hasAnalysisTag(issue);
+        return query.forceReaudit() && (hasAnalysisTag(issue)
+                || hasTag(issue, query.primaryTagId()) || hasTag(issue, query.outputTagId()));
     }
 
     /**
@@ -708,12 +735,16 @@ public final class AviatorSSCAuditHelper {
      * TagHistory is required to determine who wrote the result.
      */
     private static boolean hasAnalysisTag(JsonNode issue) {
+        return hasTag(issue, Constants.ANALYSIS_TAG_ID);
+    }
+
+    private static boolean hasTag(JsonNode issue, String guid) {
         JsonNode auditValues = issue.path("_embed").path("auditValues");
         if (!auditValues.isArray()) {
             return false;
         }
         return JsonHelper.stream((ArrayNode) auditValues)
-                .anyMatch(tagValue -> Constants.ANALYSIS_TAG_ID.equalsIgnoreCase(
+                .anyMatch(tagValue -> guid != null && guid.equalsIgnoreCase(
                         tagValue.path("customTagGuid").asText()));
     }
 

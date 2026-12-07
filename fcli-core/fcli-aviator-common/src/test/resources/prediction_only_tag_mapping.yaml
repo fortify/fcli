@@ -1,0 +1,9 @@
+mapping:
+  tier_1:
+    fp: {suppress: false}
+    tp: {suppress: false}
+    unsure: {suppress: false}
+  tier_2:
+    fp: {suppress: false}
+    tp: {suppress: false}
+    unsure: {suppress: false}

@@ -47,6 +47,34 @@ import com.sun.net.httpserver.HttpServer;
 import kong.unirest.UnirestInstance;
 
 class AviatorSSCAuditHelperTest {
+    private static final String CUSTOM_PRIMARY_GUID = "eff11785-369a-4b8f-9c6a-eb1e388c17b1";
+
+    @Test
+    void forcePreflightIncludesCustomPrimaryAndMappedLegacyCandidates() throws Exception {
+        ObjectNode primaryIssue = humanAuditedIssue();
+        ((ArrayNode) primaryIssue.path("_embed").path("auditValues")).addObject()
+                .put("customTagGuid", CUSTOM_PRIMARY_GUID).put("customTagIndex", 1);
+        ObjectNode mappedIssue = humanAuditedIssue();
+        ((ArrayNode) mappedIssue.path("_embed").path("auditValues")).addObject()
+                .put("customTagGuid", "custom-output").put("customTagIndex", 1);
+        try (var server = new TestSscServer(primaryIssue, mappedIssue); var unirest = newUnirest(server)) {
+            server.primaryGuid = CUSTOM_PRIMARY_GUID;
+            assertEquals(AuditableIssuePresence.PRESENT, AviatorSSCAuditHelper.getAuditableIssuePresence(
+                    unirest, appVersion(), logger(), true, null, null, true, "custom-output"));
+            assertEquals(2, AviatorSSCAuditHelper.getAuditableIssueCount(
+                    unirest, appVersion(), logger(), true, null, null, true, "custom-output"));
+        }
+    }
+
+    @Test
+    void missingAuditValuesCannotProveZeroCandidates() throws Exception {
+        ObjectNode issue = humanAuditedIssue();
+        issue.remove("_embed");
+        try (var server = new TestSscServer(issue); var unirest = newUnirest(server)) {
+            assertEquals(AuditableIssuePresence.UNKNOWN, AviatorSSCAuditHelper.getAuditableIssuePresence(
+                    unirest, appVersion(), logger(), true, null, null, true));
+        }
+    }
 
     @Test
     void excludesPreviouslyProcessedIssuesFromNormalPreflightCount() throws Exception {
@@ -755,6 +783,7 @@ class AviatorSSCAuditHelperTest {
         private ObjectNode responseOverride;
         private int responseStatus = 200;
         private String lastIssueQuery = "";
+        private String primaryGuid = Constants.ANALYSIS_TAG_ID;
 
         private TestSscServer(ObjectNode... issueNodes) throws IOException {
             for (ObjectNode issue : issueNodes) {
@@ -765,6 +794,11 @@ class AviatorSSCAuditHelperTest {
             server.createContext("/api/v1/projectVersions/42/issueSelectorSet", this::handleSelectorSet);
             server.createContext("/api/v1/projectVersions/42/issueGroups", this::handleIssueGroups);
             server.createContext("/api/v1/projectVersions/42/filterSets", this::handleFilterSets);
+            server.createContext("/api/v1/projectVersions/42/customTags", exchange -> {
+                ObjectNode response = JsonHelper.getObjectMapper().createObjectNode();
+                response.putArray("data").addObject().put("guid", primaryGuid).put("primaryTag", true);
+                writeJson(exchange, response);
+            });
             server.start();
         }
 
