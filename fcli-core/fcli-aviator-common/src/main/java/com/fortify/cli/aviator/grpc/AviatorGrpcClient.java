@@ -12,6 +12,7 @@
  */
 package com.fortify.cli.aviator.grpc;
 
+import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -55,6 +56,7 @@ import com.fortify.aviator.grpc.CorrelationServiceGrpc;
 import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 import com.fortify.cli.aviator._common.exception.AviatorTechnicalException;
 import com.fortify.cli.aviator.audit.model.UserPrompt;
+import com.fortify.cli.aviator.config.AviatorTimeout;
 import com.fortify.cli.aviator.config.IAviatorLogger;
 import com.fortify.cli.aviator.util.Constants;
 import com.fortify.cli.common.fpr.model.FVDLMetadata;
@@ -156,8 +158,19 @@ public class AviatorGrpcClient implements AutoCloseable {
     public CompletableFuture<SastStreamOutcome> processBatchRequests(Queue<UserPrompt> requests, String projectName,
             String FPRBuildId, String SSCApplicationName, String SSCApplicationVersion, String token, FprHandle fprHandle,
             List<String> customPriorityOrder, ISourceDecoder sourceDecoder, FVDLMetadata fvdlMetadata) {
+        return processBatchRequests(requests, projectName, FPRBuildId, SSCApplicationName, SSCApplicationVersion,
+                token, fprHandle, customPriorityOrder, sourceDecoder, fvdlMetadata, AviatorTimeout.DEFAULT);
+    }
+
+    /**
+     * Processes SAST requests with one overall deadline across initialization and recovery attempts.
+     * Timeout failures retain a detached snapshot of completed audits.
+     */
+    public CompletableFuture<SastStreamOutcome> processBatchRequests(Queue<UserPrompt> requests, String projectName,
+            String FPRBuildId, String SSCApplicationName, String SSCApplicationVersion, String token, FprHandle fprHandle,
+            List<String> customPriorityOrder, ISourceDecoder sourceDecoder, FVDLMetadata fvdlMetadata, Duration streamTimeout) {
         AviatorStreamProcessor processor = new AviatorStreamProcessor(this, logger, asyncStub, processingExecutor, pingScheduler,
-                pingIntervalSeconds, defaultTimeoutSeconds, fprHandle, sourceDecoder, fvdlMetadata);
+                pingIntervalSeconds, defaultTimeoutSeconds, fprHandle, sourceDecoder, fvdlMetadata, streamTimeout);
         synchronized (streamProcessorsLock) {
             if (isShutdown.get()) {
                 processor.close();

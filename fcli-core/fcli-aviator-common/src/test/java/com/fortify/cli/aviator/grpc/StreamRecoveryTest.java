@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -53,6 +54,7 @@ import com.fortify.aviator.grpc.CorrelationResponse;
 import com.fortify.aviator.grpc.CorrelationServerMessage;
 import com.fortify.aviator.grpc.CorrelationServiceGrpc;
 import com.fortify.aviator.grpc.CorrelationValidationResponse;
+import com.fortify.cli.aviator._common.exception.AviatorStreamTimeoutException;
 import com.fortify.cli.aviator.config.IAviatorLogger;
 import com.fortify.cli.common.fpr.Vulnerability;
 import com.fortify.cli.common.fpr.dast.DastIssue;
@@ -227,7 +229,7 @@ class StreamRecoveryTest {
             var first = channel.attempt(0);
             first.awaitMessages(1);
             first.respond(run.init());
-            scheduler.awaitTasks(3);
+            scheduler.awaitTasks(4);
             scheduler.advance(10, TimeUnit.SECONDS);
             var second = channel.attempt(1);
             second.awaitMessages(1);
@@ -611,6 +613,73 @@ class StreamRecoveryTest {
             assertEquals(2, result.successfulCorrelationResponses());
             assertEquals(2, result.confirmedPairs().size());
             assertEquals(2, second.messageCount());
+        }
+    }
+
+    @Test
+    void overallTimeoutDuringValidationRecoveryPreservesOnlyAcceptedPairs() throws Exception {
+        var channel = new FakeChannel();
+        try (var scheduler = new ManualScheduler();
+             var processor = new CorrelationStreamProcessor(null, LOGGER, CorrelationServiceGrpc.newStub(channel),
+                 scheduler, 0, 0, Duration.ofSeconds(1), scheduler::nanoTime)) {
+            var future = processor.processCorrelation(config(), List.of(bucket(2)), "scan");
+            var first = channel.attempt(0);
+            first.awaitMessages(1);
+            first.respond(init());
+            var requests = first.awaitMessages(3);
+            for (int i = 1; i <= 2; i++) {
+                var response = correlated((CorrelationClientMessage) requests.get(i));
+                first.respond(response.toBuilder().setCorrelation(response.getCorrelation().toBuilder()
+                    .addMatches(CorrelationCandidateMatch.newBuilder().setUrl(URL))).build());
+            }
+            var validations = first.awaitMessages(5);
+            var accepted = (CorrelationClientMessage) validations.get(3);
+            var pending = (CorrelationClientMessage) validations.get(4);
+            first.respond(validated(accepted));
+            first.fail(Status.UNAVAILABLE);
+            scheduler.advance(1, TimeUnit.SECONDS);
+
+            var timeout = (AviatorStreamTimeoutException) assertThrows(CompletionException.class, future::join).getCause();
+            var partial = timeout.getPartialResult(CorrelationResult.class);
+            assertEquals(1, partial.confirmedPairs().size());
+            assertEquals(2, partial.successfulCorrelationResponses());
+            scheduler.advance(300, TimeUnit.SECONDS);
+            assertEquals(1, channel.attemptCount());
+            first.respond(validated(pending));
+            assertEquals(1, partial.confirmedPairs().size());
+        }
+    }
+
+    @Test
+    void overallTimeoutDuringDastRecoveryPreservesOnlyAcceptedAudits() throws Exception {
+        var channel = new FakeChannel();
+        var firstIssue = new DastIssue();
+        firstIssue.setId("DAST-1");
+        var secondIssue = new DastIssue();
+        secondIssue.setId("DAST-2");
+        var work = List.of(new DastAuditWorkItem(new DastSession(), firstIssue),
+            new DastAuditWorkItem(new DastSession(), secondIssue));
+        try (var scheduler = new ManualScheduler();
+             var processor = new DastAuditStreamProcessor(LOGGER, DastAuditServiceGrpc.newStub(channel),
+                 scheduler, 0, Duration.ofSeconds(1), scheduler::nanoTime)) {
+            var future = processor.process(DastAuditStreamConfig.builder().token("t").applicationName("app").build(), work, 2);
+            var run = new Run(processor, future, true);
+            var first = channel.attempt(0);
+            first.awaitMessages(1);
+            first.respond(run.init());
+            var requests = first.awaitMessages(3);
+            first.respond(run.terminal(requests.get(1)));
+            first.fail(Status.UNAVAILABLE);
+            scheduler.advance(1, TimeUnit.SECONDS);
+
+            var timeout = (AviatorStreamTimeoutException) assertThrows(CompletionException.class, future::join).getCause();
+            var partial = timeout.getPartialResult(DastAuditStreamResult.class);
+            assertEquals(1, partial.results().size());
+            assertEquals("DAST-1", partial.results().get(0).issueId());
+            scheduler.advance(300, TimeUnit.SECONDS);
+            assertEquals(1, channel.attemptCount());
+            first.respond(run.terminal(requests.get(2)));
+            assertEquals(1, partial.results().size());
         }
     }
 

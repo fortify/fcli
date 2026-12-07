@@ -20,10 +20,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.fortify.cli.aviator._common.exception.AviatorStreamTimeoutException;
 import com.fortify.cli.aviator._common.exception.AviatorTechnicalException;
 import com.fortify.cli.aviator.audit.model.AuditResponse;
 import com.fortify.cli.aviator.audit.model.AuditTier;
@@ -136,15 +138,35 @@ public final class DastAuditFPR {
         if (streamFuture == null) {
             throw new AviatorTechnicalException("DAST audit stream did not return a completion future");
         }
-        DastAuditStreamResult streamResult = streamFuture.join();
+        DastAuditStreamResult streamResult;
+        String timeoutMessage = null;
+        try {
+            streamResult = streamFuture.join();
+        } catch (CompletionException e) {
+            if (!(e.getCause() instanceof AviatorStreamTimeoutException timeout)) throw e;
+            streamResult = timeout.getPartialResult(DastAuditStreamResult.class);
+            timeoutMessage = "TIMEOUT: " + timeout.getMessage();
+        }
         if (streamResult == null) {
             throw new AviatorTechnicalException("DAST audit stream completed without a result");
         }
         ResponseSummary summary = summarizeResponses(streamResult, workItems, tagMappingConfig);
-        var updatedFile = summary.successfulResponses().isEmpty()
-            ? null
-            : auditProcessor.updateAndSaveDastAuditXml(summary.successfulResponses(), tagMappingConfig);
-        return buildResult(streamResult, summary, updatedFile, totalReported, locallySkipped, workItems.size());
+        File updatedFile;
+        try {
+            updatedFile = summary.successfulResponses().isEmpty()
+                ? null
+                : auditProcessor.updateAndSaveDastAuditXml(summary.successfulResponses(), tagMappingConfig);
+        } catch (RuntimeException e) {
+            if (timeoutMessage == null) throw e;
+            throw new AviatorTechnicalException(timeoutMessage
+                + "; failed to write completed DAST audits; no partial FPR uploaded", e);
+        }
+        var result = buildResult(streamResult, summary, updatedFile, totalReported, locallySkipped, workItems.size());
+        return timeoutMessage == null ? result : result.toBuilder()
+            .status(DastAuditFprStatus.TIMEOUT)
+            .message(timeoutMessage + "; " + result.succeeded()
+                + " completed audits preserved; unfinished issues can be retried")
+            .build();
     }
 
     private static ResponseSummary summarizeResponses(

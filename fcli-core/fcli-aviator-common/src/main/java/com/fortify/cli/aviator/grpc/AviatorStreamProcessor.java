@@ -12,6 +12,7 @@
  */
 package com.fortify.cli.aviator.grpc;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -51,9 +52,11 @@ import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 import com.fortify.cli.aviator._common.exception.AviatorTechnicalException;
 import com.fortify.cli.aviator.audit.QuotaBasedFilter;
 import com.fortify.cli.aviator.audit.SourceCodeEnricher;
+import com.fortify.cli.aviator.audit.model.AuditOutcome;
 import com.fortify.cli.aviator.audit.model.AuditResponse;
 import com.fortify.cli.aviator.audit.model.AuditResponse.AuditSkipReason;
 import com.fortify.cli.aviator.audit.model.UserPrompt;
+import com.fortify.cli.aviator.config.AviatorTimeout;
 import com.fortify.cli.aviator.config.IAviatorLogger;
 import com.fortify.cli.aviator.util.Constants;
 import com.fortify.cli.common.exception.FcliSimpleException;
@@ -84,9 +87,11 @@ class AviatorStreamProcessor implements AutoCloseable {
     private final long pingIntervalSeconds;
     private final long defaultTimeoutSeconds;
     private final LongSupplier nanoTime;
+    private final Duration streamTimeout;
 
     private final Map<String, RequestMetrics> requestMetricsMap = new ConcurrentHashMap<>();
     private final Map<String, RequestWrapper> inflightRequests = new ConcurrentHashMap<>();
+    private final Map<String, AuditResponse> completedAuditResponses = new ConcurrentHashMap<>();
 
     private final AtomicInteger consecutiveBackpressureViolations = new AtomicInteger(0);
     private final AtomicLong lastBackpressureViolation = new AtomicLong(0);
@@ -95,7 +100,7 @@ class AviatorStreamProcessor implements AutoCloseable {
 
     private final Semaphore requestSemaphore = new Semaphore(Constants.INITIAL_REQUEST_WINDOW);
     private final AtomicInteger outstandingRequests = new AtomicInteger(0);
-    private RequestHandler<UserPromptRequest> requestHandler;
+    private volatile RequestHandler<UserPromptRequest> requestHandler;
 
     private ScheduledFuture<?> pingTask;
     private final AtomicBoolean isPinging = new AtomicBoolean(false);
@@ -104,7 +109,7 @@ class AviatorStreamProcessor implements AutoCloseable {
     private volatile StreamState currentStreamState;
     private final Object retryLock = new Object();
     private Attempt activeAttempt;
-    private CompletableFuture<SastStreamOutcome> activeResult;
+    private volatile StreamDeadline<SastStreamOutcome> activeResultFuture;
     private ScheduledFuture<?> recoveryTimeout;
     private ScheduledFuture<?> retryDelay;
     private CountDownLatch retryDelayLatch;
@@ -144,6 +149,22 @@ class AviatorStreamProcessor implements AutoCloseable {
             ExecutorService processingExecutor, ScheduledExecutorService pingScheduler, long pingIntervalSeconds,
             long defaultTimeoutSeconds, FprHandle fprHandle, ISourceDecoder sourceDecoder,
             FVDLMetadata fvdlMetadata, LongSupplier nanoTime) {
+        this(client, logger, asyncStub, processingExecutor, pingScheduler, pingIntervalSeconds, defaultTimeoutSeconds,
+                fprHandle, sourceDecoder, fvdlMetadata, AviatorTimeout.DEFAULT, nanoTime);
+    }
+
+    AviatorStreamProcessor(AviatorGrpcClient client, IAviatorLogger logger, AuditorServiceGrpc.AuditorServiceStub asyncStub,
+            ExecutorService processingExecutor, ScheduledExecutorService pingScheduler, long pingIntervalSeconds,
+            long defaultTimeoutSeconds, FprHandle fprHandle, ISourceDecoder sourceDecoder,
+            FVDLMetadata fvdlMetadata, Duration streamTimeout) {
+        this(client, logger, asyncStub, processingExecutor, pingScheduler, pingIntervalSeconds, defaultTimeoutSeconds,
+                fprHandle, sourceDecoder, fvdlMetadata, streamTimeout, System::nanoTime);
+    }
+
+    AviatorStreamProcessor(AviatorGrpcClient client, IAviatorLogger logger, AuditorServiceGrpc.AuditorServiceStub asyncStub,
+            ExecutorService processingExecutor, ScheduledExecutorService pingScheduler, long pingIntervalSeconds,
+            long defaultTimeoutSeconds, FprHandle fprHandle, ISourceDecoder sourceDecoder,
+            FVDLMetadata fvdlMetadata, Duration streamTimeout, LongSupplier nanoTime) {
         this.client = client;
         this.logger = logger;
         this.asyncStub = asyncStub;
@@ -152,6 +173,7 @@ class AviatorStreamProcessor implements AutoCloseable {
         this.pingIntervalSeconds = pingIntervalSeconds;
         this.defaultTimeoutSeconds = defaultTimeoutSeconds;
         this.nanoTime = Objects.requireNonNull(nanoTime, "nanoTime");
+        this.streamTimeout = AviatorTimeout.requirePositive(streamTimeout);
         this.fprHandle = fprHandle;
         this.sourceDecoder = Objects.requireNonNull(sourceDecoder, "sourceDecoder");
         this.fvdlMetadata = fvdlMetadata;
@@ -177,11 +199,14 @@ class AviatorStreamProcessor implements AutoCloseable {
 
         final int totalRequests = processingQueue.size();
         logger.info("Starting processing - Total Issues: " + totalRequests);
-        final CompletableFuture<SastStreamOutcome> resultFuture = new CompletableFuture<>();
+        final var resultFuture = new StreamDeadline<SastStreamOutcome>(
+                streamTimeout, "Aviator audit", pingScheduler, nanoTime, retryLock);
         final Map<String, AuditResponse> responses = new ConcurrentHashMap<>();
+        completedAuditResponses.clear();
+        resultFuture.onTimeoutSnapshot(() -> new AuditOutcome(Map.copyOf(completedAuditResponses), totalRequests));
         final AtomicInteger processedRequests = new AtomicInteger(0);
 
-        activeResult = resultFuture;
+        activeResultFuture = resultFuture;
         resultFuture.whenComplete((result, error) -> {
             synchronized (retryLock) {
                 endRecovery();
@@ -192,6 +217,7 @@ class AviatorStreamProcessor implements AutoCloseable {
                 }
             }
         });
+        resultFuture.arm();
         startStreamWithRetry(responses, processedRequests, resultFuture);
 
         return resultFuture.exceptionally(ex -> {
@@ -209,7 +235,7 @@ class AviatorStreamProcessor implements AutoCloseable {
             while (!resultFuture.isDone()) {
                 CountDownLatch delayLatch = null;
                 synchronized (retryLock) {
-                    if (resultFuture.isDone()) return;
+                    if (!activeResultFuture.isActive()) return;
                     if (expireRecoveryIfOverdue(responses, resultFuture)) return;
                     if (closed || client.isShutdown.get()) {
                         resultFuture.completeExceptionally(new AviatorTechnicalException("Audit stream closed"));
@@ -228,7 +254,7 @@ class AviatorStreamProcessor implements AutoCloseable {
 
                 Attempt attempt;
                 synchronized (retryLock) {
-                    if (resultFuture.isDone() || closed) return;
+                    if (!activeResultFuture.isActive() || closed) return;
                     if (expireRecoveryIfOverdue(responses, resultFuture)) return;
                     currentStreamState.streamRetryCount++;
                     currentStreamState.streamId = UUID.randomUUID().toString();
@@ -277,7 +303,7 @@ class AviatorStreamProcessor implements AutoCloseable {
     }
 
     private boolean isActive(Attempt attempt, CompletableFuture<SastStreamOutcome> resultFuture) {
-        return activeAttempt == attempt && !attempt.finished && !closed && !resultFuture.isDone();
+        return activeAttempt == attempt && !attempt.finished && !closed && activeResultFuture.isActive();
     }
 
     private void processAttempt(Attempt attempt, Map<String, AuditResponse> responses, AtomicInteger processedRequests,
@@ -437,7 +463,7 @@ class AviatorStreamProcessor implements AutoCloseable {
                     currentBackoff.set(1);
                 }
 
-                RequestWrapper completedWrapper = inflightRequests.remove(response.getRequestId());
+                RequestWrapper completedWrapper = inflightRequests.get(response.getRequestId());
                 if (completedWrapper == null) {
                     if (!isInitialized.get()) {
                         if ("SUCCESS".equals(response.getStatus())) {
@@ -480,6 +506,14 @@ class AviatorStreamProcessor implements AutoCloseable {
                 }
 
                 String instanceId = completedWrapper.userPrompt.getIssueData().getInstanceID();
+                AuditResponse auditResponse = GrpcUtil.convertToAuditResponse(response);
+                if (!activeResultFuture.isActive()) return;
+                responses.put(instanceId, auditResponse);
+                if ("SUCCESS".equalsIgnoreCase(response.getStatus()) && response.hasAuditResult()
+                        && instanceId.equals(response.getIssueId())) {
+                    completedAuditResponses.put(instanceId, auditResponse);
+                }
+                inflightRequests.remove(response.getRequestId());
                 currentStreamState.processedIssueIds.add(instanceId);
                 currentStreamState.pendingIssueIds.remove(instanceId);
 
@@ -493,19 +527,16 @@ class AviatorStreamProcessor implements AutoCloseable {
                 decrementOutstanding(completedWrapper);
                 requestSemaphore.release();
 
-                AuditResponse auditResponse = GrpcUtil.convertToAuditResponse(response);
-                responses.put(instanceId, auditResponse);
                 int completed = processedRequests.incrementAndGet();
 
-                logger.progress("Processed " + completed + " out of " + currentStreamState.actualIssuesCount + " issues");
-
-                if (completed >= currentStreamState.totalRequests) {
+                if (completed >= currentStreamState.actualIssuesCount) {
                     logger.info("All requests accounted for, completing stream.");
                     if (!resultFuture.isDone()) {
                         resultFuture.complete(new SastStreamOutcome.Completed(responses));
                     }
                     streamLatch.countDown();
                 }
+                logger.progress("Processed " + completed + " out of " + currentStreamState.actualIssuesCount + " issues");
             }
 
             @Override
@@ -977,7 +1008,7 @@ class AviatorStreamProcessor implements AutoCloseable {
 
     private void sendPing(Attempt attempt) {
         synchronized (retryLock) {
-            if (activeAttempt != attempt || attempt.finished || closed) return;
+            if (activeAttempt != attempt || attempt.finished || closed || !activeResultFuture.isActive()) return;
             try {
                 if (requestHandler != null && requestHandler.isReady() && currentStreamState != null) {
                     PingRequest pingRequest = PingRequest.newBuilder()
@@ -1007,8 +1038,8 @@ class AviatorStreamProcessor implements AutoCloseable {
             if (retryDelay != null) retryDelay.cancel(false);
             if (retryDelayLatch != null) retryDelayLatch.countDown();
             if (activeAttempt != null) retireAttempt(activeAttempt, false);
-            if (activeResult != null && !activeResult.isDone()) {
-                activeResult.completeExceptionally(new AviatorTechnicalException("Audit stream closed"));
+            if (activeResultFuture != null && !activeResultFuture.isDone()) {
+                activeResultFuture.completeExceptionally(new AviatorTechnicalException("Audit stream closed"));
             }
         }
     }

@@ -72,10 +72,22 @@ public class AuditFPR {
         AuditOutcome auditOutcome = performAviatorAudit(parsedData, auditResponses, filterSelection, options);
 
         // --- STAGE 4: FINALIZATION ---
-        return finalizeFprAudit(
+        FPRAuditResult result;
+        try {
+            result = finalizeFprAudit(
                 auditOutcome, auditResponses, parsedData.auditProcessor,
-            tagMappingConfig, issueCategoryLookup, parsedData.fprInfo, parsedData.streamingFVDLProcessor
-        );
+                tagMappingConfig, issueCategoryLookup, parsedData.fprInfo, parsedData.streamingFVDLProcessor);
+        } catch (RuntimeException e) {
+            if (auditOutcome.getTimeoutMessage() == null) throw e;
+            throw new AviatorTechnicalException(auditOutcome.getTimeoutMessage()
+                + "; failed to write completed SAST audits; no partial FPR uploaded", e);
+        }
+        if (auditOutcome.getTimeoutMessage() != null) {
+            result.setStatus("TIMEOUT");
+            result.setMessage(auditOutcome.getTimeoutMessage() + "; " + result.getIssuesSuccessfullyAudited()
+                + " completed audits preserved; unfinished issues can be retried");
+        }
+        return result;
     }
 
     private static ParsedFprData prepareAndParseFpr(FprHandle fprHandle, ISourceDecoder sourceDecoder) {

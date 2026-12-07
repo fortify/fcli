@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -51,9 +52,12 @@ import com.fortify.aviator.grpc.AuditResult;
 import com.fortify.aviator.grpc.AuditorResponse;
 import com.fortify.aviator.grpc.AuditorServiceGrpc;
 import com.fortify.aviator.grpc.UserPromptRequest;
+import com.fortify.cli.aviator._common.exception.AviatorStreamTimeoutException;
+import com.fortify.cli.aviator.audit.model.AuditOutcome;
 import com.fortify.cli.aviator.audit.model.IssueData;
 import com.fortify.cli.aviator.audit.model.UserPrompt;
 import com.fortify.cli.aviator.config.AviatorLoggerImpl;
+import com.fortify.cli.aviator.config.AviatorTimeout;
 import com.fortify.cli.aviator.config.IAviatorLogger;
 import com.fortify.cli.common.fpr.model.StackTraceElement;
 import com.fortify.cli.common.fpr.util.FprHandle;
@@ -79,6 +83,28 @@ class AviatorStreamRecoveryTest {
         public void warn(String format, Object... args) {}
         public void error(String format, Object... args) {}
     };
+
+    @Test
+    void overallTimeoutDuringRecoveryPreservesCompletedSastAuditsAndCancelsRetries() throws Exception {
+        try (var fixture = new Fixture(2, LOGGER, null, Duration.ofSeconds(1))) {
+            var first = fixture.initialized();
+            first.auditSuccess();
+            first.takeRequest();
+            first.fail(Status.UNAVAILABLE);
+            fixture.scheduler.awaitRetry();
+            fixture.scheduler.advanceTo(1000);
+
+            var failure = assertThrows(ExecutionException.class, () -> fixture.result.get(5, TimeUnit.SECONDS));
+            var timeout = assertInstanceOf(AviatorStreamTimeoutException.class, failure.getCause());
+            var partial = timeout.getPartialResult(AuditOutcome.class);
+            assertEquals(Set.of("issue-1"), partial.getAuditResponses().keySet());
+            fixture.scheduler.advanceTo(300_000);
+            assertTrue(fixture.channel.calls.isEmpty(), "No retry may outlive the overall deadline");
+            first.auditSuccess();
+            assertEquals(Set.of("issue-1"), partial.getAuditResponses().keySet());
+            assertTrue(first.cancelled);
+        }
+    }
 
     @Test
     void recoveryRetryIsVisibleAsBoundedUserWarningWithoutServerDetails() throws Exception {
@@ -499,12 +525,16 @@ class AviatorStreamRecoveryTest {
         Fixture(int count, IAviatorLogger logger) { this(count, logger, null); }
 
         Fixture(int count, IAviatorLogger logger, FprHandle handle) {
+            this(count, logger, handle, AviatorTimeout.DEFAULT);
+        }
+
+        Fixture(int count, IAviatorLogger logger, FprHandle handle, Duration streamTimeout) {
             client = new AviatorGrpcClient(
                     NettyChannelBuilder.forAddress("127.0.0.1", 1).usePlaintext().build(), 30, logger, 3600,
                     AviatorRequestPolicy.WAIT_FOR_READY, null);
             processor = new AviatorStreamProcessor(client, logger,
                     AuditorServiceGrpc.newStub(channel), workers, scheduler, 3600, 30, handle, SourceDecoders.defaults(), null,
-                    () -> TimeUnit.MILLISECONDS.toNanos(scheduler.now));
+                    streamTimeout, () -> TimeUnit.MILLISECONDS.toNanos(scheduler.now));
             for (int i = 1; i <= count; i++) {
                 prompts.add(UserPrompt.builder().issueData(IssueData.builder().instanceID("issue-" + i)
                         .accuracy("").confidence("").impact("").likelihood("").probability("").build())

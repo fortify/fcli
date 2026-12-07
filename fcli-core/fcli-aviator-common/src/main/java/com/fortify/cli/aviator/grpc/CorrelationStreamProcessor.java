@@ -12,6 +12,7 @@
  */
 package com.fortify.cli.aviator.grpc;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -51,6 +52,7 @@ import com.fortify.aviator.grpc.SastCodeLocation;
 import com.fortify.aviator.grpc.SastFindingContext;
 import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 import com.fortify.cli.aviator._common.exception.AviatorTechnicalException;
+import com.fortify.cli.aviator.config.AviatorTimeout;
 import com.fortify.cli.aviator.config.IAviatorLogger;
 import com.fortify.cli.aviator.grpc.CorrelationStreamState.CandidateMatch;
 import com.fortify.cli.aviator.util.Constants;
@@ -86,8 +88,10 @@ public class CorrelationStreamProcessor implements AutoCloseable {
     private final ScheduledExecutorService pingScheduler;
     private final long pingIntervalSeconds;
     private final long defaultTimeoutSeconds;
+    private final Duration streamTimeout;
+    private final LongSupplier nanoTime;
 
-    private RequestHandler<CorrelationClientMessage> requestHandler;
+    private volatile RequestHandler<CorrelationClientMessage> requestHandler;
     private ScheduledFuture<?> pingTask;
 
     private volatile CorrelationStreamState state;
@@ -104,7 +108,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
         Constants.INITIAL_REQUEST_WINDOW, CorrelationStreamProcessor::requestIdOf);
     private final Map<String, CorrelationClientMessage> requestMessages = new ConcurrentHashMap<>();
     private final Map<String, Integer> serverBusyAttempts = new ConcurrentHashMap<>();
-    private volatile CompletableFuture<CorrelationResult> resultFuture;
+    private volatile StreamDeadline<CorrelationResult> resultFuture;
     private volatile StreamInitializationTimeout initializationTimeout;
     private volatile CorrelationResponseObserver currentObserver;
     private volatile String scanGuid;
@@ -133,12 +137,28 @@ public class CorrelationStreamProcessor implements AutoCloseable {
     CorrelationStreamProcessor(AviatorGrpcClient client, IAviatorLogger logger,
             CorrelationServiceGrpc.CorrelationServiceStub asyncStub, ScheduledExecutorService pingScheduler,
             long pingIntervalSeconds, long defaultTimeoutSeconds, LongSupplier nanoTime) {
+        this(client, logger, asyncStub, pingScheduler, pingIntervalSeconds, defaultTimeoutSeconds,
+                AviatorTimeout.DEFAULT, nanoTime);
+    }
+
+    public CorrelationStreamProcessor(AviatorGrpcClient client, IAviatorLogger logger,
+            CorrelationServiceGrpc.CorrelationServiceStub asyncStub, ScheduledExecutorService pingScheduler,
+            long pingIntervalSeconds, long defaultTimeoutSeconds, Duration streamTimeout) {
+        this(client, logger, asyncStub, pingScheduler, pingIntervalSeconds, defaultTimeoutSeconds,
+                streamTimeout, System::nanoTime);
+    }
+
+    CorrelationStreamProcessor(AviatorGrpcClient client, IAviatorLogger logger,
+            CorrelationServiceGrpc.CorrelationServiceStub asyncStub, ScheduledExecutorService pingScheduler,
+            long pingIntervalSeconds, long defaultTimeoutSeconds, Duration streamTimeout, LongSupplier nanoTime) {
         this.client = client;
         this.logger = logger;
         this.asyncStub = asyncStub;
         this.pingScheduler = pingScheduler;
         this.pingIntervalSeconds = pingIntervalSeconds;
         this.defaultTimeoutSeconds = defaultTimeoutSeconds;
+        this.streamTimeout = AviatorTimeout.requirePositive(streamTimeout);
+        this.nanoTime = nanoTime;
         this.recovery = new StreamConnectionRecovery(pingScheduler, this, nanoTime, () ->
             resultFuture.completeExceptionally(new AviatorTechnicalException("Correlation connection recovery timed out")));
     }
@@ -160,6 +180,9 @@ public class CorrelationStreamProcessor implements AutoCloseable {
             String scanGuid,
             Set<String> previouslyTriedPairKeys) {
 
+        var resultFuture = new StreamDeadline<CorrelationResult>(
+                streamTimeout, "Aviator correlation", pingScheduler, nanoTime, this);
+        this.resultFuture = resultFuture;
         this.previouslyTriedPairKeys =
             previouslyTriedPairKeys != null ? previouslyTriedPairKeys : Set.of();
         pendingCorrelationRequestIds.clear();
@@ -190,8 +213,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
 
         logger.info("Starting correlation stream — " + workItems.size() + " SAST findings to correlate");
 
-        CompletableFuture<CorrelationResult> resultFuture = new CompletableFuture<>();
-        this.resultFuture = resultFuture;
+        resultFuture.onTimeoutSnapshot(this::createResultSnapshot);
         this.streamLatch = new CountDownLatch(1);
 
         resultFuture.whenComplete((result, error) -> {
@@ -209,6 +231,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
             }
         });
         AviatorGrpcClient.registerStream(pingScheduler, this::close, resultFuture);
+        resultFuture.arm();
         startStream(resultFuture, scanGuid);
 
         return resultFuture;
@@ -239,7 +262,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
     // ─── Stream lifecycle ──────────────────────────────────────────────
 
     private synchronized void startStream(CompletableFuture<CorrelationResult> resultFuture, String scanGuid) {
-        if (isClosed.get() || resultFuture.isDone() || recovery.expireIfOverdue()) return;
+        if (isClosed.get() || !this.resultFuture.isActive() || recovery.expireIfOverdue()) return;
         rpcCompleted = false;
         activeRequestStream = null;
         var attemptHandler = new RequestHandler<CorrelationClientMessage>(state.streamId);
@@ -301,6 +324,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
 
         List<CorrelationClientMessage> messages = new ArrayList<>(correlationWorkItems.size());
         for (var item : correlationWorkItems) {
+            if (!resultFuture.isActive()) return;
             var req = buildCorrelationRequest(state.streamId, item);
             pendingCorrelationRequestIds.add(req.getRequestId());
             messages.add(CorrelationClientMessage.newBuilder().setCorrelation(req).build());
@@ -330,6 +354,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
         logger.info("Sending " + validationItems.size() + " validation requests...");
         List<CorrelationClientMessage> messages = new ArrayList<>(validationItems.size());
         for (var item : validationItems) {
+            if (!resultFuture.isActive()) return;
             var req = buildValidationRequest(state.streamId, item);
             pendingValidationRequestIds.add(req.getRequestId());
             validationRequestToDastId.put(req.getRequestId(),
@@ -408,11 +433,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
                 sendRequest(message);
             }
         };
-        if (pingScheduler == null) {
-            CompletableFuture.delayedExecutor(delay, TimeUnit.MILLISECONDS).execute(resend);
-        } else {
-            pingScheduler.schedule(resend, delay, TimeUnit.MILLISECONDS);
-        }
+        run.schedule(resend, delay, TimeUnit.MILLISECONDS);
         return true;
     }
 
@@ -440,7 +461,8 @@ public class CorrelationStreamProcessor implements AutoCloseable {
         @Override
         public void onNext(CorrelationServerMessage message) {
             synchronized (CorrelationStreamProcessor.this) {
-                if (this != currentObserver || resultFuture.isDone() || recovery.expireIfOverdue()) return;
+                if (this != currentObserver || !CorrelationStreamProcessor.this.resultFuture.isActive()
+                        || recovery.expireIfOverdue()) return;
                 try {
                     switch (message.getResponseTypeCase()) {
                         case INIT -> handleInitResponse(message.getInit());
@@ -523,6 +545,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
     }
 
     private void sendRequest(CorrelationClientMessage message) {
+        if (!resultFuture.isActive()) return;
         var handler = requestHandler;
         var observer = currentObserver;
         handler.sendRequest(message).whenComplete((sent, error) -> {
@@ -542,7 +565,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
     }
 
     private void handleStreamError(Throwable error, boolean retryable) {
-        if (resultFuture.isDone() || isClosed.get() || currentObserver == null) return;
+        if (!resultFuture.isActive() || isClosed.get() || currentObserver == null) return;
         if (recovery.expireIfOverdue()) return;
         if (!retryable) {
             resultFuture.completeExceptionally(error instanceof AviatorSimpleException simple ? simple
@@ -566,11 +589,11 @@ public class CorrelationStreamProcessor implements AutoCloseable {
                 startStream(run, scanGuid);
             }
         };
-        if (pingScheduler == null) CompletableFuture.delayedExecutor(delay, TimeUnit.MILLISECONDS).execute(restart);
-        else retryTask = pingScheduler.schedule(restart, delay, TimeUnit.MILLISECONDS);
+        retryTask = run.schedule(restart, delay, TimeUnit.MILLISECONDS);
     }
 
     private void handleCorrelationResponse(CorrelationResponse resp) {
+        if (!resultFuture.isActive()) return;
         if (!pendingCorrelationRequestIds.remove(resp.getRequestId())) {
             LOG.warn("Ignoring correlation response for unknown or completed request {}", resp.getRequestId());
             return;
@@ -614,41 +637,40 @@ public class CorrelationStreamProcessor implements AutoCloseable {
     }
 
     private void handleValidationResponse(CorrelationValidationResponse resp, String scanGuid) {
-        if (!pendingValidationRequestIds.remove(resp.getRequestId())) {
+        if (!resultFuture.isActive()) return;
+        if (!pendingValidationRequestIds.contains(resp.getRequestId())) {
             LOG.warn("Ignoring validation response for unknown or completed request {}", resp.getRequestId());
             return;
         }
+        var request = requestMessages.get(resp.getRequestId());
+        String dastIssueId = findDastIssueIdForValidation(resp);
+        boolean successful = "OK".equalsIgnoreCase(resp.getStatus()) || "SUCCESS".equalsIgnoreCase(resp.getStatus());
+        String expectedDastId = validationRequestToDastId.get(resp.getRequestId());
+        boolean validPair = request != null && request.hasValidation()
+            && resp.getSastId().equals(request.getValidation().getSastFinding().getInstanceId())
+            && !resp.getSastId().isEmpty() && dastIssueId != null && !dastIssueId.isEmpty()
+            && dastIssueId.equals(expectedDastId);
+        if (!resultFuture.isActive()) return;
+        if (successful && resp.hasDecision() && validPair) {
+            var pair = new CorrelatedPair(
+                resp.getSastId(), dastIssueId, scanGuid != null ? scanGuid : "",
+                resp.getDecision().getConfidence(), resp.getDecision().getRationale());
+            if (resp.getDecision().getConfirmed()) {
+                state.confirmedPairs.add(pair);
+            } else {
+                state.rejectedPairs.add(pair);
+            }
+        } else {
+            state.failedValidations.incrementAndGet();
+        }
+        pendingValidationRequestIds.remove(resp.getRequestId());
+        validationRequestToDastId.remove(resp.getRequestId());
         completeRequest(resp.getRequestId());
         int received = state.receivedValidations.incrementAndGet();
         LOG.info("Validation response {}/{} for SAST {}: confirmed={}",
             received, state.totalValidationRequests, resp.getSastId(),
             resp.hasDecision() && resp.getDecision().getConfirmed());
-
         logger.progress("Validating " + received + " of " + state.totalValidationRequests + " correlation candidates");
-
-        String dastIssueId = findDastIssueIdForValidation(resp);
-        if (resp.hasDecision() && resp.getDecision().getConfirmed()) {
-            if (dastIssueId != null) {
-                state.confirmedPairs.add(new CorrelatedPair(
-                    resp.getSastId(),
-                    dastIssueId,
-                    scanGuid != null ? scanGuid : "",
-                    resp.getDecision().getConfidence(),
-                    resp.getDecision().getRationale()
-                ));
-            }
-        } else {
-            // Record rejected pair so the caller can persist it in the SAST FPR
-            if (dastIssueId != null && !dastIssueId.isEmpty()) {
-                state.rejectedPairs.add(new CorrelatedPair(
-                    resp.getSastId(),
-                    dastIssueId,
-                    scanGuid != null ? scanGuid : "",
-                    resp.hasDecision() ? resp.getDecision().getConfidence() : "",
-                    resp.hasDecision() ? resp.getDecision().getRationale() : "rejected"
-                ));
-            }
-        }
         onValidationRequestFinished(received);
     }
 
@@ -669,6 +691,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
 
     private void handleErrorResponse(CorrelationErrorResponse resp,
                                       CompletableFuture<CorrelationResult> resultFuture) {
+        if (!this.resultFuture.isActive()) return;
         String requestId = resp.getRequestId();
         if (!state.isStreamInitialized && ("APPLICATION_BUSY".equals(resp.getStatus())
                 || recovery.active() && ServerBusyBackoff.isServerBusy(resp.getStatus()))) {
@@ -718,7 +741,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
         if (pingIntervalSeconds <= 0 || pingScheduler == null) return;
 
         var observer = currentObserver;
-        pingTask = pingScheduler.scheduleWithFixedDelay(() -> {
+        pingTask = resultFuture.track(pingScheduler.scheduleWithFixedDelay(() -> {
             synchronized (this) {
                 if (observer != currentObserver || resultFuture.isDone() || isClosed.get()) return;
                 if (requestHandler != null && requestHandler.isReady()) {
@@ -729,7 +752,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
                     sendRequest(CorrelationClientMessage.newBuilder().setPing(ping).build());
                 }
             }
-        }, pingIntervalSeconds, pingIntervalSeconds, TimeUnit.SECONDS);
+        }, pingIntervalSeconds, pingIntervalSeconds, TimeUnit.SECONDS));
     }
 
     private void stopPingPong() {
@@ -906,6 +929,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
         List<ValidationWorkItem> items = new ArrayList<>();
 
         for (CandidateMatch match : state.candidateMatches) {
+            if (!resultFuture.isActive()) return items;
             LOG.debug("Match URL {}", match.url());
 
             List<DastIssue> issues = urlToDastIssues.get(match.url());

@@ -31,8 +31,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedDeque;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -46,8 +44,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import com.fortify.cli.aviator._common.exception.AviatorQuotaFilterException;
 import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
+import com.fortify.cli.aviator._common.exception.AviatorStreamTimeoutException;
 import com.fortify.cli.aviator._common.exception.AviatorTechnicalException;
 import com.fortify.cli.aviator.audit.model.AuditFprOptions;
+import com.fortify.cli.aviator.audit.model.AuditOutcome;
 import com.fortify.cli.aviator.audit.model.AuditResponse;
 import com.fortify.cli.aviator.audit.model.AuditResult;
 import com.fortify.cli.aviator.audit.model.UserPrompt;
@@ -290,24 +290,22 @@ class IssueAuditorTest {
         assertFalse(Thread.currentThread().isInterrupted());
     }
 
-    @Test
-    void outerTimeoutRemainsExceptionalWithoutPartialFinalization() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void overallTimeoutRetainsCompletedAuditsAndTimeoutStatus(boolean hasCompletedAudit) {
         var auditor = createIssueAuditor(false, false, Map.of());
-        var timeout = new TimeoutException("Injected outer timeout");
-        var future = new CompletableFuture<SastStreamOutcome>() {
-            @Override
-            public SastStreamOutcome get(long duration, TimeUnit unit) throws TimeoutException {
-                assertEquals(500, duration);
-                assertEquals(TimeUnit.MINUTES, unit);
-                throw timeout;
-            }
-        };
+        var response = AuditResponse.builder().issueId(TEST_ISSUE_ID).status("SUCCESS")
+                .auditResult(AuditResult.builder().tagValue("Exploitable").build()).build();
+        Map<String, AuditResponse> completed = hasCompletedAudit ? Map.of(TEST_ISSUE_ID, response) : Map.of();
+        var timeout = new AviatorStreamTimeoutException("Injected operation timeout", new AuditOutcome(completed, 2));
+        var responses = new HashMap<String, AuditResponse>();
+        var outcome = auditor.collectAuditOutcome(CompletableFuture.failedFuture(timeout), responses, 2);
 
-        var thrown = assertThrows(AviatorTechnicalException.class,
-                () -> auditor.collectAuditOutcome(future, new HashMap<>(), 2));
-
-        assertSame(timeout, thrown.getCause());
-        assertEquals("Audit timed out after 500 minutes", thrown.getMessage());
+        assertEquals(completed, outcome.getAuditResponses());
+        assertSame(responses, outcome.getAuditResponses());
+        assertEquals(2, outcome.getTotalIssuesToAudit());
+        assertEquals("TIMEOUT: Injected operation timeout", outcome.getTimeoutMessage());
+        assertTrue(progress.isEmpty(), "Timeout must not announce normal completion");
         assertTrue(warnings.isEmpty());
     }
 
