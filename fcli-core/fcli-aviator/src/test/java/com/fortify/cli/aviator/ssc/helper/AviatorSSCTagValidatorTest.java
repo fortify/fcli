@@ -112,7 +112,8 @@ class AviatorSSCTagValidatorTest {
         server = new TestSscServer()
             .withTags(
                 aviatorTag(AviatorSSCTagDefs.AVIATOR_PREDICTION_TAG.getGuid(), "Aviator prediction"),
-                statusTag);
+                statusTag,
+                customTag(AviatorSSCTagDefs.AVIATOR_SOURCE_FINGERPRINT_TAG.getGuid(), "Aviator source fingerprint"));
         unirest = newUnirest(server);
 
         CollectingLogger decisionLogger = new CollectingLogger();
@@ -239,7 +240,8 @@ class AviatorSSCTagValidatorTest {
         server = new TestSscServer()
             .withTags(
                 aviatorTag(AviatorSSCTagDefs.AVIATOR_PREDICTION_TAG.getGuid(), "Aviator prediction"),
-                aviatorStatusTag("PROCESSED_BY_AVIATOR", "PROCESSED_BY_AVIATOR_WITH_REMEDIATION"));
+                aviatorStatusTag("PROCESSED_BY_AVIATOR", "PROCESSED_BY_AVIATOR_WITH_REMEDIATION"),
+                customTag(AviatorSSCTagDefs.AVIATOR_SOURCE_FINGERPRINT_TAG.getGuid(), "Aviator source fingerprint"));
         unirest = newUnirest(server);
 
         assertFalse(AviatorSSCTagValidator.shouldUseLegacySastStatus(unirest, VERSION_ID, new CollectingLogger()));
@@ -323,7 +325,8 @@ class AviatorSSCTagValidatorTest {
         server = new TestSscServer()
             .withTags(
                 tag(AviatorSSCTagDefs.AVIATOR_PREDICTION_TAG.getGuid(), "Aviator prediction", "AVIATOR"),
-                tag(AviatorSSCTagDefs.AVIATOR_STATUS_TAG.getGuid(), "Aviator status", "AVIATOR"))
+                tag(AviatorSSCTagDefs.AVIATOR_STATUS_TAG.getGuid(), "Aviator status", "AVIATOR"),
+                customTag(AviatorSSCTagDefs.AVIATOR_SOURCE_FINGERPRINT_TAG.getGuid(), "Aviator source fingerprint"))
             .withBuiltInAviatorCatalog();
         unirest = newUnirest(server);
 
@@ -343,7 +346,8 @@ class AviatorSSCTagValidatorTest {
         server = new TestSscServer()
             .withTags(
                 tag(AviatorSSCTagDefs.AVIATOR_PREDICTION_TAG.getGuid(), "Aviator prediction", "AVIATOR"),
-                tag(AviatorSSCTagDefs.AVIATOR_STATUS_TAG.getGuid(), "Aviator status", "AVIATOR"))
+                tag(AviatorSSCTagDefs.AVIATOR_STATUS_TAG.getGuid(), "Aviator status", "AVIATOR"),
+                customTag(AviatorSSCTagDefs.AVIATOR_SOURCE_FINGERPRINT_TAG.getGuid(), "Aviator source fingerprint"))
             .withInternalCatalog(
                 tag(AviatorSSCTagDefs.AVIATOR_PREDICTION_TAG.getGuid(), "Aviator prediction", "AVIATOR"),
                 statusTag);
@@ -449,9 +453,12 @@ class AviatorSSCTagValidatorTest {
     @Test
     @DisplayName("missing source fingerprint tag warns with prepare guidance and nothing else")
     void missingSourceFingerprintTagWarns() throws IOException {
+        String statusGuid = AviatorSSCTagDefs.AVIATOR_STATUS_TAG.getGuid();
         server = new TestSscServer()
             .withTags(customTag(AviatorSSCTagDefs.AVIATOR_PREDICTION_TAG.getGuid(), "Aviator prediction"),
-                customTag(AviatorSSCTagDefs.AVIATOR_STATUS_TAG.getGuid(), "Aviator status"));
+                customTag(statusGuid, "Aviator status"))
+            .withCustomTagDetails(statusGuid,
+                tagDetails(statusGuid, "PROCESSED_BY_AVIATOR", "PROCESSED_BY_AVIATOR_WITH_REMEDIATION"));
         unirest = newUnirest(server);
 
         List<String> warnings = validate();

@@ -768,6 +768,13 @@ public class AuditProcessor {
                 null, false);
     }
 
+    public File updateAndSaveAuditAndRemediationsXml(Map<String, AuditResponse> auditResponses,
+            TagMappingConfig tagMappingConfig, Map<String, String> issueCategoryLookup,
+            FPRInfo fprInfo, FVDLMetadata fvdlMetadata) throws AviatorTechnicalException {
+        return updateAndSaveAuditAndRemediationsXml(auditResponses, tagMappingConfig, issueCategoryLookup, fprInfo,
+                fvdlMetadata, false);
+    }
+
     /**
      * Applies audit responses and writes audit.xml, remediations.xml and filtertemplate.xml back into the FPR.
      *

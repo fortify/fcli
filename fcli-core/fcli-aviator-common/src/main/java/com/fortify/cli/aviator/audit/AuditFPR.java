@@ -134,6 +134,14 @@ public class AuditFPR {
     static FPRAuditResult finalizeFprAudit(
             AuditOutcome auditOutcome, Map<String, AuditResponse> auditResponses,
             AuditProcessor auditProcessor, TagMappingConfig tagMappingConfig,
+            Map<String, String> issueCategoryLookup, FPRInfo fprInfo, StreamingFVDLProcessor streamingFVDLProcessor) {
+        return finalizeFprAudit(auditOutcome, auditResponses, auditProcessor, tagMappingConfig,
+                issueCategoryLookup, fprInfo, streamingFVDLProcessor, false);
+    }
+
+    static FPRAuditResult finalizeFprAudit(
+            AuditOutcome auditOutcome, Map<String, AuditResponse> auditResponses,
+            AuditProcessor auditProcessor, TagMappingConfig tagMappingConfig,
             Map<String, String> issueCategoryLookup, FPRInfo fprInfo, StreamingFVDLProcessor streamingFVDLProcessor,
             boolean useLegacySastStatusForRemediation) {
 
@@ -146,7 +154,7 @@ public class AuditFPR {
                     LOG.info("No issues were audited; saving evidence baselines recorded for {} issue(s)", baselines);
                     File baselineFile = auditProcessor.updateAndSaveAuditAndRemediationsXml(
                             Map.of(), tagMappingConfig, issueCategoryLookup, fprInfo,
-                            streamingFVDLProcessor.getFvdlMetadata());
+                            streamingFVDLProcessor.getFvdlMetadata(), false);
                     FPRAuditResult baselineResult = new FPRAuditResult(baselineFile, "SKIPPED",
                             String.format("No issues to audit; recorded evidence baselines for %d issue(s)", baselines),
                             0, 0, issuesSubmitted, 0, Map.of(), 0, Map.of());

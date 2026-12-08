@@ -934,6 +934,31 @@ class AuditProcessorAuditIsolationTest {
         assertEquals(0, processor.getLastRemediationGenerationMetric().legacyStatusFallbacks());
     }
 
+    @Test
+    void baselinedIssuePreservesExistingRemediationStatus() throws Exception {
+        createTestFpr("""
+            <Audit xmlns="xmlns://www.fortify.com/schema/audit" version="4.4">
+              <IssueList><Issue instanceId="instance-A" revision="1">
+                <Tag id="%s"><Value>%s</Value></Tag>
+                <ClientAuditTrail><TagHistory>
+                  <Tag id="%s"><Value>%s</Value></Tag>
+                  <EditTime>2026-01-01T00:00:00.000Z</EditTime><Username>Fortify Remediation Aviator</Username>
+                </TagHistory></ClientAuditTrail>
+              </Issue></IssueList>
+            </Audit>
+            """.formatted(
+                Constants.AVIATOR_STATUS_TAG_ID, Constants.PROCESSED_BY_AVIATOR_WITH_REMEDIATION,
+                Constants.AVIATOR_STATUS_TAG_ID, Constants.PROCESSED_BY_AVIATOR_WITH_REMEDIATION));
+        AuditProcessor processor = new AuditProcessor(fprHandle);
+        processor.processAuditXML();
+        assertTrue(processor.writeBaselineFingerprint("instance-A", "fp-123"));
+
+        processor.updateAndSaveAuditAndRemediationsXml(
+            Map.of(), createTagMappingConfig(), Map.of(), new FPRInfo(fprHandle));
+
+        assertStatusAndHistory("instance-A", Constants.PROCESSED_BY_AVIATOR_WITH_REMEDIATION);
+    }
+
     private Change validChange() {
         return Change.builder().file("src/Example.java").fromLine("1").toLine("1").replaceWith("fixed").build();
     }
