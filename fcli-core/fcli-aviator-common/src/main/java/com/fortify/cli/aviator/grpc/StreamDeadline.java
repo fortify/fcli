@@ -13,6 +13,7 @@
 package com.fortify.cli.aviator.grpc;
 
 import java.time.Duration;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
@@ -36,15 +37,23 @@ final class StreamDeadline<T> extends CompletableFuture<T> {
     private final long timeoutNanos;
     private final Duration timeout;
     private final String operation;
+    private final Object lifecycleLock;
     private volatile ScheduledFuture<?> timer;
     private Supplier<?> partialResult = () -> null;
 
     StreamDeadline(Duration timeout, String operation, ScheduledExecutorService scheduler, LongSupplier nanoTime) {
+        this(timeout, operation, scheduler, nanoTime, null);
+    }
+
+    /** Shares response publication and recovery cleanup's lock to avoid a deadline/lifecycle lock inversion. */
+    StreamDeadline(Duration timeout, String operation, ScheduledExecutorService scheduler, LongSupplier nanoTime,
+            Object lifecycleLock) {
+        this.lifecycleLock = lifecycleLock == null ? this : lifecycleLock;
         this.timeout = AviatorTimeout.requirePositive(timeout);
         this.timeoutNanos = timeout.toNanos();
         this.operation = operation;
         this.scheduler = scheduler;
-        this.nanoTime = nanoTime;
+        this.nanoTime = Objects.requireNonNull(nanoTime, "nanoTime");
         this.started = nanoTime.getAsLong();
         whenComplete((result, error) -> {
             var task = timer;
@@ -64,13 +73,17 @@ final class StreamDeadline<T> extends CompletableFuture<T> {
         if (isDone() && timer != null) timer.cancel(false);
     }
 
-    synchronized void onTimeoutSnapshot(Supplier<?> partialResult) {
-        this.partialResult = partialResult;
+    void onTimeoutSnapshot(Supplier<?> partialResult) {
+        synchronized (lifecycleLock) {
+            this.partialResult = partialResult;
+        }
     }
 
-    synchronized boolean isActive() {
-        expireIfOverdue();
-        return !isDone();
+    boolean isActive() {
+        synchronized (lifecycleLock) {
+            expireIfOverdue();
+            return !isDone();
+        }
     }
 
     /** Also cancels tasks published concurrently with operation completion. */
@@ -106,21 +119,27 @@ final class StreamDeadline<T> extends CompletableFuture<T> {
         }
     }
 
-    private synchronized boolean expireIfOverdue() {
-        if (isDone()) return false;
-        if (nanoTime.getAsLong() - started < timeoutNanos) return false;
-        super.completeExceptionally(new AviatorStreamTimeoutException(
-            operation + " stream timed out after " + timeout, partialResult.get()));
-        return true;
+    private boolean expireIfOverdue() {
+        synchronized (lifecycleLock) {
+            if (isDone()) return false;
+            if (nanoTime.getAsLong() - started < timeoutNanos) return false;
+            super.completeExceptionally(new AviatorStreamTimeoutException(
+                operation + " stream timed out after " + timeout, partialResult.get()));
+            return true;
+        }
     }
 
     @Override
-    public synchronized boolean complete(T result) {
-        return !expireIfOverdue() && super.complete(result);
+    public boolean complete(T result) {
+        synchronized (lifecycleLock) {
+            return !expireIfOverdue() && super.complete(result);
+        }
     }
 
     @Override
-    public synchronized boolean completeExceptionally(Throwable error) {
-        return !expireIfOverdue() && super.completeExceptionally(error);
+    public boolean completeExceptionally(Throwable error) {
+        synchronized (lifecycleLock) {
+            return !expireIfOverdue() && super.completeExceptionally(error);
+        }
     }
 }
