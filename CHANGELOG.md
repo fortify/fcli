@@ -1,5 +1,31 @@
 # Changelog
 
+## [3.31.0](https://github.com/fortify/fcli/compare/v3.30.1...v3.31.0) (2026-12-03)
+
+
+### Features
+
+* `fcli aviator ssc audit-dast`: Add `--aviator-timeout`, with a 1-to-24-hour range and a 500-minute default ([ff097d1](https://github.com/fortify/fcli/commit/ff097d197f6b24e9c1aaddca537c3b0494b0da0d))
+* `fcli aviator ssc audit-sast`: Add `--aviator-timeout`, with a 1-to-24-hour range and a 500-minute default ([ff097d1](https://github.com/fortify/fcli/commit/ff097d197f6b24e9c1aaddca537c3b0494b0da0d))
+* `fcli aviator ssc correlate-sast-dast`: Add `--aviator-timeout`, with a 1-to-24-hour range and a 500-minute default ([ff097d1](https://github.com/fortify/fcli/commit/ff097d197f6b24e9c1aaddca537c3b0494b0da0d))
+
+
+### Bug Fixes
+
+* `fcli aviator ssc audit-dast`: Enforce a 500-minute stream timeout and upload completed audit results on timeout ([ff097d1](https://github.com/fortify/fcli/commit/ff097d197f6b24e9c1aaddca537c3b0494b0da0d))
+* `fcli aviator ssc audit-sast`: Enforce a 500-minute stream timeout and upload completed audit results on timeout ([ff097d1](https://github.com/fortify/fcli/commit/ff097d197f6b24e9c1aaddca537c3b0494b0da0d))
+* `fcli aviator ssc audit`: Align C and C++ finding languages with Aviator tiers ([0929660](https://github.com/fortify/fcli/commit/0929660405232f6c3b466741d29459e8a016f2b0))
+* `fcli aviator ssc correlate-sast-dast`: Upload completed correlation results on timeout and allow retries against unchanged scans ([ff097d1](https://github.com/fortify/fcli/commit/ff097d197f6b24e9c1aaddca537c3b0494b0da0d))
+
+## [3.30.1](https://github.com/fortify/fcli/compare/v3.30.0...v3.30.1) (2026-11-24)
+
+
+### Bug Fixes
+
+* `fcli aviator ssc audit-dast`: Upload engine-specific FPRs ([a979461](https://github.com/fortify/fcli/commit/a979461f16aaf0bc7df2a9727bea54680a945299))
+* `fcli aviator ssc audit-sast`: Upload engine-specific FPRs ([a979461](https://github.com/fortify/fcli/commit/a979461f16aaf0bc7df2a9727bea54680a945299))
+* Build native binaries with GraalVM CE 25.6.5.1 (based on JDK 25.0.5.1), which includes the November 2026 Java security fixes ([a25cb5b](https://github.com/fortify/fcli/commit/a25cb5b99c06df31816a3b1541f216eba3ed2177))
+
 ## [3.30.0](https://github.com/fortify/fcli/compare/v3.29.1...v3.30.0) (2026-11-12)
 
 

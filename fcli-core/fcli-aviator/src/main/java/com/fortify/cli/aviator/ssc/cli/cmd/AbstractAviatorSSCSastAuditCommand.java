@@ -32,6 +32,7 @@ import com.fortify.cli.aviator.audit.model.AuditFprOptions;
 import com.fortify.cli.aviator.audit.model.FPRAuditResult;
 import com.fortify.cli.aviator.config.AviatorLoggerImpl;
 import com.fortify.cli.aviator.config.TagMappingConfig;
+import com.fortify.cli.aviator.ssc.cli.mixin.AviatorTimeoutMixin;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCAuditHelper;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCAuditHelper.AuditableIssuePresence;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCFprFilterHelper;
@@ -72,6 +73,7 @@ abstract class AbstractAviatorSSCSastAuditCommand extends AbstractSSCJsonNodeOut
     @Mixin private AviatorUserSessionDescriptorSupplier sessionDescriptorSupplier;
     @Mixin private SSCAppVersionRefreshOptions refreshOptions;
     @Mixin private SSCIssueFilterSetOptionMixin filterSetOptions;
+    @Mixin private AviatorTimeoutMixin aviatorTimeout;
     @Option(names = {"--app"}) private String appName;
     @Option(names = {"--tag-mapping"}) private String tagMapping;
     @Option(names = {"--no-filterset"}) private boolean noFilterSet;
@@ -317,6 +319,7 @@ abstract class AbstractAviatorSSCSastAuditCommand extends AbstractSSCJsonNodeOut
                     .folderNames(folderNames)
                     .folderPriorityOrder(getFolderPriorityOrder())
                     .forceReaudit(forceReaudit)
+                    .aviatorTimeout(aviatorTimeout.getTimeout())
                     .sourceDecoder(sourceEncodingsMixin.getSourceDecoder())
                     .build());
         }
@@ -327,7 +330,14 @@ abstract class AbstractAviatorSSCSastAuditCommand extends AbstractSSCJsonNodeOut
         ObjectNode result = AviatorSSCAuditHelper.buildResultNode(av, null, action);
         AviatorSSCAuditHelper.setAuditStats(result, auditResult);
         if (auditResult.getUpdatedFile() != null && !"SKIPPED".equals(action) && !"FAILED".equals(action)) {
-            AviatorSSCAuditHelper.setUploadResult(result, uploadAuditedFprToSSC(unirest, downloadedFprPath, av, logger));
+            UploadResult upload;
+            try {
+                upload = uploadAuditedFprToSSC(unirest, downloadedFprPath, av, logger);
+            } catch (RuntimeException e) {
+                if (!"TIMEOUT".equals(action)) throw e;
+                upload = new UploadResult(null, "Partial-result upload failed: " + e.getMessage());
+            }
+            AviatorSSCAuditHelper.setUploadResult(result, upload);
         }
 
         return result;

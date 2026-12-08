@@ -20,6 +20,7 @@ import lombok.Data;
 public class AuditOutcome {
     private Map<String, AuditResponse> auditResponses;
     private int totalIssuesToAudit;
+    private String timeoutMessage;
 
     public AuditOutcome(Map<String, AuditResponse> auditResponses, int totalIssuesToAudit) {
         this.auditResponses = auditResponses;

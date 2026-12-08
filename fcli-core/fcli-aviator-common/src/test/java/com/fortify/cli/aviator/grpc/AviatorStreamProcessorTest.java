@@ -13,6 +13,7 @@
 package com.fortify.cli.aviator.grpc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -21,8 +22,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.AfterEach;
@@ -35,6 +36,7 @@ import com.fortify.aviator.grpc.UserPromptRequest;
 import com.fortify.cli.aviator.audit.model.AuditResponse;
 import com.fortify.cli.aviator.audit.model.IssueData;
 import com.fortify.cli.aviator.audit.model.UserPrompt;
+import com.fortify.cli.aviator.config.AviatorTimeout;
 import com.fortify.cli.aviator.config.IAviatorLogger;
 import com.fortify.cli.aviator.util.Constants;
 import com.fortify.cli.common.fpr.utils.SourceDecoders;
@@ -79,9 +81,9 @@ class AviatorStreamProcessorTest {
                 null, SourceDecoders.defaults(), null);
         var responses = new LinkedHashMap<String, AuditResponse>();
         var processedRequests = new AtomicInteger();
-        var resultFuture = new CompletableFuture<Map<String, AuditResponse>>();
-        var streamLatch = new CountDownLatch(1);
-        var initLatch = new CountDownLatch(1);
+        var resultFuture = new StreamDeadline<SastStreamOutcome>(
+                AviatorTimeout.DEFAULT, "Aviator audit", null, System::nanoTime);
+        var attempt = newAttempt("stream-1");
         var wrapper = new RequestWrapper(UserPrompt.builder()
                 .issueData(IssueData.builder().instanceID(ISSUE_ID).build())
                 .build());
@@ -91,6 +93,8 @@ class AviatorStreamProcessorTest {
         var state = new StreamState("stream-1", "app", "build", "ssc-app", "version", "token", 1);
         state.pendingIssueIds.add(ISSUE_ID);
         setField(processor, "currentStreamState", state);
+        setField(processor, "activeAttempt", attempt);
+        setField(processor, "activeResultFuture", resultFuture);
         Map<String, RequestWrapper> inflightRequests = getMapField(processor, "inflightRequests");
         inflightRequests.put(REQUEST_ID, wrapper);
         Map<String, RequestMetrics> requestMetrics = getMapField(processor, "requestMetricsMap");
@@ -99,13 +103,13 @@ class AviatorStreamProcessorTest {
         var requestSemaphore = getField(processor, "requestSemaphore", Semaphore.class);
         assertTrue(requestSemaphore.tryAcquire());
 
-        var observer = createResponseObserver(processor, responses, processedRequests,
-                resultFuture, streamLatch, initLatch);
+        var observer = createResponseObserver(processor, responses, processedRequests, resultFuture, attempt);
+        markInitialized(observer);
 
         observer.onNext(serverBusyResponse());
 
         assertEquals(1, processedRequests.get());
-        assertEquals(0, streamLatch.getCount());
+        assertEquals(0, getAttemptDoneLatch(attempt).getCount());
         assertTrue(resultFuture.isDone());
         assertEquals(0, getField(processor, "outstandingRequests", AtomicInteger.class).get());
         assertEquals(Constants.INITIAL_REQUEST_WINDOW, requestSemaphore.availablePermits());
@@ -116,7 +120,7 @@ class AviatorStreamProcessorTest {
         assertTrue(failedResponse.getStatusMessage().contains("retries"));
         assertTrue(failedResponse.getStatusMessage().contains("server overload"));
         assertTrue(failedResponse.isSubmittedToAviator());
-        assertEquals(responses, resultFuture.join());
+        assertEquals(responses, assertInstanceOf(SastStreamOutcome.Completed.class, resultFuture.join()).responses());
         assertEquals(1, logger.progressMessages.size());
 
         observer.onNext(serverBusyResponse());
@@ -141,18 +145,41 @@ class AviatorStreamProcessorTest {
                 .build();
     }
 
+    private static Object newAttempt(String streamId) throws Exception {
+        var attemptType = Class.forName(AviatorStreamProcessor.class.getName() + "$Attempt");
+        var constructor = attemptType.getDeclaredConstructor(String.class);
+        constructor.setAccessible(true);
+        var attempt = constructor.newInstance(streamId);
+        var timeoutField = attemptType.getDeclaredField("timeout");
+        timeoutField.setAccessible(true);
+        timeoutField.set(attempt, new StreamInitializationTimeout(null, () -> {}));
+        return attempt;
+    }
+
+    private static java.util.concurrent.CountDownLatch getAttemptDoneLatch(Object attempt) throws Exception {
+        var doneField = attempt.getClass().getDeclaredField("done");
+        doneField.setAccessible(true);
+        return (java.util.concurrent.CountDownLatch) doneField.get(attempt);
+    }
+
+    private static void markInitialized(ClientResponseObserver<UserPromptRequest, AuditorResponse> observer)
+            throws Exception {
+        var field = observer.getClass().getDeclaredField("isInitialized");
+        field.setAccessible(true);
+        ((AtomicBoolean) field.get(observer)).set(true);
+    }
+
     @SuppressWarnings("unchecked")
     private static ClientResponseObserver<UserPromptRequest, AuditorResponse> createResponseObserver(
             AviatorStreamProcessor processor, Map<String, AuditResponse> responses,
-            AtomicInteger processedRequests, CompletableFuture<Map<String, AuditResponse>> resultFuture,
-            CountDownLatch streamLatch, CountDownLatch initLatch) throws Exception {
+            AtomicInteger processedRequests, CompletableFuture<SastStreamOutcome> resultFuture,
+            Object attempt) throws Exception {
+        var attemptType = Class.forName(AviatorStreamProcessor.class.getName() + "$Attempt");
         var method = AviatorStreamProcessor.class.getDeclaredMethod("createResponseObserver",
-                Map.class, AtomicInteger.class, CompletableFuture.class, CountDownLatch.class,
-                CountDownLatch.class, StreamInitializationTimeout.class);
+                Map.class, AtomicInteger.class, CompletableFuture.class, attemptType);
         method.setAccessible(true);
         return (ClientResponseObserver<UserPromptRequest, AuditorResponse>) method.invoke(processor,
-                responses, processedRequests, resultFuture, streamLatch, initLatch,
-                new StreamInitializationTimeout(null, () -> {}));
+                responses, processedRequests, resultFuture, attempt);
     }
 
     @SuppressWarnings("unchecked")

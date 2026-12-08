@@ -33,6 +33,7 @@ import com.fortify.aviator.dastaudit.DastAuditErrorResponse;
 import com.fortify.aviator.dastaudit.DastAuditResponse;
 import com.fortify.aviator.dastaudit.DastAuditServerMessage;
 import com.fortify.cli.aviator.config.AviatorLoggerImpl;
+import com.fortify.cli.aviator.config.AviatorTimeout;
 import com.fortify.cli.aviator.config.IAviatorLogger;
 import com.fortify.cli.aviator.util.Constants;
 import com.fortify.cli.common.fpr.dast.DastIssue;
@@ -107,7 +108,7 @@ class DastAuditStreamProcessorTest {
         assertTrue(DastAuditStreamProcessor.isRetryableError(Status.UNAVAILABLE.asRuntimeException()));
         assertTrue(DastAuditStreamProcessor.isRetryableError(
             Status.INTERNAL.withDescription("RST_STREAM closed").asRuntimeException()));
-        assertTrue(DastAuditStreamProcessor.isInfiniteRetryError(
+        assertTrue(DastAuditStreamProcessor.isRetryableError(
             Status.INTERNAL.withDescription("PROTOCOL_ERROR").asRuntimeException()));
         assertFalse(DastAuditStreamProcessor.isRetryableError(Status.INVALID_ARGUMENT.asRuntimeException()));
     }
@@ -116,7 +117,7 @@ class DastAuditStreamProcessorTest {
     void unknownResponseTypeWarnsWithoutChangingPendingWorkOrCapacity() throws Exception {
         var processor = new DastAuditStreamProcessor(logger, null, null, 0);
         var requests = fillWindow(processor);
-        var result = new CompletableFuture<DastAuditStreamResult>();
+        var result = newResultDeadline();
         var observer = responseObserver(processor, result);
 
         observer.onNext(DastAuditServerMessage.getDefaultInstance());
@@ -129,7 +130,7 @@ class DastAuditStreamProcessorTest {
     void unrecognizedAuditResponseWarnsWithoutChangingPendingWorkOrCapacity() throws Exception {
         var processor = new DastAuditStreamProcessor(logger, null, null, 0);
         var requests = fillWindow(processor);
-        var result = new CompletableFuture<DastAuditStreamResult>();
+        var result = newResultDeadline();
         var observer = responseObserver(processor, result);
 
         observer.onNext(auditResponse("unrecognized-request"));
@@ -146,7 +147,7 @@ class DastAuditStreamProcessorTest {
     void completedDuplicateStaysAtDebugWithoutAdvancingWork(boolean error) throws Exception {
         var processor = new DastAuditStreamProcessor(logger, null, null, 0);
         var requests = fillWindow(processor);
-        var result = new CompletableFuture<DastAuditStreamResult>();
+        var result = newResultDeadline();
         var observer = responseObserver(processor, result);
         var requestId = requests.get(0).getAudit().getRequestId();
         observer.onNext(auditResponse(requestId));
@@ -169,7 +170,7 @@ class DastAuditStreamProcessorTest {
     @Test
     void unrecognizedErrorStillFailsTheStream() throws Exception {
         var processor = new DastAuditStreamProcessor(logger, null, null, 0);
-        var result = new CompletableFuture<DastAuditStreamResult>();
+        var result = newResultDeadline();
         var observer = responseObserver(processor, result);
 
         observer.onNext(DastAuditServerMessage.newBuilder().setError(DastAuditErrorResponse.newBuilder()
@@ -208,18 +209,20 @@ class DastAuditStreamProcessorTest {
             .setRequestId(requestId).setStatus("SUCCESS")).build();
     }
 
+    private static StreamDeadline<DastAuditStreamResult> newResultDeadline() {
+        return new StreamDeadline<>(AviatorTimeout.DEFAULT, "test", null, System::nanoTime);
+    }
+
     @SuppressWarnings("unchecked")
     private StreamObserver<DastAuditServerMessage> responseObserver(DastAuditStreamProcessor processor,
-            CompletableFuture<DastAuditStreamResult> result) throws Exception {
+            StreamDeadline<DastAuditStreamResult> result) throws Exception {
         var field = DastAuditStreamProcessor.class.getDeclaredField("resultFuture");
         field.setAccessible(true);
         field.set(processor, result);
         var type = Class.forName(DastAuditStreamProcessor.class.getName() + "$ResponseObserver");
-        var constructor = type.getDeclaredConstructor(
-            DastAuditStreamProcessor.class, long.class, StreamInitializationTimeout.class);
+        var constructor = type.getDeclaredConstructor(DastAuditStreamProcessor.class, long.class);
         constructor.setAccessible(true);
-        return (StreamObserver<DastAuditServerMessage>) constructor.newInstance(
-            processor, 0L, new StreamInitializationTimeout(null, () -> {}));
+        return (StreamObserver<DastAuditServerMessage>) constructor.newInstance(processor, 0L);
     }
 
     @SuppressWarnings("unchecked")

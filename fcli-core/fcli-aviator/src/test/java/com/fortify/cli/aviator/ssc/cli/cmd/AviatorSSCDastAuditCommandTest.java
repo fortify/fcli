@@ -146,7 +146,13 @@ class AviatorSSCDastAuditCommandTest {
         "AUDITED, false, 4, none, 1",
         "AUDITED, true, 0, none, 1",
         "PARTIALLY_AUDITED, false, 0, none, 0",
-        "FAILED, false, 0, none, 0"
+        "FAILED, false, 0, none, 0",
+        "TIMEOUT, true, 4, none, 0",
+        "TIMEOUT, true, 4, missing-id, 0",
+        "TIMEOUT, true, 4, http-error, 0",
+        "TIMEOUT, true, 4, rejected, 0",
+        "TIMEOUT, true, 4, filter, 0",
+        "TIMEOUT, false, 0, none, 0"
     })
     void timestampsOnlyPublishedOrUnchangedCompletedAudits(
             DastAuditFprStatus status, boolean updated, int succeeded, String uploadFailure, int expectedWrites)
@@ -161,6 +167,7 @@ class AviatorSSCDastAuditCommandTest {
         }
         var auditResult = DastAuditFprResult.builder()
             .status(status).updatedFile(updated ? fpr.toFile() : null)
+            .message(status == DastAuditFprStatus.TIMEOUT ? "TIMEOUT: operation expired" : null)
             .totalReported(8).eligible(6).submitted(6).succeeded(succeeded).skipped(6 - succeeded)
             .failed(status == DastAuditFprStatus.PARTIALLY_AUDITED ? 1 : 0)
             .reservedQuota(6).exceededCount(2).build();
@@ -240,10 +247,11 @@ class AviatorSSCDastAuditCommandTest {
             boolean uploadRequired = updated && succeeded > 0;
             boolean uploadSucceeded = uploadRequired && List.of("none", "filter").contains(uploadFailure);
             boolean uploadFailed = uploadRequired && !uploadSucceeded;
-            assertEquals(uploadFailed ? 1 : 0, command.call());
+            boolean timedOut = status == DastAuditFprStatus.TIMEOUT;
+            assertEquals(uploadFailed || timedOut ? 1 : 0, command.call());
             assertEquals(1, records.size(), "Emit the audit record even when the command exits nonzero");
             var result = records.get(0);
-            String expectedAction = uploadFailed ? "AUDITED_NOT_UPLOADED" : status.name();
+            String expectedAction = uploadFailed && !timedOut ? "AUDITED_NOT_UPLOADED" : status.name();
             assertEquals(expectedAction, result.path("__action__").asText());
             assertEquals(expectedAction, command.getActionCommandResult());
             assertEquals("42", result.path("id").asText());
@@ -281,7 +289,7 @@ class AviatorSSCDastAuditCommandTest {
                         ? "Audit finished, but SSC rejected the upload request (HTTP 400)."
                         : "Audit finished, but fcli could not confirm the upload to SSC.";
                     assertTrue(message.startsWith(uploadMessage));
-                    String auditMessage = status == DastAuditFprStatus.PARTIALLY_AUDITED
+                    String auditMessage = timedOut ? auditResult.message() : status == DastAuditFprStatus.PARTIALLY_AUDITED
                         ? "DAST audit partially completed" : "DAST audit completed successfully";
                     assertTrue(message.endsWith(". Audit result: " + auditMessage));
                     assertTrue(message.contains("Quota may have been consumed"));

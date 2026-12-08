@@ -104,16 +104,16 @@ class CorrelationStreamProcessorTest {
     }
 
     @Test
-    void nonOkInitResponseIsWarnedOnce() throws Exception {
+    void nonOkInitResponseFailsStreamWithoutWarning() throws Exception {
         CorrelationStreamProcessor processor = new CorrelationStreamProcessor(null, logger, null, null, 0, 0);
-        prepareInitializedStream(processor);
+        StreamDeadline<CorrelationResult> resultFuture = prepareInitializedStream(processor);
 
         invokeHandleInitResponse(processor, "FAILED");
 
-        assertEquals(List.of("WARN: Init response status: FAILED — quota unavailable"), progress.warnings);
+        assertTrue(progress.warnings.isEmpty());
+        assertTrue(resultFuture.isCompletedExceptionally());
         CorrelationStreamState state = (CorrelationStreamState) getField(processor, "state");
-        assertTrue(state.isStreamInitialized);
-        assertEquals(CorrelationStreamState.Phase.CORRELATING, state.currentPhase);
+        assertTrue(!state.isStreamInitialized);
     }
 
     @ParameterizedTest
@@ -187,20 +187,28 @@ class CorrelationStreamProcessorTest {
         return field.get(processor);
     }
 
-    private void prepareInitializedStream(CorrelationStreamProcessor processor) throws Exception {
+    private StreamDeadline<CorrelationResult> prepareInitializedStream(CorrelationStreamProcessor processor) throws Exception {
+        StreamDeadline<CorrelationResult> resultFuture = new StreamDeadline<>(
+                com.fortify.cli.aviator.config.AviatorTimeout.DEFAULT, "test", null, System::nanoTime);
+        setField(processor, "resultFuture", resultFuture);
         setField(processor, "state", new CorrelationStreamState("stream-1",
                 new CorrelationStreamConfig("token", "app", null, null, null)));
         setField(processor, "initializationTimeout", new StreamInitializationTimeout(null, () -> { }));
         setField(processor, "correlationWorkItems", List.of());
+        return resultFuture;
     }
 
     private void invokeOnNext(CorrelationStreamProcessor processor, CorrelationServerMessage message) throws Exception {
+        StreamDeadline<CorrelationResult> resultFuture = new StreamDeadline<>(
+                com.fortify.cli.aviator.config.AviatorTimeout.DEFAULT, "test", null, System::nanoTime);
+        setField(processor, "resultFuture", resultFuture);
         Class<?> type = Class.forName(
                 "com.fortify.cli.aviator.grpc.CorrelationStreamProcessor$CorrelationResponseObserver");
         Constructor<?> constructor = type.getDeclaredConstructor(
                 CorrelationStreamProcessor.class, CompletableFuture.class, String.class);
         constructor.setAccessible(true);
-        Object observer = constructor.newInstance(processor, new CompletableFuture<CorrelationResult>(), "scan");
+        Object observer = constructor.newInstance(processor, resultFuture, "scan");
+        setField(processor, "currentObserver", observer);
         Method onNext = type.getDeclaredMethod("onNext", CorrelationServerMessage.class);
         onNext.setAccessible(true);
         onNext.invoke(observer, message);
@@ -219,6 +227,9 @@ class CorrelationStreamProcessorTest {
     }
 
     private void invokeHandleCorrelationResponse(CorrelationStreamProcessor processor) throws Exception {
+        StreamDeadline<CorrelationResult> resultFuture = new StreamDeadline<>(
+                com.fortify.cli.aviator.config.AviatorTimeout.DEFAULT, "test", null, System::nanoTime);
+        setField(processor, "resultFuture", resultFuture);
         Method method = CorrelationStreamProcessor.class.getDeclaredMethod(
                 "handleCorrelationResponse", CorrelationResponse.class);
         method.setAccessible(true);
