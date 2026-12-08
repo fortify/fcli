@@ -470,7 +470,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
                         case VALIDATION -> handleValidationResponse(message.getValidation(), scanGuid);
                         case ERROR -> handleErrorResponse(message.getError(), resultFuture);
                         case PONG -> handlePongResponse(message.getPong());
-                        default -> LOG.warn("Unknown correlation response type: {}", message.getResponseTypeCase());
+                        default -> logger.warn("Unknown correlation response type: %s", message.getResponseTypeCase());
                     }
                 } catch (Exception e) {
                     resultFuture.completeExceptionally(new AviatorTechnicalException("Error handling correlation response", e));
@@ -595,7 +595,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
     private void handleCorrelationResponse(CorrelationResponse resp) {
         if (!resultFuture.isActive()) return;
         if (!pendingCorrelationRequestIds.remove(resp.getRequestId())) {
-            LOG.warn("Ignoring correlation response for unknown or completed request {}", resp.getRequestId());
+            logger.warn("Ignoring correlation response for unknown or completed request %s", resp.getRequestId());
             return;
         }
         completeRequest(resp.getRequestId());

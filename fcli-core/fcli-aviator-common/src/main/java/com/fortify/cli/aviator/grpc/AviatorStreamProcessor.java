@@ -451,7 +451,7 @@ class AviatorStreamProcessor implements AutoCloseable {
                 if ("BACKPRESSURE_WARNING".equals(response.getStatus())) {
                     handleBackpressureWarning();
                 } else if ("BACKPRESSURE_VIOLATION".equals(response.getStatus())) {
-                    logger.error("Server terminated stream due to backpressure violations: {}", response.getStatusMessage());
+                    logger.error("Server terminated stream due to backpressure violations: %s", response.getStatusMessage());
                     if (!resultFuture.isDone()) {
                         resultFuture.complete(new SastStreamOutcome.Failed(responses,
                                 new AviatorTechnicalException("Stream terminated by server: " + response.getStatusMessage())));
@@ -864,7 +864,7 @@ class AviatorStreamProcessor implements AutoCloseable {
 
         int completed = processedRequests.incrementAndGet();
         int skipped = skippedRequests.incrementAndGet();
-        LOG.warn("Skipping issue {}: {}", instanceId, failureMessage);
+        logger.warn("WARN: Skipping issue %s: %s", instanceId, failureMessage);
         logger.progress("Processed " + completed + " out of " + totalRequests + " issues (" + skipped + " skipped).");
 
         if (completed >= totalRequests) {
@@ -900,7 +900,7 @@ class AviatorStreamProcessor implements AutoCloseable {
             Map<String, AuditResponse> responses, CompletableFuture<SastStreamOutcome> resultFuture, CountDownLatch streamLatch) {
         RequestWrapper wrapperToRetry = inflightRequests.remove(requestId);
         if (wrapperToRetry == null) {
-            LOG.warn("WARN: Received SERVER_BUSY for unknown or already completed requestId: {}", requestId);
+            LOG.debug("Received SERVER_BUSY for unknown or already completed requestId: {}", requestId);
             return;
         }
 
@@ -923,14 +923,17 @@ class AviatorStreamProcessor implements AutoCloseable {
             logger.progress("Request permanently failed due to server busy - Processed " + completed + " out of " + totalRequests + " issues");
             decrementOutstanding(wrapperToRetry);
             int stillOutstanding = outstandingRequests.get();
-            LOG.warn("WARN: Request for instance {} permanently failed. Remaining outstanding requests: {}", wrapperToRetry.userPrompt.getIssueData().getInstanceID(), stillOutstanding);
+            LOG.debug("Request for instance {} permanently failed. Remaining outstanding requests: {}",
+                    wrapperToRetry.userPrompt.getIssueData().getInstanceID(), stillOutstanding);
             if (completed >= totalRequests) {
                 logger.info("All requests accounted for after permanent failure, completing stream.");
                 if (!resultFuture.isDone()) resultFuture.complete(new SastStreamOutcome.Completed(responses));
                 streamLatch.countDown();
             }
         } else {
-            LOG.warn("WARN: Server is busy for instanceId {}. Re-queueing for retry (Attempt {}/{}). Queue size before re-queue: {}", wrapperToRetry.userPrompt.getIssueData().getInstanceID(), wrapperToRetry.attemptCount, Constants.MAX_RETRIES, processingQueue.size());
+            LOG.debug("Server is busy for instanceId {}. Re-queueing for retry (Attempt {}/{}). Queue size before re-queue: {}",
+                    wrapperToRetry.userPrompt.getIssueData().getInstanceID(), wrapperToRetry.attemptCount,
+                    Constants.MAX_RETRIES, processingQueue.size());
 
             processingQueue.addFirst(wrapperToRetry);
 
@@ -983,7 +986,8 @@ class AviatorStreamProcessor implements AutoCloseable {
                 int newWindow = Math.max(20, currentWindow / 2);
                 serverWindowSize.set(newWindow);
 
-                LOG.warn("WARN: Received multiple backpressure warnings. Reducing window to {} and setting backoff to {}x", newWindow, newBackoff);
+                LOG.debug("Received multiple backpressure warnings. Reducing window to {} and setting backoff to {}x",
+                        newWindow, newBackoff);
             }
         } else {
             consecutiveBackpressureViolations.set(1);
@@ -1024,7 +1028,7 @@ class AviatorStreamProcessor implements AutoCloseable {
                 }
             } catch (Exception e) {
                 if (requestHandler != null && !requestHandler.isCompleted()) {
-                    LOG.warn("WARN: Failed to send ping: {}", e.getMessage());
+                    LOG.debug("Failed to send ping: {}", e.getMessage(), e);
                 }
             }
         }
