@@ -56,7 +56,6 @@ import org.xml.sax.SAXException;
 import com.fortify.cli.aviator._common.exception.AviatorTechnicalException;
 import com.fortify.cli.aviator.audit.model.AuditResponse;
 import com.fortify.cli.aviator.audit.model.AuditTier;
-import com.fortify.cli.aviator.config.IAviatorLogger;
 import com.fortify.cli.aviator.config.TagMappingConfig;
 import com.fortify.cli.aviator.util.Constants;
 import com.fortify.cli.common.fpr.model.AuditIssue;
@@ -65,7 +64,6 @@ import com.fortify.cli.common.fpr.model.FVDLMetadata;
 import com.fortify.cli.common.fpr.processor.AuditXmlReader;
 import com.fortify.cli.common.fpr.util.FileUtil;
 import com.fortify.cli.common.fpr.util.FprHandle;
-import com.fortify.cli.common.fpr.util.StringUtil;
 import com.fortify.cli.common.fpr.utils.FileUtils;
 import com.fortify.cli.common.fpr.utils.ISourceDecoder;
 import com.fortify.cli.common.fpr.utils.SourceDecoders;
@@ -92,7 +90,6 @@ public class AuditProcessor {
     private final Map<String, AuditIssue> auditIssueMap;
     private final FprHandle fprHandle;
     private final ISourceDecoder sourceDecoder;
-    @Setter private IAviatorLogger auditLogger;
     private RemediationGenerationMetric lastRemediationGenerationMetric = RemediationGenerationMetric.empty();
 
     public record RemediationGenerationMetric(int skippedRemediations, Map<String, Integer> skippedByReason) {
@@ -237,7 +234,6 @@ public class AuditProcessor {
         issueElement.setAttribute("revision", String.valueOf(++revision));
         String commentTimestamp = null;
         Boolean suppressedHistoryValue = null;
-        boolean mappedResultWritten = false;
 
         if (response != null && response.getAuditResult() != null) {
             String tagValue = response.getAuditResult().tagValue;
@@ -263,7 +259,7 @@ public class AuditProcessor {
             }
 
             if (resultConfig != null && resultConfig.getValue() != null && !resultConfig.getValue().isBlank()) {
-                mappedResultWritten = writeMappedResult(issueElement, tagMappingConfig.getTag_id(), resultConfig.getValue());
+                updateOrAddTag(issueElement, tagMappingConfig.getTag_id(), resultConfig.getValue());
             }
             suppressedHistoryValue = applySuppressionDecision(issueElement, issueElement.getAttribute("instanceId"), resultConfig,
                     tagMappingConfig, issueCategoryLookup);
@@ -275,31 +271,13 @@ public class AuditProcessor {
             commentTimestamp = updateOrAddComment(issueElement, response.getAuditResult().comment);
         }
 
-        updateClientAuditTrail(issueElement, response, tagMappingConfig, suppressedHistoryValue, mappedResultWritten);
+        updateClientAuditTrail(issueElement, response, tagMappingConfig, suppressedHistoryValue);
 
         return commentTimestamp;
     }
 
-
-    private boolean writeMappedResult(Element issueElement, String tagId, String value) {
-        AuditIssue issue = auditIssueMap.get(issueElement.getAttribute("instanceId"));
-        if (issue != null && !Constants.isAviatorAuditUsername(issue.getLastTagUsername(tagId))
-                && (issue.getLastTagUsername(tagId) != null || !StringUtil.isPendingReviewValue(issue.getTagValue(tagId)))) {
-            String warning = String.format("Preserving output tag '%s' on issue '%s': value is human-written or writer is unknown. "
-                    + "Aviator prediction, comments and configured suppression still apply; review suppression before upload",
-                    tagId, issue.getInstanceId());
-            logger.warn(warning);
-            if (auditLogger != null) {
-                auditLogger.warn(warning);
-            }
-            return false;
-        }
-        updateOrAddTag(issueElement, tagId, value);
-        return true;
-    }
-
     private void updateClientAuditTrail(Element issueElement, AuditResponse response, TagMappingConfig tagMappingConfig,
-            Boolean suppressedHistoryValue, boolean mappedResultWritten) {
+            Boolean suppressedHistoryValue) {
         Element clientAuditTrail = getClientAuditTrailElement(issueElement);
 
         if (response != null && response.getAuditResult() != null) {
@@ -325,7 +303,7 @@ public class AuditProcessor {
                 resultConfig = null;
             }
 
-            if (mappedResultWritten && resultConfig != null && resultConfig.getValue() != null && !resultConfig.getValue().isBlank()) {
+            if (resultConfig != null && resultConfig.getValue() != null && !resultConfig.getValue().isBlank()) {
                 addTagHistory(clientAuditTrail, tagMappingConfig.getTag_id(), resultConfig.getValue());
             }
             if (suppressedHistoryValue != null) {
@@ -481,7 +459,6 @@ public class AuditProcessor {
         newIssue.setAttribute("revision", "0");
         String commentTimestamp = null;
         Boolean suppressedHistoryValue = null;
-        boolean mappedResultWritten = false;
 
         if (response != null && response.getAuditResult() != null) {
             String tagValue = response.getAuditResult().tagValue;
@@ -508,7 +485,6 @@ public class AuditProcessor {
 
             if (resultConfig != null && resultConfig.getValue() != null && !resultConfig.getValue().isBlank()) {
                 updateOrAddTag(newIssue, tagMappingConfig.getTag_id(), resultConfig.getValue());
-                mappedResultWritten = true;
             }
             suppressedHistoryValue = applySuppressionDecision(newIssue, instanceId, resultConfig, tagMappingConfig, issueCategoryLookup);
         }
@@ -519,7 +495,7 @@ public class AuditProcessor {
             commentTimestamp = updateOrAddComment(newIssue, response.getAuditResult().comment);
         }
 
-        updateClientAuditTrail(newIssue, response, tagMappingConfig, suppressedHistoryValue, mappedResultWritten);
+        updateClientAuditTrail(newIssue, response, tagMappingConfig, suppressedHistoryValue);
 
         issueList.appendChild(newIssue);
         return commentTimestamp;

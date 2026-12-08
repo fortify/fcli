@@ -60,7 +60,6 @@ public class AuditFPR {
         ParsedFprData parsedData = prepareAndParseFpr(options.getFprHandle(), sourceDecoder);
         TagMappingConfig tagMappingConfig = loadTagMappingConfig(options.getTagMappingPath());
         validateSastTags(parsedData.fprInfo.getFilterTemplate(), options.getSscPrimaryTagId(), tagMappingConfig);
-        parsedData.auditProcessor.setAuditLogger(options.getLogger());
         Map<String, String> issueCategoryLookup = tagMappingConfig.requiresCategoryForSuppressionEvaluation()
             ? buildIssueCategoryLookup(parsedData.vulnerabilities)
             : Map.of();
