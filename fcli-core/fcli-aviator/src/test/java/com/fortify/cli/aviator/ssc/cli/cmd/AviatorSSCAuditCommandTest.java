@@ -191,7 +191,13 @@ class AviatorSSCAuditCommandTest {
         "true, PARTIALLY_AUDITED, filter", "false, PARTIALLY_AUDITED, filter",
         "true, AUDITED, none", "false, AUDITED, none",
         "true, SKIPPED, none", "false, SKIPPED, none",
-        "true, FAILED, none", "false, FAILED, none"
+        "true, FAILED, none", "false, FAILED, none",
+        "true, TIMEOUT, none", "false, TIMEOUT, none",
+        "true, TIMEOUT, http-error", "false, TIMEOUT, http-error",
+        "true, TIMEOUT, missing-id", "false, TIMEOUT, missing-id",
+        "true, TIMEOUT, rejected", "false, TIMEOUT, rejected",
+        "true, TIMEOUT, filter", "false, TIMEOUT, filter",
+        "true, TIMEOUT, empty", "false, TIMEOUT, empty"
     })
     void emitsCompletedAuditAndExitCodeForBothCommandNames(boolean canonical, String status, String failure) throws Exception {
         Path fpr = tempDir.resolve("audited.fpr");
@@ -205,11 +211,15 @@ class AviatorSSCAuditCommandTest {
         int succeeded = switch (status) {
             case "AUDITED" -> 3;
             case "PARTIALLY_AUDITED" -> 2;
+            case "TIMEOUT" -> "empty".equals(failure) ? 0 : 2;
             default -> 0;
         };
         int skipped = 3 - succeeded;
         Map<String, Integer> skippedByReason = skipped == 0 ? Map.of() : Map.of("Skipped by Aviator", skipped);
-        var auditResult = new FPRAuditResult(fpr.toFile(), status, "Audit finished", succeeded, 3, 3, skipped,
+        boolean timedOut = "TIMEOUT".equals(status);
+        String completionMessage = timedOut ? "TIMEOUT: operation expired" : "Audit finished";
+        var auditResult = new FPRAuditResult("empty".equals(failure) ? null : fpr.toFile(),
+            status, completionMessage, succeeded, 3, 3, skipped,
             skippedByReason, 1, Map.of("No remediation available", 1));
         var completedAudit = new CompletedAudit(auditResult, "filter".equals(failure));
         var av = new SSCAppVersionDescriptor();
@@ -275,13 +285,14 @@ class AviatorSSCAuditCommandTest {
             });
             var records = new ArrayList<ObjectNode>();
             command.setRecordConsumer(records::add, true);
-            boolean uploadRequired = List.of("AUDITED", "PARTIALLY_AUDITED").contains(status);
+            boolean uploadRequired = List.of("AUDITED", "PARTIALLY_AUDITED", "TIMEOUT").contains(status)
+                && auditResult.getUpdatedFile() != null;
             boolean uploadFailed = uploadRequired && List.of("missing-id", "http-error", "rejected").contains(failure);
 
-            assertEquals(uploadFailed ? 1 : 0, command.call());
+            assertEquals(timedOut || uploadFailed ? 1 : 0, command.call());
             assertEquals(1, records.size(), "Emit the audit record even when the command exits nonzero");
             var result = records.get(0);
-            assertEquals(uploadFailed ? "AUDITED_NOT_UPLOADED" : status,
+            assertEquals(uploadFailed && !timedOut ? "AUDITED_NOT_UPLOADED" : status,
                 result.path(IActionCommandResultSupplier.actionFieldName).asText());
             assertEquals("AUDITED", command.getActionCommandResult(),
                 "The default action supplier must not overwrite the explicit audit outcome");
@@ -296,7 +307,7 @@ class AviatorSSCAuditCommandTest {
             assertEquals(1, audit.path("remediationGenerationSkipped").asInt());
             assertEquals(1, audit.path("remediationGenerationSkippedByReason").path("No remediation available").asInt());
             assertEquals("No remediation available=1", audit.path("remediationGenerationSkippedReasons").asText());
-            String auditMessage = "AUDITED".equals(status) ? "Audit completed successfully" : "Audit finished";
+            String auditMessage = "AUDITED".equals(status) ? "Audit completed successfully" : completionMessage;
             String uploadMessage = "rejected".equals(failure)
                 ? "Audit finished, but SSC rejected the upload request (HTTP 400)."
                 : "Audit finished, but fcli could not confirm the upload to SSC.";
@@ -720,8 +731,10 @@ class AviatorSSCAuditCommandTest {
         @Override public void writeProgress(String message, Object... args) { messages.add(String.format(message, args)); }
         @Override public void writeInfo(String message, Object... args) {}
         @Override public void writeInfoWithException(String message, Throwable cause, Object... args) {}
-        @Override public void writeWarning(String message, Object... args) {}
-        @Override public void writeWarningWithException(String message, Throwable cause, Object... args) {}
+        @Override public void writeWarning(String message, Object... args) { messages.add(String.format(message, args)); }
+        @Override public void writeWarningWithException(String message, Throwable cause, Object... args) {
+            messages.add(String.format(message, args));
+        }
         @Override public void clearProgress() {}
         @Override public void close() {}
         @Override public String type() { return "test"; }

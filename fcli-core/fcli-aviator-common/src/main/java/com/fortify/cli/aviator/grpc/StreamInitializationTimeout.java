@@ -23,8 +23,7 @@ import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
  * Bounds the wait for one stream attempt's initialization response. The expiry action must only
  * cancel the RPC; the processor's own onError path then runs its normal terminal handling.
  *
- * <p>TODO: Nothing bounds silence after initialization (pongs are only logged). Add an idle/no-progress
- * timeout for the SAST, DAST and correlation streams.
+ * <p>A separate overall deadline bounds the full SAST, DAST, and correlation stream operations.
  */
 final class StreamInitializationTimeout implements AutoCloseable {
     private static final long TIMEOUT_SECONDS = 30;
