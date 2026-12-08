@@ -428,9 +428,12 @@ class IssueAuditorTest {
 
     @Test
     void missingPrimaryMetadataConservativelyPreservesHumanCustomTag() throws Exception {
+        FilterTemplate missingPrimaryTemplate = new FilterTemplate();
+        missingPrimaryTemplate.setTagDefinitions(new ArrayList<>());
         IssueAuditor auditor = createIssueAuditor(true, false, Map.of(
                 Constants.AVIATOR_STATUS_TAG_ID, Constants.PROCESSED_BY_AVIATOR,
-                CUSTOM_PRIMARY_TAG_ID, "Human decision"), Map.of(CUSTOM_PRIMARY_TAG_ID, "analyst.user"), null);
+                CUSTOM_PRIMARY_TAG_ID, "Human decision"), Map.of(CUSTOM_PRIMARY_TAG_ID, "analyst.user"), null,
+                missingPrimaryTemplate);
         assertTrue(prepareIssueIds(auditor).isEmpty());
     }
 
@@ -622,7 +625,11 @@ class IssueAuditorTest {
     private IssueAuditor createIssueAuditor(boolean forceReaudit, boolean suppressed, Map<String, String> tags,
             Map<String, String> lastTagUsernames, String tagMappingPath) {
         FilterTemplate filterTemplate = new FilterTemplate();
-        filterTemplate.setTagDefinitions(new ArrayList<>());
+        PrimaryTag primaryTag = new PrimaryTag();
+        primaryTag.setPrimaryTagGUID(Constants.ANALYSIS_TAG_ID);
+        filterTemplate.setPrimaryTag(primaryTag);
+        filterTemplate.setTagDefinitions(new ArrayList<>(List.of(
+                new TagDefinition("Analysis", Constants.ANALYSIS_TAG_ID, List.of(), false))));
         return createIssueAuditor(forceReaudit, suppressed, tags, lastTagUsernames, tagMappingPath, filterTemplate);
     }
 

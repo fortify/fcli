@@ -82,6 +82,7 @@ public class IssueAuditor {
     private final FilterSelection filterSelection;
 
     private final String primaryTagId;
+    private final String mappedTagId;
     private TagDefinition humanAuditTag;
     private TagDefinition aviatorStatusTag;
     private final SourceLanguageResolver sourceLanguageResolver;
@@ -111,6 +112,7 @@ public class IssueAuditor {
         this.sourceLanguageResolver = sourceLanguageResolver;
         this.fvdlMetadata = fvdlMetadata;
         this.primaryTagId = fprInfo.getFilterTemplate() == null ? null : fprInfo.getFilterTemplate().getPrimaryTagId();
+        this.mappedTagId = resolveMappedTagId();
         this.resultTagIds = resolveResultTagIds();
         if (primaryTagId == null) {
             options.getLogger().warn("FPR primary-tag metadata is unavailable or unreliable; "
@@ -307,6 +309,8 @@ public class IssueAuditor {
             triageTagIds.removeIf(tagId -> Constants.AVIATOR_STATUS_TAG_ID.equalsIgnoreCase(tagId)
                     || Constants.AVIATOR_PREDICTION_TAG_ID.equalsIgnoreCase(tagId)
                     || Constants.AVIATOR_EXPECTED_OUTCOME_TAG_ID.equalsIgnoreCase(tagId));
+        } else if (!StringUtil.isEmpty(mappedTagId)) {
+            triageTagIds.add(mappedTagId);
         }
         for (String tagId : triageTagIds) {
             if (!isResultTagSet(auditIssue, tagId)) {
@@ -355,28 +359,28 @@ public class IssueAuditor {
         if (primaryTagId != null) {
             tagIds.add(primaryTagId);
         }
-        String mappedTagId = mappedTagId();
         if (!StringUtil.isEmpty(mappedTagId)) {
             tagIds.add(mappedTagId);
         }
         return tagIds;
     }
 
-    private String mappedTagId() {
+    private String resolveMappedTagId() {
         String tagMappingPath = options.getTagMappingPath();
         if (tagMappingPath == null || tagMappingPath.isBlank()) {
             return null;
         }
+        TagMappingConfig config;
         try {
-            TagMappingConfig config = ResourceUtil.loadYamlFile(new File(tagMappingPath), TagMappingConfig.class);
-            if (config == null) {
-                throw new AviatorSimpleException("Empty tag mapping configuration: " + tagMappingPath);
-            }
-            return config.getSast() != null && config.getSast().getTag_id() != null
-                    ? config.getSast().getTag_id() : config.getTag_id();
+            config = ResourceUtil.loadYamlFile(new File(tagMappingPath), TagMappingConfig.class);
         } catch (Exception e) {
             throw new AviatorTechnicalException("Could not read tag mapping file " + tagMappingPath, e);
         }
+        if (config == null) {
+            throw new AviatorSimpleException("Empty tag mapping configuration: " + tagMappingPath);
+        }
+        return config.getSast() != null && config.getSast().getTag_id() != null
+                ? config.getSast().getTag_id() : config.getTag_id();
     }
 
     private boolean isAudited(UserPrompt userPrompt) {
