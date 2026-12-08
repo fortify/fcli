@@ -122,9 +122,6 @@ public class AuditFPR {
             throw new AviatorSimpleException("SSC and FPR primary-tag metadata is missing, ambiguous or mismatched; "
                     + "no audit results written. Download a current FPR after confirming the application's primary tag in SSC");
         }
-        if (mapping.getMappedValues().isEmpty()) {
-            return;
-        }
         List<TagDefinition> targets = template == null || template.getTagDefinitions() == null ? List.of()
                 : template.getTagDefinitions().stream()
                         .filter(tag -> mapping.getTag_id() != null && mapping.getTag_id().equalsIgnoreCase(tag.getId())).toList();

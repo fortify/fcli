@@ -26,7 +26,6 @@ import org.junit.jupiter.api.Test;
 import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 import com.fortify.cli.aviator.config.TagMappingConfig;
 import com.fortify.cli.aviator.util.Constants;
-import com.fortify.cli.aviator.util.ResourceUtil;
 import com.fortify.cli.common.fpr.filter.FilterTemplate;
 import com.fortify.cli.common.fpr.filter.PrimaryTag;
 import com.fortify.cli.common.fpr.filter.TagDefinition;
@@ -34,29 +33,6 @@ import com.fortify.cli.common.fpr.filter.TagValue;
 
 class AuditFPRPrimaryTagTest {
     private static final String PRIMARY_GUID = "eff11785-369a-4b8f-9c6a-eb1e388c17b1";
-
-    @Test
-    void predictionOnlyYamlDoesNotRequireAMappedTargetOrValues() {
-        TagMappingConfig mapping = ResourceUtil.loadYamlResource("prediction_only_tag_mapping.yaml", TagMappingConfig.class)
-                .resolveForSast();
-        assertTrue(mapping.getMappedValues().isEmpty());
-        for (boolean tierOne : List.of(true, false)) {
-            for (TagMappingConfig.ResultType type : TagMappingConfig.ResultType.values()) {
-                assertNull(mapping.getResult(tierOne, type).getValue());
-                assertEquals(Boolean.FALSE, mapping.getResult(tierOne, type).getSuppress());
-            }
-        }
-        FilterTemplate template = template();
-        assertDoesNotThrow(() -> AuditFPR.validateSastTags(template, PRIMARY_GUID, mapping),
-                "The default output GUID need not exist when no values are mapped");
-        template.getTagDefinitions().add(definition(Constants.ANALYSIS_TAG_ID, "Developer Status", List.of()));
-        assertDoesNotThrow(() -> AuditFPR.validateSastTags(template, PRIMARY_GUID, mapping),
-                "An incompatible output value list must not block prediction-only audit");
-        mapping.setTag_id(null);
-        assertDoesNotThrow(() -> AuditFPR.validateSastTags(template, PRIMARY_GUID, mapping.resolveForSast()));
-        assertDoesNotThrow(() -> AuditFPR.validateSastTags(null, null, mapping),
-                "Offline prediction-only has no SSC primary-metadata comparison");
-    }
 
     @Test
     void rejectsReservedSastOutputTargets() {
@@ -71,6 +47,7 @@ class AuditFPRPrimaryTagTest {
     void requiresMatchingReliablePrimaryMetadataForSscEvenWithSuppressionOnlyMapping() {
         TagMappingConfig mapping = mapping(null);
         FilterTemplate template = template();
+        template.getTagDefinitions().add(definition(Constants.ANALYSIS_TAG_ID, "Developer Status", List.of()));
         assertDoesNotThrow(() -> AuditFPR.validateSastTags(template, PRIMARY_GUID, mapping));
         assertThrows(AviatorSimpleException.class, () -> AuditFPR.validateSastTags(template, Constants.ANALYSIS_TAG_ID, mapping));
         template.setPrimaryTag(null);

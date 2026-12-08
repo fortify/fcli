@@ -59,28 +59,6 @@ class AviatorSSCTagValidatorTest {
     private UnirestInstance unirest;
 
     @Test
-    void noMappedValuesSkipOutputValidationButStillRequirePrimaryAndAviatorTags() throws Exception {
-        server = new TestSscServer().withTags(
-                customTag(CUSTOM_PRIMARY_GUID, "Do Not Set").put("primaryTag", true),
-                customTag(AviatorSSCTagDefs.AVIATOR_PREDICTION_TAG.getGuid(), "Aviator prediction"),
-                customTag(AviatorSSCTagDefs.AVIATOR_STATUS_TAG.getGuid(), "Aviator status"));
-        unirest = newUnirest(server);
-        assertDoesNotThrow(() -> AviatorSSCTagValidator.requireValidSastOutput(unirest, VERSION_ID, ANALYSIS_GUID, Set.of()));
-        assertEquals(0, server.includeAllRequests, "No mapped target lookup is needed");
-        assertEquals(CUSTOM_PRIMARY_GUID, AviatorSSCTagValidator.requirePrimaryTag(unirest, VERSION_ID));
-        assertTrue(AviatorSSCTagValidator.validatePreUpload(unirest, VERSION_ID, ANALYSIS_GUID, Set.of(), new CollectingLogger())
-                .isEmpty());
-        server.withTags(customTag(CUSTOM_PRIMARY_GUID, "Do Not Set").put("primaryTag", true),
-                customTag(ANALYSIS_GUID, "Developer Status").put("valueType", "LIST"));
-        assertDoesNotThrow(() -> AviatorSSCTagValidator.requireValidSastOutput(unirest, VERSION_ID, ANALYSIS_GUID, Set.of()));
-        assertFalse(AviatorSSCTagValidator.validatePreUpload(unirest, VERSION_ID, ANALYSIS_GUID, Set.of(), new CollectingLogger())
-                .isEmpty(), "Prediction-only does not waive required Aviator tags");
-        server.failIncludeAll();
-        assertDoesNotThrow(() -> AviatorSSCTagValidator.requireValidSastOutput(unirest, VERSION_ID, null, Set.of()));
-        assertThrows(AviatorSimpleException.class, () -> AviatorSSCTagValidator.requirePrimaryTag(unirest, VERSION_ID));
-    }
-
-    @Test
     void olderVersionMasterAttrGuidRequiresAnAssignedConsistentTag() throws Exception {
         server = new TestSscServer().withTags(customTag(CUSTOM_PRIMARY_GUID, "Renamed primary"));
         server.server.createContext("/api/v1/projectVersions/" + VERSION_ID, exchange -> {

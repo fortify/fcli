@@ -75,9 +75,9 @@ public class TagMappingConfig {
     public TagMappingConfig resolveForSast() {
         TagMappingConfig resolved = resolve(sast);
         resolved.validate();
-        if (!resolved.getMappedValues().isEmpty() && (resolved.tag_id == null || resolved.tag_id.isBlank()
+        if (resolved.tag_id == null || resolved.tag_id.isBlank()
                 || Constants.AVIATOR_STATUS_TAG_ID.equalsIgnoreCase(resolved.tag_id)
-                || Constants.AVIATOR_PREDICTION_TAG_ID.equalsIgnoreCase(resolved.tag_id))) {
+                || Constants.AVIATOR_PREDICTION_TAG_ID.equalsIgnoreCase(resolved.tag_id)) {
             throw new AviatorSimpleException("Invalid SAST output mapping tag: use a nonblank tag GUID other than "
                     + "Aviator status or Aviator prediction, which are maintained separately");
         }

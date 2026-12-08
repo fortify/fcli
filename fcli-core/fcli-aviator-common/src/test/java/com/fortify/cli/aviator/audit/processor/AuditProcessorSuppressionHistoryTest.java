@@ -38,7 +38,6 @@ import com.fortify.cli.aviator.audit.model.AuditResult;
 import com.fortify.cli.aviator.config.IAviatorLogger;
 import com.fortify.cli.aviator.config.TagMappingConfig;
 import com.fortify.cli.aviator.util.Constants;
-import com.fortify.cli.aviator.util.ResourceUtil;
 import com.fortify.cli.common.fpr.util.FprHandle;
 
 class AuditProcessorSuppressionHistoryTest {
@@ -56,9 +55,9 @@ class AuditProcessorSuppressionHistoryTest {
         fprHandle = new FprHandle(createTestFpr(existingIssue ? minimalAuditXml() : emptyAuditXml()));
         AuditProcessor processor = new AuditProcessor(fprHandle);
         processor.processAuditXML();
-        TagMappingConfig mapping = ResourceUtil.loadYamlResource("prediction_only_tag_mapping.yaml", TagMappingConfig.class);
+        TagMappingConfig mapping = createTagMappingConfig();
         mapping.getMapping().getTier_1().getFp().setValue(" ");
-        mapping = mapping.resolveForSast();
+        mapping.getMapping().getTier_2().getFp().setValue(null);
         assertEquals(0, mapping.getMappedValues().size());
         if (existingIssue) {
             processor.updateIssueElement(processor.findIssueElement(INSTANCE_ID),
@@ -70,52 +69,6 @@ class AuditProcessorSuppressionHistoryTest {
         assertNull(currentTagValue(issue, Constants.ANALYSIS_TAG_ID));
         assertEquals(0, countTagHistory(issue, Constants.ANALYSIS_TAG_ID));
         assertEquals(1, countTagHistory(issue, Constants.AVIATOR_PREDICTION_TAG_ID));
-    }
-
-    @ParameterizedTest
-    @CsvSource({
-        "GOLD,Not an Issue,true", "GOLD,Exploitable,true", "GOLD,Unsure,true",
-        "SILVER,Not an Issue,true", "SILVER,Exploitable,true", "SILVER,Unsure,true",
-        "GOLD,Not an Issue,false", "GOLD,Exploitable,false", "GOLD,Unsure,false",
-        "SILVER,Not an Issue,false", "SILVER,Exploitable,false", "SILVER,Unsure,false"
-    })
-    void predictionOnlyRetainsPrimaryAndDeveloperStatusWithoutMappedHistory(String tier, String result,
-            boolean existingIssue) throws Exception {
-        String primaryGuid = "eff11785-369a-4b8f-9c6a-eb1e388c17b1";
-        String auditXml = existingIssue ? """
-                <Audit xmlns="xmlns://www.fortify.com/schema/audit"><IssueList>
-                  <Issue instanceId="ISSUE-1" revision="0">
-                    <Tag id="%s"><Value>Pending Review</Value></Tag>
-                    <Tag id="%s"><Value>Developer decision</Value></Tag>
-                  </Issue>
-                </IssueList></Audit>
-                """.formatted(primaryGuid, Constants.ANALYSIS_TAG_ID) : emptyAuditXml();
-        fprHandle = new FprHandle(createTestFpr(auditXml));
-        AuditProcessor processor = new AuditProcessor(fprHandle);
-        processor.processAuditXML();
-        TagMappingConfig mapping = ResourceUtil.loadYamlResource("prediction_only_tag_mapping.yaml", TagMappingConfig.class)
-                .resolveForSast();
-        if (existingIssue) {
-            processor.updateIssueElement(processor.findIssueElement(INSTANCE_ID), createAuditResponse(tier, result), mapping, Map.of());
-        } else {
-            processor.addNewIssueElement(INSTANCE_ID, createAuditResponse(tier, result), mapping, Map.of());
-        }
-        Element issue = processor.findIssueElement(INSTANCE_ID);
-        assertEquals(existingIssue ? "Pending Review" : null, currentTagValue(issue, primaryGuid));
-        assertEquals(existingIssue ? "Developer decision" : null, currentTagValue(issue, Constants.ANALYSIS_TAG_ID));
-        assertEquals(0, countTagHistory(issue, primaryGuid));
-        assertEquals(0, countTagHistory(issue, Constants.ANALYSIS_TAG_ID));
-        String prediction = Constants.UNSURE.equals(result) ? Constants.AVIATOR_UNSURE
-                : Constants.NOT_AN_ISSUE.equals(result)
-                        ? ("GOLD".equals(tier) ? Constants.AVIATOR_NOT_AN_ISSUE : Constants.AVIATOR_LIKELY_FP)
-                        : ("GOLD".equals(tier) ? Constants.AVIATOR_REMEDIATION_REQUIRED : Constants.AVIATOR_LIKELY_TP);
-        assertEquals(prediction, currentTagValue(issue, Constants.AVIATOR_PREDICTION_TAG_ID));
-        assertEquals(1, countTagHistory(issue, Constants.AVIATOR_PREDICTION_TAG_ID, prediction));
-        assertEquals(Constants.PROCESSED_BY_AVIATOR, currentTagValue(issue, Constants.AVIATOR_STATUS_TAG_ID));
-        assertEquals(1, countTagHistory(issue, Constants.AVIATOR_STATUS_TAG_ID));
-        assertNotEquals("true", issue.getAttribute("suppressed"));
-        assertEquals(0, countTagHistory(issue, Constants.SUPPRESSED_TAG_ID));
-        assertEquals(1, issue.getElementsByTagNameNS(AUDIT_NAMESPACE_URI, "Comment").getLength());
     }
 
     private String currentTagValue(Element issue, String tagId) {

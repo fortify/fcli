@@ -5,36 +5,6 @@ tag_id: "87f2364f-dcd4-49e6-861d-f8d3f351686b"
 # that by default are suppressed automatically. “tier_2” are the remaining issues.
 # “value” is a String attribute that maps to a tag value in SSC. It may be omitted.
 # “suppress” is a Boolean attribute that defaults to “false”
-# SAST mapped output is strict: the target must exist in SSC and the FPR, with a
-# supported TEXT/LIST type and compatible LIST values. Incompatible output fails;
-# results are never silently redirected to the application's primary tag.
-# To change output, create a separate YAML file and pass --tag-mapping <path>.
-# Use the target's GUID (not its name); include both tiers and all fp/tp/unsure objects.
-# For prediction-only SAST, create .\prediction-only.yaml with this complete content
-# (remove the leading "# " from the following lines):
-# mapping:
-#   tier_1:
-#     fp: {suppress: false}
-#     tp: {suppress: false}
-#     unsure: {suppress: false}
-#   tier_2:
-#     fp: {suppress: false}
-#     tp: {suppress: false}
-#     unsure: {suppress: false}
-# Run: fcli aviator ssc audit-sast --av "app:version" --tag-mapping .\prediction-only.yaml
-# Omitting every value disables mapped writes/history and target-value validation,
-# leaving the primary tag and Developer Status unchanged. Aviator prediction,
-# processed status and comments still apply; SSC needs the required Aviator tags
-# (enable Aviator or run fcli aviator ssc prepare as appropriate for your SSC).
-# SSC still requires reliable primary metadata matching the downloaded FPR.
-# Standalone FPR audit conservatively skips set human/unknown triage when primary
-# metadata is unreliable. Normal and force re-audit both preserve human triage.
-# Mapped human-written values (even pending values) and set unknown-writer values
-# are preserved without false mapped history; an Aviator marker alone is not ownership.
-# Suppression is independent of mapped writes: omitted value does not disable it.
-# suppress: true suppresses unless excluded; false leaves eligible issues unsuppressed
-# (and clears suppression if applied to a suppressed issue). Suppressed issues are
-# normally excluded from audit, including force re-audit. Defaults below are unchanged.
 # Optional: Issues matching these exclusions are never auto-suppressed by Aviator.
 # Matching is exact and case-insensitive.
 # suppression_exclusions:

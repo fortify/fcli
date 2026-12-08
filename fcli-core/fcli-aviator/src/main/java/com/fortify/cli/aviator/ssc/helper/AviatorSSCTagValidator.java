@@ -100,9 +100,6 @@ public final class AviatorSSCTagValidator {
 
     public static void requireValidSastOutput(UnirestInstance unirest, String versionId,
             String tagId, Set<String> values) {
-        if (values == null || values.isEmpty()) {
-            return;
-        }
         ArrayNode tags = fetchCustomTags(unirest, versionId);
         if (tags == null || tagId == null || tagId.isBlank()
                 || JsonHelper.stream(tags).filter(tag -> tagId.equalsIgnoreCase(tag.path("guid").asText())).count() != 1) {
