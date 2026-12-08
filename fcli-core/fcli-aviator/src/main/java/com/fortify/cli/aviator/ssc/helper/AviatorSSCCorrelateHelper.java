@@ -22,8 +22,6 @@ import org.slf4j.LoggerFactory;
 import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.fpr.Vulnerability;
 import com.fortify.cli.common.fpr.model.AuditIssue;
-import com.fortify.cli.ssc.artifact.helper.SSCArtifactDescriptor;
-import com.fortify.cli.ssc.artifact.helper.SSCArtifactHelper;
 
 /**
  * Stateless utility helpers for the correlate-sast-dast command:
@@ -43,17 +41,6 @@ public final class AviatorSSCCorrelateHelper {
         }
         AuditIssue auditIssue = auditIssueMap.get(vuln.getInstanceID());
         return auditIssue != null && auditIssue.isSuppressed();
-    }
-
-    /**
-     * Returns whether the latest successful SAST and DAST scans are from the same
-     * Aviator-generated mixed artifact.
-     */
-    public static boolean isUnchangedSinceCorrelation(
-            SSCArtifactDescriptor sastArtifact,
-            SSCArtifactDescriptor dastArtifact) {
-        return sastArtifact.getId().equals(dastArtifact.getId())
-            && SSCArtifactHelper.isAviatorArtifact(dastArtifact);
     }
 
     /**

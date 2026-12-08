@@ -35,7 +35,6 @@ import com.fortify.cli.common.fpr.Vulnerability;
 import com.fortify.cli.common.fpr.model.AuditIssue;
 import com.fortify.cli.common.output.transform.IActionCommandResultSupplier;
 import com.fortify.cli.ssc.appversion.helper.SSCAppVersionDescriptor;
-import com.fortify.cli.ssc.artifact.helper.SSCArtifactDescriptor;
 
 class AviatorSSCCorrelateHelperTest {
 
@@ -194,32 +193,6 @@ class AviatorSSCCorrelateHelperTest {
         assertFalse(AviatorSSCCorrelateHelper.isVulnerabilitySuppressed(vuln, auditMap));
     }
 
-    // ── isUnchangedSinceCorrelation ─────────────────────────────────────
-
-    @Test
-    void identifiesUnchangedAviatorCorrelationArtifact() {
-        var sastArtifact = createArtifact("100", "aviator_42_state.fpr");
-        var dastArtifact = createArtifact("100", "aviator_42_state.fpr");
-
-        assertTrue(AviatorSSCCorrelateHelper.isUnchangedSinceCorrelation(sastArtifact, dastArtifact));
-    }
-
-    @Test
-    void treatsNewUserMixedArtifactAsChanged() {
-        var sastArtifact = createArtifact("101", "mixed-scan.fpr");
-        var dastArtifact = createArtifact("101", "mixed-scan.fpr");
-
-        assertFalse(AviatorSSCCorrelateHelper.isUnchangedSinceCorrelation(sastArtifact, dastArtifact));
-    }
-
-    @Test
-    void treatsDifferentLatestArtifactsAsChanged() {
-        var sastArtifact = createArtifact("101", "sast.fpr");
-        var dastArtifact = createArtifact("102", "dast.fpr");
-
-        assertFalse(AviatorSSCCorrelateHelper.isUnchangedSinceCorrelation(sastArtifact, dastArtifact));
-    }
-
     // ── validateDownloadedFpr ────────────────────────────────────────────
 
     @Test
@@ -261,12 +234,5 @@ class AviatorSSCCorrelateHelperTest {
         descriptor.setApplicationName(appName);
         descriptor.setVersionName(versionName);
         return descriptor;
-    }
-
-    private SSCArtifactDescriptor createArtifact(String id, String originalFileName) {
-        var artifact = new SSCArtifactDescriptor();
-        artifact.setId(id);
-        artifact.asObjectNode().put("originalFileName", originalFileName);
-        return artifact;
     }
 }

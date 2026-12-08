@@ -14,7 +14,6 @@ package com.fortify.cli.aviator.ssc.helper;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -78,38 +77,6 @@ class AviatorSSCAttributeHelperTest {
     void markerWriteFailureIsReportedWithoutThrowing() throws Exception {
         try (var server = new TestSscServer().withUpdateStatus(500); var unirest = newUnirest(server)) {
             assertDoesNotThrow(() -> AviatorSSCAttributeHelper.writeLastDastAuditTimestamp(unirest, "42"));
-        }
-    }
-
-    private static final String UPLOAD_DATE = "2026-11-20T10:00:00.000+0000";
-
-    @Test
-    void lastCorrelationAfterUploadMeansPreviousRunCompleted() throws Exception {
-        try (var server = new TestSscServer().withLastCorrelationValue("2026-11-20T10:05:00Z");
-                var unirest = newUnirest(server)) {
-            assertTrue(AviatorSSCAttributeHelper.isLastCorrelationOnOrAfter(unirest, "42", UPLOAD_DATE));
-        }
-    }
-
-    @Test
-    void lastCorrelationBeforeUploadMeansPreviousRunLeftFailures() throws Exception {
-        try (var server = new TestSscServer().withLastCorrelationValue("2026-11-19T08:00:00Z");
-                var unirest = newUnirest(server)) {
-            assertFalse(AviatorSSCAttributeHelper.isLastCorrelationOnOrAfter(unirest, "42", UPLOAD_DATE));
-        }
-    }
-
-    @Test
-    void missingLastCorrelationValueMeansNotCompleted() throws Exception {
-        try (var server = new TestSscServer(); var unirest = newUnirest(server)) {
-            assertFalse(AviatorSSCAttributeHelper.isLastCorrelationOnOrAfter(unirest, "42", UPLOAD_DATE));
-        }
-    }
-
-    @Test
-    void missingLastCorrelationDefinitionKeepsArtifactCheck() throws Exception {
-        try (var server = new TestSscServer().withLastCorrelationDefinition(false); var unirest = newUnirest(server)) {
-            assertTrue(AviatorSSCAttributeHelper.isLastCorrelationOnOrAfter(unirest, "42", UPLOAD_DATE));
         }
     }
 

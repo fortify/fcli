@@ -769,6 +769,8 @@ public class CorrelationStreamProcessor implements AutoCloseable {
         currentObserver = null;
         closeInitializationTimeout();
         stopPingPong();
+        if (requestHandler != null) requestHandler.abort(new AviatorSimpleException("Aviator server is busy: " + statusMessage));
+        if (!rpcCompleted && activeRequestStream != null) activeRequestStream.cancel("Correlation attempt retired", null);
         long delay = ServerBusyBackoff.streamStartDelayMs(attempt, retryAfterMs);
         logger.info("Aviator server is busy ({}); retrying correlation start in {} ms (attempt {}/{})",
             statusMessage, delay, attempt, Constants.MAX_BUSY_STREAM_START_RETRIES);
