@@ -389,13 +389,29 @@ class IssueAuditorTest {
     }
 
     @Test
-    void forceReauditIncludesProcessedIssueWithHumanNonprimaryAnalysisValue() throws Exception {
+    void forceReauditSkipsProcessedIssueWithHumanNonprimaryAnalysisValueUnderDefaultMapping() throws Exception {
         IssueAuditor auditor = createIssueAuditor(true, false, Map.of(
                 Constants.AVIATOR_STATUS_TAG_ID, Constants.PROCESSED_BY_AVIATOR,
                 Constants.ANALYSIS_TAG_ID, "Developer decision"),
                 Map.of(Constants.ANALYSIS_TAG_ID, "analyst.user"), null, customPrimaryTemplate());
 
-        assertEquals(List.of(TEST_ISSUE_ID), prepareIssueIds(auditor));
+        assertTrue(prepareIssueIds(auditor).isEmpty());
+    }
+
+    @Test
+    void forceReauditIncludesProcessedIssueWithHumanNonprimaryAnalysisValueUnderCustomMapping() throws Exception {
+        Path mappingFile = Files.createTempFile("custom-primary-mapping", ".yaml");
+        try {
+            Files.writeString(mappingFile, "tag_id: \"" + CUSTOM_PRIMARY_TAG_ID + "\"\n");
+            IssueAuditor auditor = createIssueAuditor(true, false, Map.of(
+                    Constants.AVIATOR_STATUS_TAG_ID, Constants.PROCESSED_BY_AVIATOR,
+                    Constants.ANALYSIS_TAG_ID, "Developer decision"),
+                    Map.of(Constants.ANALYSIS_TAG_ID, "analyst.user"), mappingFile.toString(), customPrimaryTemplate());
+
+            assertEquals(List.of(TEST_ISSUE_ID), prepareIssueIds(auditor));
+        } finally {
+            Files.deleteIfExists(mappingFile);
+        }
     }
 
     @Test
@@ -461,10 +477,16 @@ class IssueAuditorTest {
 
     @Test
     void normalAuditDoesNotTreatHumanNonprimaryAnalysisAsPrimaryTriage() throws Exception {
-        IssueAuditor auditor = createIssueAuditor(false, false,
-                Map.of(Constants.ANALYSIS_TAG_ID, "Developer decision"),
-                Map.of(Constants.ANALYSIS_TAG_ID, "analyst.user"), null, customPrimaryTemplate());
-        assertEquals(List.of(TEST_ISSUE_ID), prepareIssueIds(auditor));
+        Path mappingFile = Files.createTempFile("custom-primary-mapping", ".yaml");
+        try {
+            Files.writeString(mappingFile, "tag_id: \"" + CUSTOM_PRIMARY_TAG_ID + "\"\n");
+            IssueAuditor auditor = createIssueAuditor(false, false,
+                    Map.of(Constants.ANALYSIS_TAG_ID, "Developer decision"),
+                    Map.of(Constants.ANALYSIS_TAG_ID, "analyst.user"), mappingFile.toString(), customPrimaryTemplate());
+            assertEquals(List.of(TEST_ISSUE_ID), prepareIssueIds(auditor));
+        } finally {
+            Files.deleteIfExists(mappingFile);
+        }
     }
 
     @Test

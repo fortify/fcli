@@ -31,6 +31,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.fortify.cli.aviator._common.config.AviatorConfigManager;
 import com.fortify.cli.aviator._common.exception.AviatorQuotaFilterException;
 import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 import com.fortify.cli.aviator._common.exception.AviatorStreamTimeoutException;
@@ -367,17 +368,18 @@ public class IssueAuditor {
 
     private String resolveMappedTagId() {
         String tagMappingPath = options.getTagMappingPath();
-        if (tagMappingPath == null || tagMappingPath.isBlank()) {
-            return null;
-        }
         TagMappingConfig config;
-        try {
-            config = ResourceUtil.loadYamlFile(new File(tagMappingPath), TagMappingConfig.class);
-        } catch (Exception e) {
-            throw new AviatorTechnicalException("Could not read tag mapping file " + tagMappingPath, e);
-        }
-        if (config == null) {
-            throw new AviatorSimpleException("Empty tag mapping configuration: " + tagMappingPath);
+        if (tagMappingPath == null || tagMappingPath.isBlank()) {
+            config = AviatorConfigManager.getInstance().getDefaultTagMappingConfig();
+        } else {
+            try {
+                config = ResourceUtil.loadYamlFile(new File(tagMappingPath), TagMappingConfig.class);
+            } catch (Exception e) {
+                throw new AviatorTechnicalException("Could not read tag mapping file " + tagMappingPath, e);
+            }
+            if (config == null) {
+                throw new AviatorSimpleException("Empty tag mapping configuration: " + tagMappingPath);
+            }
         }
         return config.getSast() != null && config.getSast().getTag_id() != null
                 ? config.getSast().getTag_id() : config.getTag_id();
