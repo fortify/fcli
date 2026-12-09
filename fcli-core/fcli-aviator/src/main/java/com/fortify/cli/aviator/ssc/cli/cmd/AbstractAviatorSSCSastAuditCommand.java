@@ -16,12 +16,12 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fortify.cli.aviator._common.cli.mixin.SourceEncodingsMixin;
 import com.fortify.cli.aviator._common.config.AviatorConfigManager;
@@ -162,14 +162,17 @@ abstract class AbstractAviatorSSCSastAuditCommand extends AbstractSSCJsonNodeOut
      */
     long getPreflightIssueCount(UnirestInstance unirest, SSCAppVersionDescriptor av, AviatorLoggerImpl logger) {
         TagMappingConfig mapping = loadTagMappingForValidation();
-        sscPrimaryTagId = AviatorSSCTagValidator.requirePrimaryTag(unirest, av.getVersionId());
-        AviatorSSCTagValidator.requireValidSastOutput(unirest, av.getVersionId(), mapping.getTag_id(), mapping.getMappedValues());
+        ArrayNode customTags = fetchCustomTagsForAudit(unirest, av.getVersionId());
+        sscPrimaryTagId = AviatorSSCTagValidator.requirePrimaryTag(unirest, av.getVersionId(), customTags);
+        AviatorSSCTagValidator.requireValidSastOutput(unirest, av.getVersionId(), mapping.getTag_id(), mapping.getMappedValues(), customTags);
         if (isSkipIfExceedingQuota() || testExceedingQuota) {
             return AviatorSSCAuditHelper.getAuditableIssueCount(
-                    unirest, av, logger, isNoFilterSet(), getFilterSetTitleOrId(), folderNames, forceReaudit, mapping.getTag_id());
+                    unirest, av, logger, isNoFilterSet(), getFilterSetTitleOrId(), folderNames, forceReaudit,
+                    mapping.getTag_id(), sscPrimaryTagId);
         }
         AuditableIssuePresence presence = AviatorSSCAuditHelper.getAuditableIssuePresence(
-                unirest, av, logger, isNoFilterSet(), getFilterSetTitleOrId(), folderNames, forceReaudit, mapping.getTag_id());
+                unirest, av, logger, isNoFilterSet(), getFilterSetTitleOrId(), folderNames, forceReaudit,
+                mapping.getTag_id(), sscPrimaryTagId);
         return presence == AuditableIssuePresence.NONE ? 0 : -1;
     }
 
@@ -310,14 +313,15 @@ abstract class AbstractAviatorSSCSastAuditCommand extends AbstractSSCJsonNodeOut
     JsonNode processFpr(UnirestInstance unirest, SSCAppVersionDescriptor av, String token, String url,
             AviatorLoggerImpl logger, Path downloadedFprPath) {
         FPRAuditResult auditResult;
-        String currentPrimaryTagId = AviatorSSCTagValidator.requirePrimaryTag(unirest, av.getVersionId());
+        ArrayNode customTags = fetchCustomTagsForAudit(unirest, av.getVersionId());
+        String currentPrimaryTagId = AviatorSSCTagValidator.requirePrimaryTag(unirest, av.getVersionId(), customTags);
         if (sscPrimaryTagId != null && !sscPrimaryTagId.equalsIgnoreCase(currentPrimaryTagId)) {
             throw new AviatorSimpleException(
                     "SSC primary tag changed during preflight; no audit performed. Retry with current SSC metadata");
         }
         sscPrimaryTagId = currentPrimaryTagId;
         TagMappingConfig mapping = loadTagMappingForValidation();
-        AviatorSSCTagValidator.requireValidSastOutput(unirest, av.getVersionId(), mapping.getTag_id(), mapping.getMappedValues());
+        AviatorSSCTagValidator.requireValidSastOutput(unirest, av.getVersionId(), mapping.getTag_id(), mapping.getMappedValues(), customTags);
 
         try (FprHandle fprHandle = new FprHandle(downloadedFprPath)) {
             auditResult = auditFpr(AuditFprOptions.builder()
@@ -370,19 +374,26 @@ abstract class AbstractAviatorSSCSastAuditCommand extends AbstractSSCJsonNodeOut
             AviatorLoggerImpl logger) {
         LOG.info("Starting SSC tag validation before FPR upload for app version id={}.", av.getVersionId());
         TagMappingConfig tagMappingConfig = loadTagMappingForValidation();
-        String currentPrimaryTagId = AviatorSSCTagValidator.requirePrimaryTag(unirest, av.getVersionId());
+        ArrayNode customTags = fetchCustomTagsForAudit(unirest, av.getVersionId());
+        String currentPrimaryTagId = AviatorSSCTagValidator.requirePrimaryTag(unirest, av.getVersionId(), customTags);
         if (!currentPrimaryTagId.equalsIgnoreCase(sscPrimaryTagId)) {
             throw new AviatorSimpleException(
                     "SSC primary tag changed during audit; audited FPR will not be uploaded. Verify current SSC metadata");
         }
         AviatorSSCTagValidator.requireValidSastOutput(unirest, av.getVersionId(),
-                tagMappingConfig.getTag_id(), tagMappingConfig.getMappedValues());
-        LOG.debug("Tag mapping config loaded: tag_id='{}', mapping={}", tagMappingConfig.getTag_id(), tagMappingConfig.getMapping());
-        Set<String> analysisTagValues = tagMappingConfig.getMappedValues();
-        LOG.info("Analysis tag values to validate: {}", analysisTagValues);
+                tagMappingConfig.getTag_id(), tagMappingConfig.getMappedValues(), customTags);
         List<String> warnings = AviatorSSCTagValidator.validatePreUpload(
-            unirest, av.getVersionId(), tagMappingConfig.getTag_id(), analysisTagValues, logger);
+            unirest, av.getVersionId(), null, null, logger, customTags);
         LOG.info("Tag validation complete. {} warning(s) found.", warnings.size());
+    }
+
+    private ArrayNode fetchCustomTagsForAudit(UnirestInstance unirest, String versionId) {
+        try {
+            return AviatorSSCTagValidator.fetchCustomTags(unirest, versionId);
+        } catch (RuntimeException e) {
+            throw new AviatorSimpleException("Cannot determine SSC application version custom tags; "
+                    + "verify access to the version's custom tags", e);
+        }
     }
 
     private TagMappingConfig loadTagMappingForValidation() {

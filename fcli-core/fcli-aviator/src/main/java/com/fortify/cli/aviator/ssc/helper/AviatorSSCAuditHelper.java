@@ -293,12 +293,19 @@ public final class AviatorSSCAuditHelper {
 
     public static long getAuditableIssueCount(UnirestInstance unirest, SSCAppVersionDescriptor av, AviatorLoggerImpl logger,
             boolean noFilterSet, String filterSetTitleOrId, List<String> folderNames, boolean forceReaudit, String outputTagId) {
+        return getAuditableIssueCount(unirest, av, logger, noFilterSet, filterSetTitleOrId, folderNames,
+                forceReaudit, outputTagId, null);
+    }
+
+    public static long getAuditableIssueCount(UnirestInstance unirest, SSCAppVersionDescriptor av, AviatorLoggerImpl logger,
+            boolean noFilterSet, String filterSetTitleOrId, List<String> folderNames, boolean forceReaudit,
+            String outputTagId, String primaryTagId) {
         logger.progress("Status: Checking for auditable issues...");
         LOG.debug("Starting auditable issue count for SSC version {} (application='{}', version='{}') with pageLimit={}, noFilterSet={}, forceReaudit={}",
             av.getVersionId(), av.getApplicationName(), av.getVersionName(), PAGE_LIMIT, noFilterSet, forceReaudit);
 
         AuditableIssueCountQuery query = resolveAuditableIssueCountQuery(
-                unirest, av, logger, noFilterSet, filterSetTitleOrId, folderNames, forceReaudit, outputTagId);
+                unirest, av, logger, noFilterSet, filterSetTitleOrId, folderNames, forceReaudit, outputTagId, primaryTagId);
         if (forceReaudit) {
             logger.warn("SSC force re-audit counts are conservative download-candidate counts; "
                     + "FPR tag history may exclude primary-triaged issues from the final audit");
@@ -328,9 +335,16 @@ public final class AviatorSSCAuditHelper {
     public static AuditableIssuePresence getAuditableIssuePresence(UnirestInstance unirest, SSCAppVersionDescriptor av,
             AviatorLoggerImpl logger, boolean noFilterSet, String filterSetTitleOrId, List<String> folderNames,
             boolean forceReaudit, String outputTagId) {
+        return getAuditableIssuePresence(unirest, av, logger, noFilterSet, filterSetTitleOrId, folderNames,
+                forceReaudit, outputTagId, null);
+    }
+
+    public static AuditableIssuePresence getAuditableIssuePresence(UnirestInstance unirest, SSCAppVersionDescriptor av,
+            AviatorLoggerImpl logger, boolean noFilterSet, String filterSetTitleOrId, List<String> folderNames,
+            boolean forceReaudit, String outputTagId, String primaryTagId) {
         logger.progress("Status: Checking for auditable issues...");
         AuditableIssueCountQuery query = resolveAuditableIssueCountQuery(
-                unirest, av, logger, noFilterSet, filterSetTitleOrId, folderNames, forceReaudit, outputTagId);
+                unirest, av, logger, noFilterSet, filterSetTitleOrId, folderNames, forceReaudit, outputTagId, primaryTagId);
         long count = countEligibleIssues(query, logger, true);
         return count < 0 ? AuditableIssuePresence.UNKNOWN
                 : count == 0 ? AuditableIssuePresence.NONE : AuditableIssuePresence.PRESENT;
@@ -545,8 +559,10 @@ public final class AviatorSSCAuditHelper {
 
     private static AuditableIssueCountQuery resolveAuditableIssueCountQuery(UnirestInstance unirest, SSCAppVersionDescriptor av,
             AviatorLoggerImpl logger, boolean noFilterSet, String filterSetTitleOrId, List<String> folderNames,
-            boolean forceReaudit, String outputTagId) {
-        String primaryTagId = AviatorSSCTagValidator.requirePrimaryTag(unirest, av.getVersionId());
+            boolean forceReaudit, String outputTagId, String resolvedPrimaryTagId) {
+        String primaryTagId = resolvedPrimaryTagId != null
+                ? resolvedPrimaryTagId
+                : AviatorSSCTagValidator.requirePrimaryTag(unirest, av.getVersionId());
         String effectiveFilterSetTitleOrId = filterSetTitleOrId != null && !filterSetTitleOrId.isBlank()
                 ? filterSetTitleOrId
                 : null;

@@ -133,6 +133,42 @@ class AviatorSSCTagValidatorTest {
                 unirest, VERSION_ID, ANALYSIS_GUID, Set.of("Exploitable")));
     }
 
+    @Test
+    void wrapsRestFailuresInRequireValidSastOutput() throws Exception {
+        server = new TestSscServer().withTags(
+                customTag(CUSTOM_PRIMARY_GUID, "Do Not Set").put("primaryTag", true),
+                customTag(ANALYSIS_GUID, "Developer Status").put("primaryTag", false).put("id", "99"));
+        server.server.createContext("/api/v1/customTags/99", exchange -> {
+            byte[] response = "{\"message\":\"forbidden\"}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(403, response.length);
+            try (var output = exchange.getResponseBody()) { output.write(response); }
+        });
+        unirest = newUnirest(server);
+        assertThrows(AviatorSimpleException.class, () -> AviatorSSCTagValidator.requireValidSastOutput(
+                unirest, VERSION_ID, ANALYSIS_GUID, Set.of("Exploitable")));
+        server.failIncludeAll();
+        assertThrows(AviatorSimpleException.class, () -> AviatorSSCTagValidator.requireValidSastOutput(
+                unirest, VERSION_ID, ANALYSIS_GUID, Set.of("Exploitable")));
+    }
+
+    @Test
+    void reusesPrefetchedCustomTagsAcrossValidationCalls() throws Exception {
+        server = new TestSscServer().withTags(
+                customTag(CUSTOM_PRIMARY_GUID, "Do Not Set").put("primaryTag", true),
+                customTag(ANALYSIS_GUID, "Developer Status").put("primaryTag", false).put("valueType", "TEXT"),
+                customTag(AviatorSSCTagDefs.AVIATOR_PREDICTION_TAG.getGuid(), "Aviator prediction"),
+                customTag(AviatorSSCTagDefs.AVIATOR_STATUS_TAG.getGuid(), "Aviator status"));
+        unirest = newUnirest(server);
+        ArrayNode prefetched = AviatorSSCTagValidator.fetchCustomTags(unirest, VERSION_ID);
+        assertEquals(CUSTOM_PRIMARY_GUID, AviatorSSCTagValidator.requirePrimaryTag(unirest, VERSION_ID, prefetched));
+        AviatorSSCTagValidator.requireValidSastOutput(unirest, VERSION_ID, ANALYSIS_GUID, Set.of("Custom result"), prefetched);
+        List<String> warnings = AviatorSSCTagValidator.validatePreUpload(
+                unirest, VERSION_ID, null, null, new CollectingLogger(), prefetched);
+        assertTrue(warnings.isEmpty());
+        assertEquals(1, server.includeAllRequests);
+    }
+
     @AfterEach
     void tearDown() {
         if (unirest != null) {

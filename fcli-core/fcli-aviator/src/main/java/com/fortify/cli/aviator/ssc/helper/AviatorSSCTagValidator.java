@@ -66,6 +66,10 @@ public final class AviatorSSCTagValidator {
             throw new AviatorSimpleException("Cannot determine the current SSC application version primary tag; "
                     + "no audit performed. Verify access to the version's custom tags", e);
         }
+        return requirePrimaryTag(unirest, versionId, tags);
+    }
+
+    public static String requirePrimaryTag(UnirestInstance unirest, String versionId, ArrayNode tags) {
         if (tags == null) {
             throw new AviatorSimpleException("SSC application version primary-tag metadata is unavailable; no audit performed");
         }
@@ -100,7 +104,18 @@ public final class AviatorSSCTagValidator {
 
     public static void requireValidSastOutput(UnirestInstance unirest, String versionId,
             String tagId, Set<String> values) {
-        ArrayNode tags = fetchCustomTags(unirest, versionId);
+        ArrayNode tags;
+        try {
+            tags = fetchCustomTags(unirest, versionId);
+        } catch (RuntimeException e) {
+            throw new AviatorSimpleException("Cannot validate SSC output mapping tag '" + tagId
+                    + "'; verify access to the version's custom tags", e);
+        }
+        requireValidSastOutput(unirest, versionId, tagId, values, tags);
+    }
+
+    public static void requireValidSastOutput(UnirestInstance unirest, String versionId,
+            String tagId, Set<String> values, ArrayNode tags) {
         if (tags == null || tagId == null || tagId.isBlank()
                 || JsonHelper.stream(tags).filter(tag -> tagId.equalsIgnoreCase(tag.path("guid").asText())).count() != 1) {
             throw new AviatorSimpleException("SSC output mapping tag '" + tagId
@@ -108,9 +123,14 @@ public final class AviatorSSCTagValidator {
         }
         JsonNode target = findByGuid(tags, tagId);
         String valueType = target.path("valueType").asText();
-        if (valueType.isBlank()) {
-            valueType = unirest.get(SSCUrls.CUSTOM_TAG(target.path("id").asText())).asObject(JsonNode.class).getBody()
-                    .path("data").path("valueType").asText();
+        try {
+            if (valueType.isBlank()) {
+                valueType = unirest.get(SSCUrls.CUSTOM_TAG(target.path("id").asText())).asObject(JsonNode.class).getBody()
+                        .path("data").path("valueType").asText();
+            }
+        } catch (RuntimeException e) {
+            throw new AviatorSimpleException("Cannot validate SSC output mapping tag '" + tagId
+                    + "'; verify access to custom tag details", e);
         }
         if (!"LIST".equalsIgnoreCase(valueType) && !"TEXT".equalsIgnoreCase(valueType)) {
             throw new AviatorSimpleException("SSC output tag '" + tagId
@@ -118,7 +138,12 @@ public final class AviatorSSCTagValidator {
         }
         List<String> problems = new ArrayList<>();
         if ("LIST".equalsIgnoreCase(valueType)) {
-            warnForMissingAnalysisValues(unirest, target, tagId, values, problems);
+            try {
+                warnForMissingAnalysisValues(unirest, target, tagId, values, problems);
+            } catch (RuntimeException e) {
+                throw new AviatorSimpleException("Cannot validate SSC output mapping tag '" + tagId
+                        + "'; verify access to custom tag values", e);
+            }
         }
         if (!problems.isEmpty()) {
             throw new AviatorSimpleException("Invalid SSC output mapping: " + String.join("; ", problems)
@@ -142,12 +167,17 @@ public final class AviatorSSCTagValidator {
      */
     public static List<String> validatePreUpload(UnirestInstance unirest, String versionId,
             String analysisTagId, Set<String> analysisTagValues, IAviatorLogger logger) {
+        return validatePreUpload(unirest, versionId, analysisTagId, analysisTagValues, logger, null);
+    }
+
+    public static List<String> validatePreUpload(UnirestInstance unirest, String versionId,
+            String analysisTagId, Set<String> analysisTagValues, IAviatorLogger logger, ArrayNode prefetchedTags) {
         LOG.info("Starting pre-upload tag validation for app version id={}. analysisTagId='{}', analysisTagValues={}",
             versionId, analysisTagId, analysisTagValues);
         logger.progress("Status: Validating SSC custom tags for app version before uploading audited FPR...");
         List<String> warnings = new ArrayList<>();
         try {
-            ArrayNode tags = fetchCustomTags(unirest, versionId);
+            ArrayNode tags = prefetchedTags != null ? prefetchedTags : fetchCustomTags(unirest, versionId);
             if (tags == null) {
                 warnings.add("WARN: Could not retrieve custom tags for this application version from SSC. "
                     + "Tag validation skipped — audit results may be silently dropped if 'fcli aviator ssc prepare' has not been run.");
@@ -193,7 +223,7 @@ public final class AviatorSSCTagValidator {
      *
      * @return the tag array, or {@code null} when the response has no data array
      */
-    private static ArrayNode fetchCustomTags(UnirestInstance unirest, String versionId) {
+    public static ArrayNode fetchCustomTags(UnirestInstance unirest, String versionId) {
         LOG.debug("Fetching custom tags for app version id={} includeall=true", versionId);
         GetRequest request = SSCAppVersionHelper.getCustomTagsRequest(unirest, versionId)
             .queryString("includeall", "true");
@@ -201,6 +231,8 @@ public final class AviatorSSCTagValidator {
         LOG.debug("SSC version custom tags response body: {}", body);
         ArrayNode tags = dataArray(body);
         if (tags != null && body.has("count") && body.path("count").asLong(-1) != tags.size()) {
+            LOG.warn("SSC version custom tags response count ({}) does not match returned data size ({}) for app version id={}.",
+                    body.path("count").asLong(-1), tags.size(), versionId);
             return null;
         }
         if (tags == null) {
