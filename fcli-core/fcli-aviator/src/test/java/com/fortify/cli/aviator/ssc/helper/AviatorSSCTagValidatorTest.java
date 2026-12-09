@@ -68,11 +68,11 @@ class AviatorSSCTagValidatorTest {
             try (var output = exchange.getResponseBody()) { output.write(response); }
         });
         unirest = newUnirest(server);
-        assertEquals(CUSTOM_PRIMARY_GUID, AviatorSSCTagValidator.requirePrimaryTag(unirest, VERSION_ID));
+        assertEquals(CUSTOM_PRIMARY_GUID, requirePrimaryTag());
         server.withTags(customTag(CUSTOM_PRIMARY_GUID, "Renamed primary").put("primaryTag", false));
-        assertThrows(AviatorSimpleException.class, () -> AviatorSSCTagValidator.requirePrimaryTag(unirest, VERSION_ID));
+        assertThrows(AviatorSimpleException.class, this::requirePrimaryTag);
         server.withTags(customTag(ANALYSIS_GUID, "Analysis"));
-        assertThrows(AviatorSimpleException.class, () -> AviatorSSCTagValidator.requirePrimaryTag(unirest, VERSION_ID));
+        assertThrows(AviatorSimpleException.class, this::requirePrimaryTag);
     }
 
     @Test
@@ -81,7 +81,7 @@ class AviatorSSCTagValidatorTest {
                 customTag(CUSTOM_PRIMARY_GUID, "Do Not Set").put("primaryTag", true),
                 customTag(ANALYSIS_GUID, "Developer Status").put("valueType", "TEXT"));
         unirest = newUnirest(server);
-        AviatorSSCTagValidator.requireValidSastOutput(unirest, VERSION_ID, ANALYSIS_GUID, Set.of("Custom result"));
+        requireValidSastOutput(ANALYSIS_GUID, Set.of("Custom result"));
     }
 
     @Test
@@ -90,31 +90,29 @@ class AviatorSSCTagValidatorTest {
                 customTag(CUSTOM_PRIMARY_GUID, "Do Not Set").put("primaryTag", true),
                 customTag(ANALYSIS_GUID, "Developer Status").put("primaryTag", false));
         unirest = newUnirest(server);
-        assertEquals(CUSTOM_PRIMARY_GUID, AviatorSSCTagValidator.requirePrimaryTag(unirest, VERSION_ID));
+        assertEquals(CUSTOM_PRIMARY_GUID, requirePrimaryTag());
         server.withTags(customTag(CUSTOM_PRIMARY_GUID, "Renamed primary").put("primaryTag", true));
-        assertEquals(CUSTOM_PRIMARY_GUID, AviatorSSCTagValidator.requirePrimaryTag(unirest, VERSION_ID));
+        assertEquals(CUSTOM_PRIMARY_GUID, requirePrimaryTag());
     }
 
     @Test
     void stopsForMissingAmbiguousInvalidOrUnavailableVersionPrimary() throws Exception {
         server = new TestSscServer();
         unirest = newUnirest(server);
-        assertThrows(AviatorSimpleException.class, () -> AviatorSSCTagValidator.requirePrimaryTag(unirest, VERSION_ID));
+        assertThrows(AviatorSimpleException.class, this::requirePrimaryTag);
         server.withTags(customTag(ANALYSIS_GUID, "Analysis").put("primaryTag", true),
                 customTag(CUSTOM_PRIMARY_GUID, "Custom").put("primaryTag", true));
-        assertThrows(AviatorSimpleException.class, () -> AviatorSSCTagValidator.requirePrimaryTag(unirest, VERSION_ID));
+        assertThrows(AviatorSimpleException.class, this::requirePrimaryTag);
         server.withTags(customTag("invalid", "Analysis").put("primaryTag", true));
-        assertThrows(AviatorSimpleException.class, () -> AviatorSSCTagValidator.requirePrimaryTag(unirest, VERSION_ID));
-        server.failIncludeAll();
-        assertThrows(AviatorSimpleException.class, () -> AviatorSSCTagValidator.requirePrimaryTag(unirest, VERSION_ID));
+        assertThrows(AviatorSimpleException.class, this::requirePrimaryTag);
+        assertThrows(AviatorSimpleException.class, () -> AviatorSSCTagValidator.requirePrimaryTag(unirest, VERSION_ID, null));
     }
 
     @Test
     void rejectsMissingOutputTargetRatherThanRedirectingToPrimary() throws Exception {
         server = new TestSscServer().withTags(customTag(CUSTOM_PRIMARY_GUID, "Do Not Set").put("primaryTag", true));
         unirest = newUnirest(server);
-        assertThrows(AviatorSimpleException.class, () -> AviatorSSCTagValidator.requireValidSastOutput(
-                unirest, VERSION_ID, ANALYSIS_GUID, Set.of("Exploitable")));
+        assertThrows(AviatorSimpleException.class, () -> requireValidSastOutput(ANALYSIS_GUID, Set.of("Exploitable")));
     }
 
     @Test
@@ -129,8 +127,7 @@ class AviatorSSCTagValidatorTest {
             try (var output = exchange.getResponseBody()) { output.write(response); }
         });
         unirest = newUnirest(server);
-        assertThrows(AviatorSimpleException.class, () -> AviatorSSCTagValidator.requireValidSastOutput(
-                unirest, VERSION_ID, ANALYSIS_GUID, Set.of("Exploitable")));
+        assertThrows(AviatorSimpleException.class, () -> requireValidSastOutput(ANALYSIS_GUID, Set.of("Exploitable")));
     }
 
     @Test
@@ -145,11 +142,9 @@ class AviatorSSCTagValidatorTest {
             try (var output = exchange.getResponseBody()) { output.write(response); }
         });
         unirest = newUnirest(server);
+        assertThrows(AviatorSimpleException.class, () -> requireValidSastOutput(ANALYSIS_GUID, Set.of("Exploitable")));
         assertThrows(AviatorSimpleException.class, () -> AviatorSSCTagValidator.requireValidSastOutput(
-                unirest, VERSION_ID, ANALYSIS_GUID, Set.of("Exploitable")));
-        server.failIncludeAll();
-        assertThrows(AviatorSimpleException.class, () -> AviatorSSCTagValidator.requireValidSastOutput(
-                unirest, VERSION_ID, ANALYSIS_GUID, Set.of("Exploitable")));
+                unirest, VERSION_ID, ANALYSIS_GUID, Set.of("Exploitable"), null));
     }
 
     @Test
@@ -295,6 +290,16 @@ class AviatorSSCTagValidatorTest {
         assertFalse(warnings.stream().anyMatch(w -> w.contains("Enable Aviator")));
         assertTrue(server.includeAllRequests == 1);
         assertTrue(server.plainRequests == 0);
+    }
+
+    private String requirePrimaryTag() {
+        return AviatorSSCTagValidator.requirePrimaryTag(
+                unirest, VERSION_ID, AviatorSSCTagValidator.fetchCustomTags(unirest, VERSION_ID));
+    }
+
+    private void requireValidSastOutput(String tagId, Set<String> values) {
+        AviatorSSCTagValidator.requireValidSastOutput(
+                unirest, VERSION_ID, tagId, values, AviatorSSCTagValidator.fetchCustomTags(unirest, VERSION_ID));
     }
 
     private List<String> validate() {

@@ -60,9 +60,9 @@ class AviatorSSCAuditHelperTest {
         try (var server = new TestSscServer(primaryIssue, mappedIssue); var unirest = newUnirest(server)) {
             server.primaryGuid = CUSTOM_PRIMARY_GUID;
             assertEquals(AuditableIssuePresence.PRESENT, AviatorSSCAuditHelper.getAuditableIssuePresence(
-                    unirest, appVersion(), logger(), true, null, null, true, "custom-output"));
+                    unirest, appVersion(), logger(), true, null, null, true, "custom-output", CUSTOM_PRIMARY_GUID));
             assertEquals(2, AviatorSSCAuditHelper.getAuditableIssueCount(
-                    unirest, appVersion(), logger(), true, null, null, true, "custom-output"));
+                    unirest, appVersion(), logger(), true, null, null, true, "custom-output", CUSTOM_PRIMARY_GUID));
         }
     }
 
@@ -71,7 +71,7 @@ class AviatorSSCAuditHelperTest {
         ObjectNode issue = humanAuditedIssue();
         issue.remove("_embed");
         try (var server = new TestSscServer(issue); var unirest = newUnirest(server)) {
-            assertEquals(AuditableIssuePresence.UNKNOWN, AviatorSSCAuditHelper.getAuditableIssuePresence(
+            assertEquals(AuditableIssuePresence.UNKNOWN, getAuditableIssuePresence(
                     unirest, appVersion(), logger(), true, null, null, true));
         }
     }
@@ -80,7 +80,7 @@ class AviatorSSCAuditHelperTest {
     void excludesPreviouslyProcessedIssuesFromNormalPreflightCount() throws Exception {
         try (var server = new TestSscServer(processedIssue(), legacyAnalysisIssue(), unprocessedIssue());
                 var unirest = newUnirest(server)) {
-            assertEquals(1, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(1, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, false));
             assertTrue(server.getLastIssueQuery().contains("q=audited:false"));
         }
@@ -90,7 +90,7 @@ class AviatorSSCAuditHelperTest {
     void forceReauditPreflightIncludesPreviouslyProcessedIssues() throws Exception {
         try (var server = new TestSscServer(processedIssue(), unprocessedIssue());
                 var unirest = newUnirest(server)) {
-            assertEquals(2, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(2, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, true));
             assertFalse(server.getLastIssueQuery().contains("q=audited:false"));
         }
@@ -100,7 +100,7 @@ class AviatorSSCAuditHelperTest {
     void forceReauditPreflightIncludesLegacyAnalysisTagCandidates() throws Exception {
         try (var server = new TestSscServer(legacyAnalysisIssue());
                 var unirest = newUnirest(server)) {
-            assertEquals(1, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(1, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, true));
         }
     }
@@ -109,7 +109,7 @@ class AviatorSSCAuditHelperTest {
     void forceReauditPreflightDoesNotSkipAnAllProcessedApplicationVersion() throws Exception {
         try (var server = new TestSscServer(processedIssue());
                 var unirest = newUnirest(server)) {
-            assertEquals(1, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(1, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, true));
             assertFalse(server.getLastIssueQuery().contains("q=audited:false"));
         }
@@ -119,7 +119,7 @@ class AviatorSSCAuditHelperTest {
     void forceReauditPreflightExcludesAuditedIssuesWithoutAviatorOrLegacyResultTag() throws Exception {
         try (var server = new TestSscServer(processedIssue(), unprocessedIssue(), humanAuditedIssue());
                 var unirest = newUnirest(server)) {
-            assertEquals(2, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(2, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, true));
             assertFalse(server.getLastIssueQuery().contains("q=audited:false"));
         }
@@ -129,7 +129,7 @@ class AviatorSSCAuditHelperTest {
     void forceReauditPreflightExcludesSuppressedAviatorIssues() throws Exception {
         try (var server = new TestSscServer(processedIssue(), suppressedProcessedIssue(), suppressedLegacyAnalysisIssue());
                 var unirest = newUnirest(server)) {
-            assertEquals(1, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(1, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, true));
         }
     }
@@ -154,7 +154,7 @@ class AviatorSSCAuditHelperTest {
         try (var server = new TestSscServer(unprocessedIssue()); var unirest = newUnirest(server)) {
             server.reportedCount = 1_000_000L;
 
-            assertEquals(AuditableIssuePresence.PRESENT, AviatorSSCAuditHelper.getAuditableIssuePresence(
+            assertEquals(AuditableIssuePresence.PRESENT, getAuditableIssuePresence(
                     unirest, appVersion(), new AviatorLoggerImpl(progress), true, null, null, false));
             assertEquals(1, server.issueRequestCount);
             assertTrue(server.getLastIssueQuery().contains("q=audited:false"));
@@ -173,7 +173,7 @@ class AviatorSSCAuditHelperTest {
         issues[199] = suppressed;
         issues[200] = unprocessedIssue();
         try (var server = new TestSscServer(issues); var unirest = newUnirest(server)) {
-            assertEquals(AuditableIssuePresence.PRESENT, AviatorSSCAuditHelper.getAuditableIssuePresence(
+            assertEquals(AuditableIssuePresence.PRESENT, getAuditableIssuePresence(
                     unirest, appVersion(), logger(), true, null, null, false));
             assertEquals(List.of(0, 200), server.issueStarts);
         }
@@ -185,7 +185,7 @@ class AviatorSSCAuditHelperTest {
         Arrays.fill(issues, humanAuditedIssue());
         issues[200] = legacyAnalysisIssue();
         try (var server = new TestSscServer(issues); var unirest = newUnirest(server)) {
-            assertEquals(AuditableIssuePresence.PRESENT, AviatorSSCAuditHelper.getAuditableIssuePresence(
+            assertEquals(AuditableIssuePresence.PRESENT, getAuditableIssuePresence(
                     unirest, appVersion(), logger(), true, null, null, true));
             assertEquals(List.of(0, 200), server.issueStarts);
             assertFalse(server.getLastIssueQuery().contains("q=audited:false"));
@@ -196,7 +196,7 @@ class AviatorSSCAuditHelperTest {
     void forcePresenceIncludesProcessedIssuesWithoutScanningLaterPages() throws Exception {
         try (var server = new TestSscServer(processedIssue()); var unirest = newUnirest(server)) {
             server.reportedCount = 1_000_000L;
-            assertEquals(AuditableIssuePresence.PRESENT, AviatorSSCAuditHelper.getAuditableIssuePresence(
+            assertEquals(AuditableIssuePresence.PRESENT, getAuditableIssuePresence(
                     unirest, appVersion(), logger(), true, null, null, true));
             assertEquals(1, server.issueRequestCount);
         }
@@ -210,7 +210,7 @@ class AviatorSSCAuditHelperTest {
         // SSC AV 26 issue 27248 is suppressed but unaudited, with no audit tags.
         issues[400] = unprocessedIssue().put("id", 27248).put("suppressed", true).putNull("primaryTag");
         try (var server = new TestSscServer(issues); var unirest = newUnirest(server)) {
-            assertEquals(AuditableIssuePresence.NONE, AviatorSSCAuditHelper.getAuditableIssuePresence(
+            assertEquals(AuditableIssuePresence.NONE, getAuditableIssuePresence(
                     unirest, appVersion(), logger(), true, null, null, true));
             assertEquals(List.of(0, 200, 400), server.issueStarts);
         }
@@ -219,7 +219,7 @@ class AviatorSSCAuditHelperTest {
     @Test
     void normalPresenceExcludesProcessedIssuesEvenWhenSscMarksThemUnaudited() throws Exception {
         try (var server = new TestSscServer(processedIssue().put("audited", false)); var unirest = newUnirest(server)) {
-            assertEquals(AuditableIssuePresence.NONE, AviatorSSCAuditHelper.getAuditableIssuePresence(
+            assertEquals(AuditableIssuePresence.NONE, getAuditableIssuePresence(
                     unirest, appVersion(), logger(), true, null, null, false));
         }
     }
@@ -227,7 +227,7 @@ class AviatorSSCAuditHelperTest {
     @Test
     void emptyVersionHasNoAuditableIssues() throws Exception {
         try (var server = new TestSscServer(); var unirest = newUnirest(server)) {
-            assertEquals(AuditableIssuePresence.NONE, AviatorSSCAuditHelper.getAuditableIssuePresence(
+            assertEquals(AuditableIssuePresence.NONE, getAuditableIssuePresence(
                     unirest, appVersion(), logger(), true, null, null, false));
             assertEquals(1, server.issueRequestCount);
         }
@@ -238,7 +238,7 @@ class AviatorSSCAuditHelperTest {
         ObjectNode[] issues = new ObjectNode[401];
         Arrays.fill(issues, unprocessedIssue());
         try (var server = new TestSscServer(issues); var unirest = newUnirest(server)) {
-            assertEquals(401, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(401, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, false));
             assertEquals(List.of(0, 200, 400), server.issueStarts);
         }
@@ -247,7 +247,7 @@ class AviatorSSCAuditHelperTest {
     @Test
     void presencePreservesExplicitFilterSetAndFolderWhenNoFilterSetIsAlsoRequested() throws Exception {
         try (var server = new TestSscServer(unprocessedIssue()); var unirest = newUnirest(server)) {
-            assertEquals(AuditableIssuePresence.PRESENT, AviatorSSCAuditHelper.getAuditableIssuePresence(
+            assertEquals(AuditableIssuePresence.PRESENT, getAuditableIssuePresence(
                     unirest, appVersion(), logger(), true, "Default", List.of("High"), false));
             assertTrue(server.getLastIssueQuery().contains("filterset=default-guid"));
             assertTrue(server.getLastIssueQuery().contains("filter=FOLDER:high-guid"));
@@ -260,9 +260,9 @@ class AviatorSSCAuditHelperTest {
         try (var server = new TestSscServer(); var unirest = newUnirest(server)) {
             server.responseOverride = JsonHelper.getObjectMapper().createObjectNode().set("data",
                     JsonHelper.getObjectMapper().createArrayNode());
-            assertEquals(AuditableIssuePresence.UNKNOWN, AviatorSSCAuditHelper.getAuditableIssuePresence(
+            assertEquals(AuditableIssuePresence.UNKNOWN, getAuditableIssuePresence(
                     unirest, appVersion(), logger(), true, null, null, false));
-            assertEquals(-1, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(-1, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, false));
         }
     }
@@ -273,10 +273,10 @@ class AviatorSSCAuditHelperTest {
         Arrays.fill(issues, humanAuditedIssue());
         try (var server = new TestSscServer(issues); var unirest = newUnirest(server)) {
             server.reportedCount = 201L;
-            assertEquals(AuditableIssuePresence.UNKNOWN, AviatorSSCAuditHelper.getAuditableIssuePresence(
+            assertEquals(AuditableIssuePresence.UNKNOWN, getAuditableIssuePresence(
                     unirest, appVersion(), logger(), true, null, null, true));
             assertEquals(List.of(0, 200), server.issueStarts);
-            assertEquals(-1, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(-1, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, true));
         }
     }
@@ -285,7 +285,7 @@ class AviatorSSCAuditHelperTest {
     void invalidIssueDataIsUnknownRatherThanAnEmptyResult() throws Exception {
         try (var server = new TestSscServer(); var unirest = newUnirest(server)) {
             server.responseOverride = JsonHelper.getObjectMapper().createObjectNode().put("count", 0).put("data", "invalid");
-            assertEquals(AuditableIssuePresence.UNKNOWN, AviatorSSCAuditHelper.getAuditableIssuePresence(
+            assertEquals(AuditableIssuePresence.UNKNOWN, getAuditableIssuePresence(
                     unirest, appVersion(), logger(), true, null, null, false));
         }
     }
@@ -295,9 +295,9 @@ class AviatorSSCAuditHelperTest {
         try (var server = new TestSscServer(); var unirest = newUnirest(server)) {
             server.responseOverride = JsonHelper.getObjectMapper().createObjectNode().put("count", 0).put("responseCode", 400);
             server.responseOverride.putArray("data");
-            assertEquals(AuditableIssuePresence.UNKNOWN, AviatorSSCAuditHelper.getAuditableIssuePresence(
+            assertEquals(AuditableIssuePresence.UNKNOWN, getAuditableIssuePresence(
                     unirest, appVersion(), logger(), true, null, null, false));
-            assertEquals(-1, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(-1, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, false));
         }
     }
@@ -306,9 +306,9 @@ class AviatorSSCAuditHelperTest {
     void httpFailurePreservesUnknownCountFallback() throws Exception {
         try (var server = new TestSscServer(); var unirest = newUnirest(server)) {
             server.responseStatus = 400;
-            assertEquals(AuditableIssuePresence.UNKNOWN, AviatorSSCAuditHelper.getAuditableIssuePresence(
+            assertEquals(AuditableIssuePresence.UNKNOWN, getAuditableIssuePresence(
                     unirest, appVersion(), logger(), true, null, null, false));
-            assertEquals(-1, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(-1, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, false));
         }
     }
@@ -321,7 +321,7 @@ class AviatorSSCAuditHelperTest {
             server.tagSelectorsAvailable = true;
             server.respectVisibility = true;
 
-            assertEquals(2, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(2, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, false));
             assertEquals(5, server.issueRequestCount);
             assertEquals(List.of(0, 0, 0, 0, 0), server.issueStarts);
@@ -340,9 +340,9 @@ class AviatorSSCAuditHelperTest {
         Arrays.fill(issues, 217, 221, processedWithAnalysisIssue().put("suppressed", true));
         try (var server = new TestSscServer(issues); var unirest = newUnirest(server)) {
             server.tagSelectorsAvailable = true;
-            assertEquals(171, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(171, getAuditableIssueCount(
                     unirest, appVersion(), logger(), false, null, null, false));
-            assertEquals(217, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(217, getAuditableIssueCount(
                     unirest, appVersion(), logger(), false, null, null, true));
             assertEquals(9, server.issueRequestCount);
             assertTrue(server.issueQueries.stream().allMatch(q -> q.contains("filterset=default-guid")));
@@ -361,7 +361,7 @@ class AviatorSSCAuditHelperTest {
             server.countByFilter.put(statusFilter(""), 1_000_000L);
             server.countByFilter.put(statusFilter("0"), 1_000_000L);
 
-            assertEquals(1_000_000L, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(1_000_000L, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, false));
             assertEquals(5, server.issueRequestCount);
             assertTrue(server.issueQueries.stream().allMatch(q -> q.contains("limit=1")));
@@ -376,7 +376,7 @@ class AviatorSSCAuditHelperTest {
             server.addSuppressedControl();
             server.countByFilter.put("", 1_000_000L);
             server.countByFilter.put(statusFilter("0"), 1_000_000L);
-            assertEquals(AuditableIssuePresence.NONE, AviatorSSCAuditHelper.getAuditableIssuePresence(
+            assertEquals(AuditableIssuePresence.NONE, getAuditableIssuePresence(
                     unirest, appVersion(), logger(), true, null, null, false));
             assertEquals(6, server.issueRequestCount);
             assertTrue(server.issueStarts.stream().allMatch(start -> start == 0));
@@ -393,7 +393,7 @@ class AviatorSSCAuditHelperTest {
             server.countByFilter.put("", 1_000_000L);
             server.countByFilter.put(statusFilter(""), 1L);
             server.countByFilter.put(statusFilter("0"), 999_999L);
-            assertEquals(AuditableIssuePresence.PRESENT, AviatorSSCAuditHelper.getAuditableIssuePresence(
+            assertEquals(AuditableIssuePresence.PRESENT, getAuditableIssuePresence(
                     unirest, appVersion(), logger(), true, null, null, false));
             assertEquals(6, server.issueRequestCount);
             assertTrue(server.issueStarts.stream().allMatch(start -> start == 0));
@@ -410,7 +410,7 @@ class AviatorSSCAuditHelperTest {
             server.addSuppressedControl();
             server.ignoreTagFilters = true;
 
-            assertEquals(1, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(1, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, false));
             assertTrue(server.issueQueries.stream().anyMatch(q -> q.contains("limit=200") && q.contains("start=400")));
         }
@@ -424,7 +424,7 @@ class AviatorSSCAuditHelperTest {
             server.addSuppressedControl();
             server.countByFilter.put(statusFilter("0"), 2L);
 
-            assertEquals(1, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(1, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, false));
             assertTrue(server.getLastIssueQuery().contains("limit=200"));
         }
@@ -436,7 +436,7 @@ class AviatorSSCAuditHelperTest {
                 var unirest = newUnirest(server)) {
             server.tagSelectorsAvailable = true;
             server.ignoreSuppressionFlag = true;
-            assertEquals(1, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(1, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, false));
             assertTrue(server.getLastIssueQuery().contains("limit=200"));
         }
@@ -447,7 +447,7 @@ class AviatorSSCAuditHelperTest {
         try (var server = new TestSscServer(unprocessedIssue(), unprocessedIssue().put("suppressed", true));
                 var unirest = newUnirest(server)) {
             server.tagSelectorsAvailable = true;
-            long optimized = AviatorSSCAuditHelper.getAuditableIssueCount(
+            long optimized = getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, false);
             assertEquals(1, optimized);
             assertEquals(5, server.issueRequestCount);
@@ -455,7 +455,7 @@ class AviatorSSCAuditHelperTest {
                     .allMatch(q -> q.contains("showsuppressed=false")));
 
             server.tagSelectorsAvailable = false;
-            assertEquals(optimized, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(optimized, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, false));
         }
     }
@@ -467,7 +467,7 @@ class AviatorSSCAuditHelperTest {
         try (var server = new TestSscServer(unprocessedIssue(), suppressed);
                 var unirest = newUnirest(server)) {
             server.tagSelectorsAvailable = true;
-            long optimized = AviatorSSCAuditHelper.getAuditableIssueCount(
+            long optimized = getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, true);
             assertEquals(1, optimized);
             assertEquals(4, server.issueRequestCount);
@@ -475,7 +475,7 @@ class AviatorSSCAuditHelperTest {
                     .allMatch(q -> q.contains("showsuppressed=false")));
 
             server.tagSelectorsAvailable = false;
-            assertEquals(optimized, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(optimized, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, true));
         }
     }
@@ -487,7 +487,7 @@ class AviatorSSCAuditHelperTest {
             server.tagSelectorsAvailable = true;
             server.rejectSuppressionFlag = true;
             for (boolean force : List.of(false, true)) {
-                assertEquals(1, AviatorSSCAuditHelper.getAuditableIssueCount(
+                assertEquals(1, getAuditableIssueCount(
                         unirest, appVersion(), logger(), true, null, null, force));
                 assertTrue(server.getLastIssueQuery().contains("limit=200"));
                 assertFalse(server.getLastIssueQuery().contains("showsuppressed"));
@@ -501,7 +501,7 @@ class AviatorSSCAuditHelperTest {
             server.tagSelectorsAvailable = true;
             server.addSuppressedControl();
             server.rejectTagFilters = true;
-            assertEquals(1, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(1, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, false));
             assertTrue(server.getLastIssueQuery().contains("limit=200"));
         }
@@ -513,7 +513,7 @@ class AviatorSSCAuditHelperTest {
                 var unirest = newUnirest(server)) {
             server.tagSelectorsAvailable = true;
             server.addSuppressedControl();
-            assertEquals(3, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(3, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, true));
             assertEquals(4, server.issueRequestCount);
             assertTrue(server.getLastIssueQuery().contains("q=audited:true"));
@@ -527,7 +527,7 @@ class AviatorSSCAuditHelperTest {
                 var unirest = newUnirest(server)) {
             server.tagSelectorsAvailable = true;
             server.addSuppressedControl();
-            assertEquals(3, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(3, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, true));
             assertEquals(5, server.issueRequestCount);
             assertTrue(server.getLastIssueQuery().contains("limit=200"));
@@ -541,7 +541,7 @@ class AviatorSSCAuditHelperTest {
             server.tagSelectorsAvailable = true;
             server.addSuppressedControl();
             server.countByFilter.put("", 1_000_000L);
-            assertEquals(1_000_000L, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(1_000_000L, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, true));
             assertEquals(4, server.issueRequestCount);
         }
@@ -554,7 +554,7 @@ class AviatorSSCAuditHelperTest {
             server.tagSelectorsAvailable = true;
             server.addSuppressedControl();
             server.ignoreTagFilters = true;
-            assertEquals(2, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(2, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, true));
             assertTrue(server.getLastIssueQuery().contains("limit=200"));
         }
@@ -564,7 +564,7 @@ class AviatorSSCAuditHelperTest {
     void folderCountsRetainExistingPaginationAndQuerySyntax() throws Exception {
         try (var server = new TestSscServer(unprocessedIssue()); var unirest = newUnirest(server)) {
             server.tagSelectorsAvailable = true;
-            assertEquals(1, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(1, getAuditableIssueCount(
                     unirest, appVersion(), logger(), false, "Default", List.of("High"), false));
             assertEquals(1, server.issueRequestCount);
             assertEquals(0, server.selectorSetRequestCount);
@@ -587,7 +587,7 @@ class AviatorSSCAuditHelperTest {
             server.tagSelectorsAvailable = true;
             server.ignoreSuppressionFlag = true;
             server.respectVisibility = defaultExcludesSuppressed;
-            assertEquals(1L, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(1L, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, force));
             assertEquals(!defaultExcludesSuppressed, server.getLastIssueQuery().contains("limit=200"));
         }
@@ -601,7 +601,7 @@ class AviatorSSCAuditHelperTest {
         var rows = suppressedFirst ? new ObjectNode[] { suppressed, eligible } : new ObjectNode[] { eligible, suppressed };
         try (var server = new TestSscServer(rows); var unirest = newUnirest(server)) {
             server.tagSelectorsAvailable = true;
-            assertEquals(1L, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(1L, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, force));
             assertFalse(server.getLastIssueQuery().contains("limit=200"));
         }
@@ -613,7 +613,7 @@ class AviatorSSCAuditHelperTest {
         ObjectNode[] rows = emptyVersion ? new ObjectNode[0] : new ObjectNode[] { unprocessedIssue() };
         try (var server = new TestSscServer(rows); var unirest = newUnirest(server)) {
             server.tagSelectorsAvailable = true;
-            assertEquals(emptyVersion ? 0L : 1L, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(emptyVersion ? 0L : 1L, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, force));
             assertTrue(server.getLastIssueQuery().contains("limit=200"));
         }
@@ -627,7 +627,7 @@ class AviatorSSCAuditHelperTest {
             server.tagSelectorsAvailable = true;
             server.ignoreSuppressionQuery = ignoreQuery;
             server.rejectSuppressionQuery = !ignoreQuery;
-            assertEquals(1L, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(1L, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, force));
             assertTrue(server.getLastIssueQuery().contains("limit=200"));
         }
@@ -645,9 +645,9 @@ class AviatorSSCAuditHelperTest {
                 ((ArrayNode) response.get("data")).add(unprocessedIssue().put("id", index + 1));
             }
             server.responseOverride = response;
-            assertEquals(AuditableIssuePresence.UNKNOWN, AviatorSSCAuditHelper.getAuditableIssuePresence(
+            assertEquals(AuditableIssuePresence.UNKNOWN, getAuditableIssuePresence(
                     unirest, appVersion(), logger(), true, null, null, false));
-            assertEquals(-1L, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(-1L, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, false));
         }
     }
@@ -660,7 +660,7 @@ class AviatorSSCAuditHelperTest {
             server.addSuppressedControl();
             server.countByFilter.put("", Long.MAX_VALUE);
             server.countByFilter.put(statusFilter(""), Long.MAX_VALUE);
-            assertEquals(Long.MAX_VALUE, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(Long.MAX_VALUE, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, force));
             assertEquals(force ? 4 : 5, server.issueRequestCount);
         }
@@ -678,15 +678,28 @@ class AviatorSSCAuditHelperTest {
                 rows.add(unprocessedIssue());
             }
             server.responsesByStart.put(1, next);
-            assertEquals(AuditableIssuePresence.UNKNOWN, AviatorSSCAuditHelper.getAuditableIssuePresence(
+            assertEquals(AuditableIssuePresence.UNKNOWN, getAuditableIssuePresence(
                     unirest, appVersion(), logger(), true, null, null, true));
-            assertEquals(-1L, AviatorSSCAuditHelper.getAuditableIssueCount(
+            assertEquals(-1L, getAuditableIssueCount(
                     unirest, appVersion(), logger(), true, null, null, true));
         }
     }
 
-    private static String statusFilter(String index) {
-        return "CUSTOMTAG[" + AviatorSSCTagDefs.AVIATOR_STATUS_TAG.getGuid() + "]:" + index;
+    private static long getAuditableIssueCount(UnirestInstance unirest, SSCAppVersionDescriptor av,
+            AviatorLoggerImpl logger, boolean noFilterSet, String filterSetTitleOrId,
+            List<String> folderNames, boolean forceReaudit) {
+        return AviatorSSCAuditHelper.getAuditableIssueCount(unirest, av, logger, noFilterSet, filterSetTitleOrId,
+                folderNames, forceReaudit, Constants.ANALYSIS_TAG_ID, Constants.ANALYSIS_TAG_ID);
+    }
+
+    private static AuditableIssuePresence getAuditableIssuePresence(UnirestInstance unirest, SSCAppVersionDescriptor av,
+            AviatorLoggerImpl logger, boolean noFilterSet, String filterSetTitleOrId,
+            List<String> folderNames, boolean forceReaudit) {
+        return AviatorSSCAuditHelper.getAuditableIssuePresence(unirest, av, logger, noFilterSet, filterSetTitleOrId,
+                folderNames, forceReaudit, Constants.ANALYSIS_TAG_ID, Constants.ANALYSIS_TAG_ID);
+    }
+
+    private static String statusFilter(String index) {        return "CUSTOMTAG[" + AviatorSSCTagDefs.AVIATOR_STATUS_TAG.getGuid() + "]:" + index;
     }
 
     private static SSCAppVersionDescriptor appVersion() {

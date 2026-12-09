@@ -58,17 +58,6 @@ public final class AviatorSSCTagValidator {
      * Resolves assigned version metadata, never a tag name or the fixed Analysis GUID.
      * Older responses without primaryTag flags may expose masterAttrGuid on the version DTO.
      */
-    public static String requirePrimaryTag(UnirestInstance unirest, String versionId) {
-        ArrayNode tags;
-        try {
-            tags = fetchCustomTags(unirest, versionId);
-        } catch (RuntimeException e) {
-            throw new AviatorSimpleException("Cannot determine the current SSC application version primary tag; "
-                    + "no audit performed. Verify access to the version's custom tags", e);
-        }
-        return requirePrimaryTag(unirest, versionId, tags);
-    }
-
     public static String requirePrimaryTag(UnirestInstance unirest, String versionId, ArrayNode tags) {
         if (tags == null) {
             throw new AviatorSimpleException("SSC application version primary-tag metadata is unavailable; no audit performed");
@@ -100,18 +89,6 @@ public final class AviatorSSCTagValidator {
             throw new AviatorSimpleException("Cannot determine the current SSC application version primary tag; "
                     + "no audit performed. SSC must expose primaryTag or masterAttrGuid metadata", e);
         }
-    }
-
-    public static void requireValidSastOutput(UnirestInstance unirest, String versionId,
-            String tagId, Set<String> values) {
-        ArrayNode tags;
-        try {
-            tags = fetchCustomTags(unirest, versionId);
-        } catch (RuntimeException e) {
-            throw new AviatorSimpleException("Cannot validate SSC output mapping tag '" + tagId
-                    + "'; verify access to the version's custom tags", e);
-        }
-        requireValidSastOutput(unirest, versionId, tagId, values, tags);
     }
 
     public static void requireValidSastOutput(UnirestInstance unirest, String versionId,
