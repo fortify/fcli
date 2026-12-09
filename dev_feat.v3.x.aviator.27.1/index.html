@@ -1,6 +1,6 @@
 ---
 title: 'Fortify CLI (fcli) Installation &amp; Usage'
-fcli_version: 0.20261208.101608-dev_feat.v3.x.aviator.27.1
+fcli_version: 0.20261209.051030-dev_feat.v3.x.aviator.27.1
 ---
 
 <!DOCTYPE html>
@@ -17,13 +17,13 @@ fcli_version: 0.20261208.101608-dev_feat.v3.x.aviator.27.1
 </head>
 <body class="article toc2 toc-left">
 
-{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261208.101608-dev_feat.v3.x.aviator.27.1" %}
+{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261209.051030-dev_feat.v3.x.aviator.27.1" %}
 
 
 <div id="header">
 <h1>Fortify CLI (fcli) Installation &amp; Usage</h1>
 <div class="details">
-<span id="revnumber">version 0.20261208.101608-dev_feat.v3.x.aviator.27.1</span>
+<span id="revnumber">version 0.20261209.051030-dev_feat.v3.x.aviator.27.1</span>
 </div>
 <div id="toc" class="toc2">
 <div id="toctitle">Table of Contents</div>
@@ -796,15 +796,19 @@ custom fcli actions. Please see the <a href="../migration-v2.x-v3.x.html">migrat
 <div class="sect2">
 <h3 id="_log_file"><a class="anchor" href="#_log_file"></a>--log-file</h3>
 <div class="paragraph">
-<p>This option can be used on every fcli (sub-)command to specify the file to which to output log data. If not specified, currently no log data will be written, although future versions may specify a default log file
-location in the fcli data folder.</p>
+<p>This option can be used on every fcli (sub-)command to specify the file to which to output log data. If specified without
+<code>--log-level</code> or <code>--debug</code>, the file receives INFO and higher-level events. If omitted, no file is written unless
+<code>--log-level</code> or <code>--debug</code> enables file logging; in that case, the default file is <code>fcli.log</code> in the current working directory.</p>
 </div>
 </div>
 <div class="sect2">
 <h3 id="_log_level"><a class="anchor" href="#_log_level"></a>--log-level</h3>
 <div class="paragraph">
-<p>This option can be used on every fcli (sub-)command to specify the fcli log level; see the help output for a list of allowed levels. Note that this option also requires the <code>--log-file</code> option to be specified,
-otherwise no log will be written.</p>
+<p>This option can be used on every fcli (sub-)command to set the minimum level written to the log file; see the help output
+for a list of allowed levels. It does not change the console threshold: WARN and ERROR events continue to be shown on
+stderr. If no <code>--log-file</code> is specified, the file is written to <code>fcli.log</code> in the current working directory.
+<code>--debug</code> selects TRACE only when no explicit <code>--log-level</code> is supplied. The default file level is INFO when
+<code>--log-file</code> is specified without <code>--log-level</code> or <code>--debug</code>; <code>--log-level NONE</code> disables file logging.</p>
 </div>
 </div>
 <div class="sect2">
@@ -1388,7 +1392,7 @@ If a server&#8217;s CA is trusted only through Keychain, use the fcli JAR or con
 <div class="sect2">
 <h3 id="_fcli_data_storage"><a class="anchor" href="#_fcli_data_storage"></a>Fcli Data Storage</h3>
 <div class="paragraph">
-<p>By default, fcli stores configuration and state data like session files (see <a href="#_session_management">Session Management</a>), fcli variable contents (see <a href="#_fcli_variables">Fcli Variables</a>) and proxy settings in its data folder. Future versions of fcli may also automatically generated log files in this data directory, if no <code>--log-file</code> option is provided.</p>
+<p>By default, fcli stores configuration and state data like session files (see <a href="#_session_management">Session Management</a>), fcli variable contents (see <a href="#_fcli_variables">Fcli Variables</a>) and proxy settings in its data folder. When neither <code>--log-file</code> nor <code>--log-level</code>/<code>--debug</code> is specified, no log file is written; an explicit level without a file path writes <code>fcli.log</code> in the current working directory.</p>
 </div>
 <div class="paragraph">
 <p>The locations of these files can be controlled through the following environment variables:</p>
@@ -1881,8 +1885,8 @@ may experience any of the following behavior:</p>
 </div>
 <div id="footer">
 <div id="footer-text">
-Version 0.20261208.101608-dev_feat.v3.x.aviator.27.1<br>
-Last updated 2026-12-08 10:20:04 UTC
+Version 0.20261209.051030-dev_feat.v3.x.aviator.27.1<br>
+Last updated 2026-12-09 05:14:50 UTC
 </div>
 </div>
 </body>
