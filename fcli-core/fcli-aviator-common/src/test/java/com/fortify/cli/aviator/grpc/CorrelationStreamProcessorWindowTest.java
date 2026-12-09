@@ -25,6 +25,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -70,6 +71,7 @@ class CorrelationStreamProcessorWindowTest {
     private final AtomicInteger busyStreamStartsRemaining = new AtomicInteger();
     private final AtomicInteger flowControlInits = new AtomicInteger();
     private volatile long busyStartRetryAfterMs = 50;
+    private volatile boolean omitValidationDecision;
     private Server server;
     private ManagedChannel channel;
 
@@ -167,11 +169,34 @@ class CorrelationStreamProcessorWindowTest {
         assertTrue(ex.getCause().getMessage().contains("Internal server error"));
     }
 
+    @Test
+    void noDecisionResponsesAreFailuresNotPersistedRejectionsOnNormalCompletion() throws Exception {
+        omitValidationDecision = true;
+        var result = process(2);
+        assertEquals(2, result.failedValidationResponses());
+        assertTrue(result.confirmedPairs().isEmpty());
+        assertTrue(result.rejectedPairs().isEmpty());
+    }
+
+    @Test
+    void existingHistorySkipsOnlyTriedPairsAndStillProcessesRemainingFindings() throws Exception {
+        var tried = Set.of("SAST-0::DAST-1", "SAST-2::DAST-1");
+        var result = process(5, tried);
+        assertEquals(3, result.submittedCorrelationRequests());
+        assertEquals(Set.of("SAST-1", "SAST-3", "SAST-4"),
+            result.confirmedPairs().stream().map(CorrelatedPair::sastInstanceId)
+                .collect(Collectors.toSet()));
+    }
+
     private CorrelationResult process(int sastFindings) throws Exception {
+        return process(sastFindings, Set.of());
+    }
+
+    private CorrelationResult process(int sastFindings, Set<String> tried) throws Exception {
         var processor = new CorrelationStreamProcessor(
             null, new NoopLogger(), CorrelationServiceGrpc.newStub(channel), null, 0, 0);
         var config = new CorrelationStreamConfig("t", "app", null, null, null);
-        return processor.processCorrelation(config, List.of(bucket(sastFindings)), "scan-guid")
+        return processor.processCorrelation(config, List.of(bucket(sastFindings)), "scan-guid", tried)
             .get(60, TimeUnit.SECONDS);
     }
 
@@ -227,12 +252,15 @@ class CorrelationStreamProcessorWindowTest {
                                 .addMatches(CorrelationCandidateMatch.newBuilder().setUrl(DAST_URL))).build());
                         case VALIDATION -> handle(message.getValidation().getRequestId(),
                             message.getValidation().getSastFinding().getInstanceId().equals(failValidationForSast),
-                            () -> CorrelationServerMessage.newBuilder().setValidation(CorrelationValidationResponse.newBuilder()
-                                .setRequestId(message.getValidation().getRequestId())
-                                .setSastId(message.getValidation().getSastFinding().getInstanceId())
-                                .setDastId(message.getValidation().getDastIssue().getDastIssueId())
-                                .setStatus("OK")
-                                .setDecision(CorrelationDecision.newBuilder().setConfirmed(true))).build());
+                            () -> {
+                                var validation = CorrelationValidationResponse.newBuilder()
+                                    .setRequestId(message.getValidation().getRequestId())
+                                    .setSastId(message.getValidation().getSastFinding().getInstanceId())
+                                    .setDastId(message.getValidation().getDastIssue().getDastIssueId())
+                                    .setStatus("OK");
+                                if (!omitValidationDecision) validation.setDecision(CorrelationDecision.newBuilder().setConfirmed(true));
+                                return CorrelationServerMessage.newBuilder().setValidation(validation).build();
+                            });
                         default -> { }
                     }
                 }

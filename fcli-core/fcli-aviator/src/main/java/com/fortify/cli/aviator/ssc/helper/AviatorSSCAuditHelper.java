@@ -202,7 +202,9 @@ public final class AviatorSSCAuditHelper {
             result.put("artifactId", upload.artifactId());
         } else {
             result.putNull("artifactId");
-            result.put(IActionCommandResultSupplier.actionFieldName, AUDITED_NOT_UPLOADED);
+            if (!"TIMEOUT".equals(result.path(IActionCommandResultSupplier.actionFieldName).asText())) {
+                result.put(IActionCommandResultSupplier.actionFieldName, AUDITED_NOT_UPLOADED);
+            }
             ObjectNode audit = (ObjectNode) result.path("operation").path("audit");
             var messages = ResourceBundle.getBundle("com.fortify.cli.aviator.i18n.AviatorMessages");
             audit.put("message", String.format(messages.getString("fcli.aviator.ssc.audit.upload.audit-result"),
@@ -211,7 +213,8 @@ public final class AviatorSSCAuditHelper {
     }
 
     public static int getAuditExitCode(JsonNode result) {
-        return AUDITED_NOT_UPLOADED.equals(result.path(IActionCommandResultSupplier.actionFieldName).asText()) ? 1 : 0;
+        String action = result.path(IActionCommandResultSupplier.actionFieldName).asText();
+        return AUDITED_NOT_UPLOADED.equals(action) || "TIMEOUT".equals(action) ? 1 : 0;
     }
 
     private static String getDastAuditMessage(DastAuditFprResult auditResult) {
@@ -223,6 +226,7 @@ public final class AviatorSSCAuditHelper {
                 ? auditResult.message() : "No DAST findings to audit";
             case FAILED -> auditResult.message() != null
                 ? auditResult.message() : "DAST audit failed";
+            case TIMEOUT -> auditResult.message();
         };
     }
 
@@ -259,6 +263,8 @@ public final class AviatorSSCAuditHelper {
      */
     public static String getProgressMessage(FPRAuditResult auditResult) {
         switch (auditResult.getStatus()) {
+            case "TIMEOUT":
+                return auditResult.getMessage();
             case "SKIPPED":
                 if (auditResult.getUpdatedFile() != null && auditResult.getEvidenceBaselines() > 0) {
                     return "Status: Uploading FPR with recorded evidence baselines to SSC";
@@ -551,8 +557,7 @@ public final class AviatorSSCAuditHelper {
     }
 
     private static long issueCountUnavailable(AviatorLoggerImpl logger, String reason) {
-        LOG.warn("SSC issue count unavailable: {}.", reason);
-        logger.progress("WARN: SSC issue count unavailable: %s.", reason);
+        logger.warn("WARN: SSC issue count unavailable: %s.", reason);
         return -1;
     }
 
@@ -823,12 +828,10 @@ public final class AviatorSSCAuditHelper {
                 LOG.info("Application '{}' not found on Aviator server.", appName);
                 return QUOTA_APP_NOT_FOUND;
             }
-            LOG.warn("Failed to retrieve quota for application '{}': {}", appName, e.getMessage());
-            logger.progress("WARN: Aviator quota unavailable for app '%s'.", appName);
+            logger.warn("WARN: Aviator quota unavailable for app '%s': %s", appName, e.getMessage(), e);
             return QUOTA_UNKNOWN;
         } catch (Exception e) {
-            LOG.warn("Failed to retrieve quota for application '{}': {}", appName, e.getMessage());
-            logger.progress("WARN: Aviator quota unavailable for app '%s'.", appName);
+            logger.warn("WARN: Aviator quota unavailable for app '%s': %s", appName, e.getMessage(), e);
             return QUOTA_UNKNOWN;
         }
     }
@@ -846,8 +849,7 @@ public final class AviatorSSCAuditHelper {
                     quota < 0 ? "unlimited" : String.valueOf(quota));
             return quota;
         } catch (Exception e) {
-            LOG.warn("Failed to retrieve default quota: {}", e.getMessage());
-            logger.progress("WARN: Could not retrieve default Aviator quota.");
+            logger.warn("WARN: Could not retrieve default Aviator quota: %s", e.getMessage(), e);
             return QUOTA_UNKNOWN;
         }
     }
@@ -865,9 +867,8 @@ public final class AviatorSSCAuditHelper {
         try {
             return getTopUnauditedCategoriesInternal(unirest, av, logger, topN, forceReaudit);
         } catch (Exception e) {
-            LOG.warn("Failed to retrieve top unaudited categories for {}:{}: {}",
-                av.getApplicationName(), av.getVersionName(), e.getMessage());
-            logger.progress("WARN: Could not retrieve category breakdown from SSC.");
+            logger.warn("WARN: Could not retrieve category breakdown from SSC for %s:%s: %s",
+                av.getApplicationName(), av.getVersionName(), e.getMessage(), e);
             return List.of();
         }
     }

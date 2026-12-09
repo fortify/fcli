@@ -11,8 +11,11 @@
  * without notice.
  */
 package com.fortify.cli.aviator.audit.model;
+
+import java.time.Duration;
 import java.util.List;
 
+import com.fortify.cli.aviator.config.AviatorTimeout;
 import com.fortify.cli.aviator.config.IAviatorLogger;
 import com.fortify.cli.common.fpr.util.FprHandle;
 import com.fortify.cli.common.fpr.utils.ISourceDecoder;
@@ -39,5 +42,6 @@ public class AuditFprOptions {
     @Builder.Default private final boolean forceReaudit = false;
     @Builder.Default private final boolean allIssues = false;
     @Builder.Default private final boolean useLegacySastStatusForRemediation = false;
+    @Builder.Default private final Duration aviatorTimeout = AviatorTimeout.DEFAULT;
     @Builder.Default private final ISourceDecoder sourceDecoder = SourceDecoders.defaults();
 }

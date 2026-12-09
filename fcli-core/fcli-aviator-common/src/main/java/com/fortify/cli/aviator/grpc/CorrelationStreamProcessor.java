@@ -12,6 +12,7 @@
  */
 package com.fortify.cli.aviator.grpc;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -26,6 +27,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.LongSupplier;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -50,6 +52,7 @@ import com.fortify.aviator.grpc.SastCodeLocation;
 import com.fortify.aviator.grpc.SastFindingContext;
 import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 import com.fortify.cli.aviator._common.exception.AviatorTechnicalException;
+import com.fortify.cli.aviator.config.AviatorTimeout;
 import com.fortify.cli.aviator.config.IAviatorLogger;
 import com.fortify.cli.aviator.grpc.CorrelationStreamState.CandidateMatch;
 import com.fortify.cli.aviator.util.Constants;
@@ -85,10 +88,11 @@ public class CorrelationStreamProcessor implements AutoCloseable {
     private final ScheduledExecutorService pingScheduler;
     private final long pingIntervalSeconds;
     private final long defaultTimeoutSeconds;
+    private final Duration streamTimeout;
+    private final LongSupplier nanoTime;
 
-    private RequestHandler<CorrelationClientMessage> requestHandler;
+    private volatile RequestHandler<CorrelationClientMessage> requestHandler;
     private ScheduledFuture<?> pingTask;
-    private final AtomicBoolean isPinging = new AtomicBoolean(false);
 
     private volatile CorrelationStreamState state;
     private CountDownLatch streamLatch;
@@ -98,18 +102,22 @@ public class CorrelationStreamProcessor implements AutoCloseable {
     private Map<String, List<DastIssue>> urlToDastIssues;
     private final Set<String> pendingCorrelationRequestIds = ConcurrentHashMap.newKeySet();
     private final Set<String> pendingValidationRequestIds = ConcurrentHashMap.newKeySet();
+    private final Set<String> completedRequestIds = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<String, String> validationRequestToDastId = new ConcurrentHashMap<>();
     private final RequestSendWindow<CorrelationClientMessage> sendWindow = new RequestSendWindow<>(
         Constants.INITIAL_REQUEST_WINDOW, CorrelationStreamProcessor::requestIdOf);
     private final Map<String, CorrelationClientMessage> requestMessages = new ConcurrentHashMap<>();
     private final Map<String, Integer> serverBusyAttempts = new ConcurrentHashMap<>();
-    private volatile CompletableFuture<CorrelationResult> resultFuture;
+    private volatile StreamDeadline<CorrelationResult> resultFuture;
     private volatile StreamInitializationTimeout initializationTimeout;
     private volatile CorrelationResponseObserver currentObserver;
     private volatile String scanGuid;
     private int busyStartRetryCount;
     private final AtomicBoolean isClosed = new AtomicBoolean(false);
-    private volatile ScheduledFuture<?> busyStartRetryTask;
+    private volatile ScheduledFuture<?> retryTask;
+    private ClientCallStreamObserver<CorrelationClientMessage> activeRequestStream;
+    private boolean rpcCompleted;
+    private final StreamConnectionRecovery recovery;
 
     /**
      * Keys of SAST–DAST pairs that were confirmed or rejected in a previous run.
@@ -124,12 +132,36 @@ public class CorrelationStreamProcessor implements AutoCloseable {
             ScheduledExecutorService pingScheduler,
             long pingIntervalSeconds,
             long defaultTimeoutSeconds) {
+        this(client, logger, asyncStub, pingScheduler, pingIntervalSeconds, defaultTimeoutSeconds, System::nanoTime);
+    }
+
+    CorrelationStreamProcessor(AviatorGrpcClient client, IAviatorLogger logger,
+            CorrelationServiceGrpc.CorrelationServiceStub asyncStub, ScheduledExecutorService pingScheduler,
+            long pingIntervalSeconds, long defaultTimeoutSeconds, LongSupplier nanoTime) {
+        this(client, logger, asyncStub, pingScheduler, pingIntervalSeconds, defaultTimeoutSeconds,
+                AviatorTimeout.DEFAULT, nanoTime);
+    }
+
+    public CorrelationStreamProcessor(AviatorGrpcClient client, IAviatorLogger logger,
+            CorrelationServiceGrpc.CorrelationServiceStub asyncStub, ScheduledExecutorService pingScheduler,
+            long pingIntervalSeconds, long defaultTimeoutSeconds, Duration streamTimeout) {
+        this(client, logger, asyncStub, pingScheduler, pingIntervalSeconds, defaultTimeoutSeconds,
+                streamTimeout, System::nanoTime);
+    }
+
+    CorrelationStreamProcessor(AviatorGrpcClient client, IAviatorLogger logger,
+            CorrelationServiceGrpc.CorrelationServiceStub asyncStub, ScheduledExecutorService pingScheduler,
+            long pingIntervalSeconds, long defaultTimeoutSeconds, Duration streamTimeout, LongSupplier nanoTime) {
         this.client = client;
         this.logger = logger;
         this.asyncStub = asyncStub;
         this.pingScheduler = pingScheduler;
         this.pingIntervalSeconds = pingIntervalSeconds;
         this.defaultTimeoutSeconds = defaultTimeoutSeconds;
+        this.streamTimeout = AviatorTimeout.requirePositive(streamTimeout);
+        this.nanoTime = nanoTime;
+        this.recovery = new StreamConnectionRecovery(pingScheduler, this, nanoTime, () ->
+            resultFuture.completeExceptionally(new AviatorTechnicalException("Correlation connection recovery timed out")));
     }
 
     /**
@@ -143,16 +175,20 @@ public class CorrelationStreamProcessor implements AutoCloseable {
     *                                {@code "sastInstanceId::dastIssueId"}; may be {@code null}
      * @return future that completes with the list of confirmed correlated pairs
      */
-    public CompletableFuture<CorrelationResult> processCorrelation(
+    public synchronized CompletableFuture<CorrelationResult> processCorrelation(
             CorrelationStreamConfig config,
             List<? extends Object> mixedBuckets,
             String scanGuid,
             Set<String> previouslyTriedPairKeys) {
 
+        var resultFuture = new StreamDeadline<CorrelationResult>(
+                streamTimeout, "Aviator correlation", pingScheduler, nanoTime, this);
+        this.resultFuture = resultFuture;
         this.previouslyTriedPairKeys =
             previouslyTriedPairKeys != null ? previouslyTriedPairKeys : Set.of();
         pendingCorrelationRequestIds.clear();
         pendingValidationRequestIds.clear();
+        completedRequestIds.clear();
         validationRequestToDastId.clear();
         sendWindow.clear();
         requestMessages.clear();
@@ -179,11 +215,25 @@ public class CorrelationStreamProcessor implements AutoCloseable {
 
         logger.info("Starting correlation stream — " + workItems.size() + " SAST findings to correlate");
 
-        CompletableFuture<CorrelationResult> resultFuture = new CompletableFuture<>();
-        this.resultFuture = resultFuture;
+        resultFuture.onTimeoutSnapshot(this::createResultSnapshot);
         this.streamLatch = new CountDownLatch(1);
 
-        resultFuture.whenComplete((result, error) -> closeInitializationTimeout());
+        resultFuture.whenComplete((result, error) -> {
+            synchronized (this) {
+                recovery.end();
+                closeInitializationTimeout();
+                stopPingPong();
+                if (retryTask != null) retryTask.cancel(false);
+                currentObserver = null;
+                if (error != null && !rpcCompleted && activeRequestStream != null) {
+                    activeRequestStream.cancel("Correlation run ended", error);
+                }
+                if (requestHandler != null && error != null) requestHandler.abort(error);
+                streamLatch.countDown();
+            }
+        });
+        AviatorGrpcClient.registerStream(pingScheduler, this::close, resultFuture);
+        resultFuture.arm();
         startStream(resultFuture, scanGuid);
 
         return resultFuture;
@@ -213,24 +263,40 @@ public class CorrelationStreamProcessor implements AutoCloseable {
 
     // ─── Stream lifecycle ──────────────────────────────────────────────
 
-    private void startStream(CompletableFuture<CorrelationResult> resultFuture, String scanGuid) {
+    private synchronized void startStream(CompletableFuture<CorrelationResult> resultFuture, String scanGuid) {
+        if (isClosed.get() || !this.resultFuture.isActive() || recovery.expireIfOverdue()) return;
+        rpcCompleted = false;
+        activeRequestStream = null;
         var attemptHandler = new RequestHandler<CorrelationClientMessage>(state.streamId);
         requestHandler = attemptHandler;
         state.isStreamInitialized = false;
-        // One timeout per attempt: a stream re-opened after SERVER_BUSY gets its own countdown.
-        var attemptTimeout = new StreamInitializationTimeout(pingScheduler,
-            () -> attemptHandler.sendError(StreamInitializationTimeout.expiredError("Correlation")));
+        var attemptTimeout = new StreamInitializationTimeout(pingScheduler, () -> {
+            synchronized (this) {
+                if (attemptHandler != requestHandler || currentObserver == null || resultFuture.isDone()) return;
+                handleStreamError(StreamInitializationTimeout.expiredError("Correlation"), recovery.active());
+            }
+        });
         initializationTimeout = attemptTimeout;
         var observer = new CorrelationResponseObserver(resultFuture, scanGuid);
         currentObserver = observer;
+        attemptHandler.getSendFailure().thenAcceptAsync(error -> {
+            synchronized (this) {
+                if (observer == currentObserver && !resultFuture.isDone()) handleStreamError(error);
+            }
+        });
+        try {
+            StreamObserver<CorrelationClientMessage> requestObserver = asyncStub.processCorrelationStream(observer);
+            if (observer != currentObserver || resultFuture.isDone()) return;
+            requestHandler.initialize(requestObserver);
+            startPingPong();
+            sendInit();
+            attemptTimeout.arm();
+        } catch (RuntimeException error) {
+            handleStreamError(error);
+        }
+    }
 
-        StreamObserver<CorrelationClientMessage> requestObserver =
-            asyncStub.processCorrelationStream(observer);
-
-        requestHandler.initialize(requestObserver);
-        startPingPong();
-
-        // Send init message
+    private void sendInit() {
         var initReq = CorrelationStreamInitRequest.newBuilder()
             .setToken(state.token)
             .setApplicationName(state.applicationName != null ? state.applicationName : "")
@@ -251,10 +317,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
             initReq.setSscApplicationVersion(state.sscApplicationVersion);
         }
 
-        requestHandler.sendRequest(
-            CorrelationClientMessage.newBuilder().setInit(initReq.build()).build()
-        );
-        attemptTimeout.arm();
+        sendRequest(CorrelationClientMessage.newBuilder().setInit(initReq.build()).build());
     }
 
     private void closeInitializationTimeout() {
@@ -270,6 +333,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
 
         List<CorrelationClientMessage> messages = new ArrayList<>(correlationWorkItems.size());
         for (var item : correlationWorkItems) {
+            if (!resultFuture.isActive()) return;
             var req = buildCorrelationRequest(state.streamId, item);
             pendingCorrelationRequestIds.add(req.getRequestId());
             messages.add(CorrelationClientMessage.newBuilder().setCorrelation(req).build());
@@ -299,6 +363,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
         logger.info("Sending " + validationItems.size() + " validation requests...");
         List<CorrelationClientMessage> messages = new ArrayList<>(validationItems.size());
         for (var item : validationItems) {
+            if (!resultFuture.isActive()) return;
             var req = buildValidationRequest(state.streamId, item);
             pendingValidationRequestIds.add(req.getRequestId());
             validationRequestToDastId.put(req.getRequestId(),
@@ -327,11 +392,12 @@ public class CorrelationStreamProcessor implements AutoCloseable {
     /** Sends queued requests while the in-flight window has free slots. */
     private void sendQueuedRequests() {
         var currentFuture = resultFuture;
-        if (requestHandler == null || requestHandler.isCompleted() || currentFuture == null || currentFuture.isDone()) {
+        if (!state.isStreamInitialized || currentObserver == null || requestHandler == null
+                || requestHandler.isCompleted() || currentFuture == null || currentFuture.isDone()) {
             return;
         }
         for (var message : sendWindow.drainSendable()) {
-            requestHandler.sendRequest(message);
+            sendRequest(message);
             if (message.getRequestTypeCase() == CorrelationClientMessage.RequestTypeCase.CORRELATION) {
                 state.sentCorrelations.incrementAndGet();
             } else {
@@ -342,6 +408,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
 
     /** Marks a request as finished: frees its window slot and drops its retry state. */
     private void completeRequest(String requestId) {
+        completedRequestIds.add(requestId);
         requestMessages.remove(requestId);
         serverBusyAttempts.remove(requestId);
         sendWindow.release(requestId);
@@ -367,16 +434,15 @@ public class CorrelationStreamProcessor implements AutoCloseable {
             requestId, delay, attempt, Constants.MAX_RETRIES);
 
         var run = resultFuture;
+        var observer = currentObserver;
         Runnable resend = () -> {
-            if (run != resultFuture || run.isDone() || requestHandler.isCompleted()
-                    || !requestMessages.containsKey(requestId)) return;
-            requestHandler.sendRequest(message);
+            synchronized (this) {
+                if (run != resultFuture || run.isDone() || requestHandler.isCompleted()
+                        || observer != currentObserver || !requestMessages.containsKey(requestId)) return;
+                sendRequest(message);
+            }
         };
-        if (pingScheduler == null) {
-            CompletableFuture.delayedExecutor(delay, TimeUnit.MILLISECONDS).execute(resend);
-        } else {
-            pingScheduler.schedule(resend, delay, TimeUnit.MILLISECONDS);
-        }
+        run.schedule(resend, delay, TimeUnit.MILLISECONDS);
         return true;
     }
 
@@ -395,79 +461,152 @@ public class CorrelationStreamProcessor implements AutoCloseable {
 
         @Override
         public void beforeStart(ClientCallStreamObserver<CorrelationClientMessage> requestStream) {
-            // No special setup needed; RequestHandler manages the stream
+            synchronized (CorrelationStreamProcessor.this) {
+                if (this == currentObserver && !resultFuture.isDone()) activeRequestStream = requestStream;
+                else requestStream.cancel("Correlation attempt retired", null);
+            }
         }
 
         @Override
         public void onNext(CorrelationServerMessage message) {
-            if (this != currentObserver) return;
-            try {
-                switch (message.getResponseTypeCase()) {
-                    case INIT -> handleInitResponse(message.getInit());
-                    case CORRELATION -> handleCorrelationResponse(message.getCorrelation());
-                    case VALIDATION -> handleValidationResponse(message.getValidation(), scanGuid);
-                    case ERROR -> handleErrorResponse(message.getError(), resultFuture);
-                    case PONG -> handlePongResponse(message.getPong());
-                    default -> LOG.warn("Unknown correlation response type: {}", message.getResponseTypeCase());
+            synchronized (CorrelationStreamProcessor.this) {
+                if (this != currentObserver || !CorrelationStreamProcessor.this.resultFuture.isActive()
+                        || recovery.expireIfOverdue()) return;
+                try {
+                    switch (message.getResponseTypeCase()) {
+                        case INIT -> handleInitResponse(message.getInit());
+                        case CORRELATION -> handleCorrelationResponse(message.getCorrelation());
+                        case VALIDATION -> handleValidationResponse(message.getValidation(), scanGuid);
+                        case ERROR -> handleErrorResponse(message.getError(), resultFuture);
+                        case PONG -> handlePongResponse(message.getPong());
+                        default -> logger.warn("Unknown correlation response type: %s", message.getResponseTypeCase());
+                    }
+                } catch (Exception e) {
+                    resultFuture.completeExceptionally(new AviatorTechnicalException("Error handling correlation response", e));
                 }
-            } catch (Exception e) {
-                LOG.error("Error handling correlation response", e);
             }
         }
 
         @Override
         public void onError(Throwable t) {
-            if (this != currentObserver) return;
-            stopPingPong();
-            if (initializationTimeout.isExpired()) {
-                resultFuture.completeExceptionally(StreamInitializationTimeout.expiredError("Correlation"));
-                streamLatch.countDown();
-                return;
+            synchronized (CorrelationStreamProcessor.this) {
+                if (this != currentObserver) return;
+                rpcCompleted = true;
+                stopPingPong();
+                handleStreamError(t);
             }
-            Status status = Status.fromThrowable(t);
-            LOG.error("Correlation stream error: {} - {}", status.getCode(), status.getDescription(), t);
-            resultFuture.completeExceptionally(
-                new AviatorTechnicalException("Correlation stream failed: " + status.getDescription(), t)
-            );
-            streamLatch.countDown();
         }
 
         @Override
         public void onCompleted() {
-            if (this != currentObserver) return;
-            stopPingPong();
-            state.currentPhase = CorrelationStreamState.Phase.COMPLETE;
-            logger.info("Correlation stream completed — " + state.confirmedPairs.size() + " confirmed pairs");
-            if (!resultFuture.isDone()) {
-                resultFuture.complete(createResultSnapshot());
+            synchronized (CorrelationStreamProcessor.this) {
+                if (this != currentObserver) return;
+                rpcCompleted = true;
+                if (!state.isStreamInitialized || !requestMessages.isEmpty()) {
+                    handleStreamError(Status.UNAVAILABLE.withDescription("Correlation stream completed before all responses")
+                        .asRuntimeException());
+                    return;
+                }
+                stopPingPong();
+                state.currentPhase = CorrelationStreamState.Phase.COMPLETE;
+                logger.info("Correlation stream completed — " + state.confirmedPairs.size() + " confirmed pairs");
+                if (!resultFuture.isDone()) resultFuture.complete(createResultSnapshot());
+                streamLatch.countDown();
             }
-            streamLatch.countDown();
         }
     }
 
     // ─── Response handlers ─────────────────────────────────────────────
 
     private void handleInitResponse(CorrelationInitResponse resp) {
+        if (state.isStreamInitialized || recovery.expireIfOverdue()) return;
+        if ("APPLICATION_BUSY".equals(resp.getStatus())) {
+            handleStreamError(new AviatorSimpleException("Application is busy"), true);
+            return;
+        }
         if (!initializationTimeout.initialized()) return;
         LOG.info("Correlation stream initialized. Server stream ID: {}, Reserved quota: {}, Status: {}",
             resp.getServerStreamId(), resp.getReservedQuota(), resp.getStatus());
 
+        if (!"OK".equalsIgnoreCase(resp.getStatus()) && !"SUCCESS".equalsIgnoreCase(resp.getStatus())) {
+            resultFuture.completeExceptionally(new AviatorSimpleException(
+                "Correlation initialization failed: " + resp.getStatusMessage()));
+            return;
+        }
         state.isStreamInitialized = true;
+        recovery.end();
         state.quota = resp.getReservedQuota();
         if (resp.hasRecommendedWindow()) sendWindow.recommend(resp.getRecommendedWindow());
-
-        if (!"OK".equalsIgnoreCase(resp.getStatus()) && !"SUCCESS".equalsIgnoreCase(resp.getStatus())) {
-            LOG.warn("Init response status: {} — {}", resp.getStatus(), resp.getStatusMessage());
+        if (state.currentPhase == CorrelationStreamState.Phase.INIT) {
+            sendCorrelationRequests();
+        } else {
+            sendWindow.clear();
+            List<CorrelationClientMessage> replay = requestMessages.values().stream().map(message ->
+                switch (message.getRequestTypeCase()) {
+                    case CORRELATION -> message.toBuilder().setCorrelation(
+                        message.getCorrelation().toBuilder().setStreamId(state.streamId)).build();
+                    case VALIDATION -> message.toBuilder().setValidation(
+                        message.getValidation().toBuilder().setStreamId(state.streamId)).build();
+                    default -> message;
+                }).toList();
+            enqueueRequests(replay);
+            sendQueuedRequests();
         }
+    }
 
-        // Start sending correlation requests
-        sendCorrelationRequests();
+    private void sendRequest(CorrelationClientMessage message) {
+        if (!resultFuture.isActive()) return;
+        var handler = requestHandler;
+        var observer = currentObserver;
+        handler.sendRequest(message).whenComplete((sent, error) -> {
+            synchronized (this) {
+                if (observer != currentObserver || resultFuture.isDone() || isClosed.get()) return;
+                if (error != null || !Boolean.TRUE.equals(sent)) {
+                    Throwable cause = error != null ? error : handler.getSendFailure().getNow(null);
+                    handleStreamError(cause != null ? cause : Status.UNAVAILABLE
+                        .withDescription("Unable to send correlation request").asRuntimeException());
+                }
+            }
+        });
+    }
+
+    private void handleStreamError(Throwable error) {
+        handleStreamError(error, StreamConnectionRecovery.isRetryable(error));
+    }
+
+    private void handleStreamError(Throwable error, boolean retryable) {
+        if (!resultFuture.isActive() || isClosed.get() || currentObserver == null) return;
+        if (recovery.expireIfOverdue()) return;
+        if (!retryable) {
+            resultFuture.completeExceptionally(error instanceof AviatorSimpleException simple ? simple
+                : new AviatorTechnicalException("Correlation stream failed: " + Status.fromThrowable(error).getDescription(), error));
+            return;
+        }
+        recovery.begin();
+        long delay = recovery.nextDelayMs();
+        logger.warn("WARN: Retrying correlation stream connection after %d ms delay", delay);
+        currentObserver = null;
+        state.isStreamInitialized = false;
+        if (initializationTimeout != null) initializationTimeout.close();
+        stopPingPong();
+        if (requestHandler != null) requestHandler.abort(error);
+        if (!rpcCompleted && activeRequestStream != null) activeRequestStream.cancel("Correlation attempt retired", null);
+        state.streamId = UUID.randomUUID().toString();
+        var run = resultFuture;
+        Runnable restart = () -> {
+            synchronized (this) {
+                if (isClosed.get() || run != resultFuture || run.isDone()) return;
+                startStream(run, scanGuid);
+            }
+        };
+        retryTask = run.schedule(restart, delay, TimeUnit.MILLISECONDS);
     }
 
     private void handleCorrelationResponse(CorrelationResponse resp) {
+        if (!resultFuture.isActive()) return;
         if (resp.hasRecommendedWindow()) sendWindow.recommend(resp.getRecommendedWindow());
         if (!pendingCorrelationRequestIds.remove(resp.getRequestId())) {
-            LOG.warn("Ignoring correlation response for unknown or completed request {}", resp.getRequestId());
+            logger.warn("Ignoring correlation response for unknown or completed request %s", resp.getRequestId());
             return;
         }
         completeRequest(resp.getRequestId());
@@ -509,42 +648,41 @@ public class CorrelationStreamProcessor implements AutoCloseable {
     }
 
     private void handleValidationResponse(CorrelationValidationResponse resp, String scanGuid) {
+        if (!resultFuture.isActive()) return;
         if (resp.hasRecommendedWindow()) sendWindow.recommend(resp.getRecommendedWindow());
-        if (!pendingValidationRequestIds.remove(resp.getRequestId())) {
+        if (!pendingValidationRequestIds.contains(resp.getRequestId())) {
             LOG.warn("Ignoring validation response for unknown or completed request {}", resp.getRequestId());
             return;
         }
+        var request = requestMessages.get(resp.getRequestId());
+        String dastIssueId = findDastIssueIdForValidation(resp);
+        boolean successful = "OK".equalsIgnoreCase(resp.getStatus()) || "SUCCESS".equalsIgnoreCase(resp.getStatus());
+        String expectedDastId = validationRequestToDastId.get(resp.getRequestId());
+        boolean validPair = request != null && request.hasValidation()
+            && resp.getSastId().equals(request.getValidation().getSastFinding().getInstanceId())
+            && !resp.getSastId().isEmpty() && dastIssueId != null && !dastIssueId.isEmpty()
+            && dastIssueId.equals(expectedDastId);
+        if (!resultFuture.isActive()) return;
+        if (successful && resp.hasDecision() && validPair) {
+            var pair = new CorrelatedPair(
+                resp.getSastId(), dastIssueId, scanGuid != null ? scanGuid : "",
+                resp.getDecision().getConfidence(), resp.getDecision().getRationale());
+            if (resp.getDecision().getConfirmed()) {
+                state.confirmedPairs.add(pair);
+            } else {
+                state.rejectedPairs.add(pair);
+            }
+        } else {
+            state.failedValidations.incrementAndGet();
+        }
+        pendingValidationRequestIds.remove(resp.getRequestId());
+        validationRequestToDastId.remove(resp.getRequestId());
         completeRequest(resp.getRequestId());
         int received = state.receivedValidations.incrementAndGet();
         LOG.info("Validation response {}/{} for SAST {}: confirmed={}",
             received, state.totalValidationRequests, resp.getSastId(),
             resp.hasDecision() && resp.getDecision().getConfirmed());
-
         logger.progress("Validating " + received + " of " + state.totalValidationRequests + " correlation candidates");
-
-        String dastIssueId = findDastIssueIdForValidation(resp);
-        if (resp.hasDecision() && resp.getDecision().getConfirmed()) {
-            if (dastIssueId != null) {
-                state.confirmedPairs.add(new CorrelatedPair(
-                    resp.getSastId(),
-                    dastIssueId,
-                    scanGuid != null ? scanGuid : "",
-                    resp.getDecision().getConfidence(),
-                    resp.getDecision().getRationale()
-                ));
-            }
-        } else {
-            // Record rejected pair so the caller can persist it in the SAST FPR
-            if (dastIssueId != null && !dastIssueId.isEmpty()) {
-                state.rejectedPairs.add(new CorrelatedPair(
-                    resp.getSastId(),
-                    dastIssueId,
-                    scanGuid != null ? scanGuid : "",
-                    resp.hasDecision() ? resp.getDecision().getConfidence() : "",
-                    resp.hasDecision() ? resp.getDecision().getRationale() : "rejected"
-                ));
-            }
-        }
         onValidationRequestFinished(received);
     }
 
@@ -565,9 +703,15 @@ public class CorrelationStreamProcessor implements AutoCloseable {
 
     private void handleErrorResponse(CorrelationErrorResponse resp,
                                       CompletableFuture<CorrelationResult> resultFuture) {
+        if (!this.resultFuture.isActive()) return;
         String requestId = resp.getRequestId();
         if (resp.hasRecommendedWindow()) sendWindow.recommend(resp.getRecommendedWindow());
         long retryAfterMs = resp.hasRetryAfterMs() ? resp.getRetryAfterMs() : 0;
+        if (!state.isStreamInitialized && ("APPLICATION_BUSY".equals(resp.getStatus())
+                || recovery.active() && ServerBusyBackoff.isServerBusy(resp.getStatus()))) {
+            handleStreamError(new AviatorSimpleException("Aviator server is busy"), true);
+            return;
+        }
         if (ServerBusyBackoff.isServerBusy(resp.getStatus()) && !state.isStreamInitialized) {
             retryBusyStreamStart(resp.getStatusMessage(), retryAfterMs, resultFuture);
             return;
@@ -594,6 +738,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
             onValidationRequestFinished(received);
             return;
         }
+        if (completedRequestIds.contains(requestId)) return;
         LOG.error("Correlation stream error from server: {} — {}",
             resp.getStatus(), resp.getStatusMessage());
         resultFuture.completeExceptionally(
@@ -624,19 +769,19 @@ public class CorrelationStreamProcessor implements AutoCloseable {
         currentObserver = null;
         closeInitializationTimeout();
         stopPingPong();
+        if (requestHandler != null) requestHandler.abort(new AviatorSimpleException("Aviator server is busy: " + statusMessage));
+        if (!rpcCompleted && activeRequestStream != null) activeRequestStream.cancel("Correlation attempt retired", null);
         long delay = ServerBusyBackoff.streamStartDelayMs(attempt, retryAfterMs);
         logger.info("Aviator server is busy ({}); retrying correlation start in {} ms (attempt {}/{})",
             statusMessage, delay, attempt, Constants.MAX_BUSY_STREAM_START_RETRIES);
         Runnable restart = () -> {
-            // close() may run during the delay; never open a new RPC after that.
-            if (isClosed.get() || resultFuture != this.resultFuture || resultFuture.isDone()) return;
-            startStream(resultFuture, scanGuid);
+            synchronized (this) {
+                // close() may run during the delay; never open a new RPC after that.
+                if (isClosed.get() || resultFuture != this.resultFuture || resultFuture.isDone()) return;
+                startStream(resultFuture, scanGuid);
+            }
         };
-        if (pingScheduler == null) {
-            CompletableFuture.delayedExecutor(delay, TimeUnit.MILLISECONDS).execute(restart);
-        } else {
-            busyStartRetryTask = pingScheduler.schedule(restart, delay, TimeUnit.MILLISECONDS);
-        }
+        retryTask = this.resultFuture.schedule(restart, delay, TimeUnit.MILLISECONDS);
     }
 
     // ─── Ping/pong keepalive ───────────────────────────────────────────
@@ -644,24 +789,20 @@ public class CorrelationStreamProcessor implements AutoCloseable {
     private void startPingPong() {
         if (pingIntervalSeconds <= 0 || pingScheduler == null) return;
 
+        var observer = currentObserver;
         // Fixed delay: a fixed rate would replay every missed ping at once after a system sleep.
-        pingTask = pingScheduler.scheduleWithFixedDelay(() -> {
-            if (isPinging.compareAndSet(false, true)) {
-                try {
-                    if (requestHandler != null && requestHandler.isReady()) {
-                        var ping = CorrelationPingRequest.newBuilder()
-                            .setStreamId(state.streamId)
-                            .setTimestamp(System.currentTimeMillis())
-                            .build();
-                        requestHandler.sendRequest(
-                            CorrelationClientMessage.newBuilder().setPing(ping).build()
-                        );
-                    }
-                } finally {
-                    isPinging.set(false);
+        pingTask = resultFuture.track(pingScheduler.scheduleWithFixedDelay(() -> {
+            synchronized (this) {
+                if (observer != currentObserver || resultFuture.isDone() || isClosed.get()) return;
+                if (requestHandler != null && requestHandler.isReady()) {
+                    var ping = CorrelationPingRequest.newBuilder()
+                        .setStreamId(state.streamId)
+                        .setTimestamp(System.currentTimeMillis())
+                        .build();
+                    sendRequest(CorrelationClientMessage.newBuilder().setPing(ping).build());
                 }
             }
-        }, pingIntervalSeconds, pingIntervalSeconds, TimeUnit.SECONDS);
+        }, pingIntervalSeconds, pingIntervalSeconds, TimeUnit.SECONDS));
     }
 
     private void stopPingPong() {
@@ -838,6 +979,7 @@ public class CorrelationStreamProcessor implements AutoCloseable {
         List<ValidationWorkItem> items = new ArrayList<>();
 
         for (CandidateMatch match : state.candidateMatches) {
+            if (!resultFuture.isActive()) return items;
             LOG.debug("Match URL {}", match.url());
 
             List<DastIssue> issues = urlToDastIssues.get(match.url());
@@ -912,14 +1054,10 @@ public class CorrelationStreamProcessor implements AutoCloseable {
     // ─── Cleanup ───────────────────────────────────────────────────────
 
     @Override
-    public void close() {
-        closeInitializationTimeout();
+    public synchronized void close() {
         isClosed.set(true);
-        var retryTask = busyStartRetryTask;
-        if (retryTask != null) retryTask.cancel(false);
-        stopPingPong();
-        if (requestHandler != null && !requestHandler.isCompleted()) {
-            requestHandler.complete();
+        if (resultFuture != null && !resultFuture.isDone()) {
+            resultFuture.completeExceptionally(new AviatorTechnicalException("Correlation stream processor closed"));
         }
     }
 }
