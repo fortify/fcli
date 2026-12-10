@@ -70,3 +70,6 @@ fcli.log
 /ReportTemplateDefAnswerTemplate.y*ml*
 /*.rptdesign
 *.log
+
+# Python bytecode (.github/scripts unit tests)
+__pycache__/

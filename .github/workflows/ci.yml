@@ -2,10 +2,11 @@ name: Build and release
 run-name: "Build and release (${{ github.event_name }})"
 on:
   workflow_dispatch:
+  # Not triggered for release-please PRs to rel/v3.x, as these only update changelog and version
+  # metadata; release commits are built when pushed to rel/v3.x.
   pull_request:
     branches:
       - 'dev/v3.x'
-      - 'rel/v3.x'
       - 'feat/v3.x/aviator/*'
     paths-ignore:
       - '**/*.md'
@@ -31,9 +32,10 @@ on:
       - '.github/skills/**'
       - '.github/agents/**'
 
+# Never cancel rel/** builds, as an interrupted production release would remain in draft state
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/heads/rel/') }}
 
 permissions: read-all
        
@@ -47,17 +49,18 @@ jobs:
   check-duplicate-run:
     uses: fortify/shared-github/.github/workflows/reusable-check-duplicate-run.yml@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
 
+  # On rel/** pushes, release-please (configured through release-please-config.json and
+  # .release-please-manifest.json) either creates a draft GitHub release if a release PR was
+  # merged, or creates/updates the release PR. A GitHub App token is used, so the release PR
+  # triggers pull_request workflows. Draft releases are published by the release job once all
+  # assets have been uploaded. See dev-info.adoc, "Release Process".
   create-release:
     name: create-release
     needs: check-duplicate-run
     if: needs.check-duplicate-run.outputs.should_skip != 'true'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pull-requests: write
-      issues: write
-      packages: write
-      id-token: write
+      contents: read
     outputs:
       release_created: ${{ steps.create_prod_release.outputs.release_created }}
       tag_name: ${{ steps.create_prod_release.outputs.tag_name }}
@@ -66,16 +69,56 @@ jobs:
       minor: ${{ steps.create_prod_release.outputs.minor }}
       patch: ${{ steps.create_prod_release.outputs.patch }}
     steps:
-      - name: Check-out source code
-        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+      - id: app-token
+        if: startsWith(github.ref, 'refs/heads/rel/')
+        uses: fortify/shared-github/actions/3rdparty/actions/create-github-app-token/v3@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
       - name: PROD - Prepare GitHub release
         id: create_prod_release
         uses: fortify/shared-github/actions/3rdparty/googleapis/release-please-action/v5@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
-        if: contains(github.ref, 'refs/heads/rel/')
+        if: startsWith(github.ref, 'refs/heads/rel/')
         with:
+          token: ${{ steps.app-token.outputs.token }}
           skip-github-pull-request: true
           target-branch: ${{ github.ref_name }}
-          release-type: simple
+      # The commits to be released were built and tested on dev/** before promotion, so there's
+      # no need to wait for the build before preparing the release PR.
+      - name: PROD - Prepare release PR
+        if: startsWith(github.ref, 'refs/heads/rel/') && !steps.create_prod_release.outputs.release_created
+        uses: fortify/shared-github/actions/3rdparty/googleapis/release-please-action/v5@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          skip-github-release: true
+          target-branch: ${{ github.ref_name }}
+
+  # Fast-forwards dev/** to the release commit as soon as the release has been created, lifting the
+  # merge freeze for dev/** (see pr-merge.yml) without waiting for release builds. Opens an issue
+  # with instructions if dev/** has moved on.
+  sync-dev:
+    name: Sync dev branch
+    needs: create-release
+    if: needs.create-release.outputs.release_created
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - id: app-token
+        uses: fortify/shared-github/actions/3rdparty/actions/create-github-app-token/v3@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+      - name: Check-out source code
+        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+      - name: Fast-forward dev branch to release commit
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TAG: ${{ needs.create-release.outputs.tag_name }}
+        run: python3 .github/scripts/flow.py sync-dev --branch "$GITHUB_REF_NAME" --sha "$GITHUB_SHA" --tag "$TAG"
 
   build:
     name: Build
@@ -338,6 +381,8 @@ jobs:
   ftest:
     name: Trigger functional tests
     needs: [build, native, combine-artifacts]
+    # GITHUB_TOKEN is read-only for PRs from forks, so we can't trigger functional tests for those
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -381,14 +426,6 @@ jobs:
           path: ./artifacts
           name: combined-artifacts
           
-      - name: PROD - Prepare release PR
-        if: contains(github.ref, 'refs/heads/rel/')
-        uses: fortify/shared-github/actions/3rdparty/googleapis/release-please-action/v5@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
-        with:
-          skip-github-release: true
-          target-branch: ${{ github.ref_name }}
-          release-type: simple
-          
       - name: DEV - Prepare GitHub release 
         if: needs.build.outputs.do_dev_release
         run: |
@@ -411,6 +448,15 @@ jobs:
         run: |
           files=$(find "./artifacts/release-assets" -type f -printf "%p ")
           gh release upload "${RELEASE_TAG}" $files --clobber
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+
+      # Release-please creates production releases as drafts (see release-please-config.json), so
+      # users never see a release without assets
+      - name: PROD - Publish draft release
+        if: needs.build.outputs.do_prod_release
+        run: gh release edit "${RELEASE_TAG}" --draft=false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ needs.build.outputs.release_tag }}

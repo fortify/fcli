@@ -12,12 +12,21 @@ permissions:
   contents: read
   actions: read
 
+# The 'functional-tests' commit status on the tested commit records the outcome of these tests;
+# the 'Release: promote' workflow requires it to be successful. Tests annotated with @KnownFlaky
+# that still fail after retries are reported as warnings and don't fail the tests.
 jobs:
   check-run-id:
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      statuses: write
+    outputs:
+      head_sha: ${{ steps.check.outputs.head_sha }}
 
     steps:
       - name: Validate run-id belongs to this repo
+        id: check
         shell: bash
         run: |
           run_info=$(curl -s -H "Authorization: Bearer ${GITHUB_TOKEN}" -H "Accept: application/vnd.github+json" \
@@ -27,9 +36,19 @@ jobs:
             echo "Provided run id does not belong to this repository; aborting." >&2
             exit 1
           fi
+          echo "head_sha=$(echo "$run_info" | jq -r .head_sha)" >> "$GITHUB_OUTPUT"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN_ID: ${{ inputs.runId }}
+
+      - name: Set pending functional-tests status
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/statuses/${SHA}" -f state=pending -f context=functional-tests \
+            -f description="Running" -f target_url="${URL}" > /dev/null
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.check.outputs.head_sha }}
+          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
   ft-core:
     needs: check-run-id
@@ -96,6 +115,14 @@ jobs:
         if: always()
         shell: bash
         run: mv test.log "test-${{ matrix.os }}-${{ matrix.type }}.log"
+
+      - name: Publish known-flaky test failures
+        if: always() && hashFiles('known-flaky.txt') != ''
+        uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          name: known-flaky-${{ matrix.os }}-${{ matrix.type }}
+          path: known-flaky.txt
+          retention-days: 7
         
       - name: Publish test logs
         if: failure()
@@ -167,6 +194,14 @@ jobs:
         if: always()
         shell: bash
         run: mv test.log "test-${{ matrix.type }}.log"
+
+      - name: Publish known-flaky test failures
+        if: always() && hashFiles('known-flaky.txt') != ''
+        uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          name: known-flaky-${{ matrix.type }}
+          path: known-flaky.txt
+          retention-days: 7
         
       - name: Publish test logs
         if: always()
@@ -177,3 +212,35 @@ jobs:
           retention-days: 2
           
                    
+
+  report-status:
+    name: Report functional test status
+    needs: [check-run-id, ft-core, ft-product]
+    if: always() && needs.check-run-id.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      statuses: write
+    steps:
+      - name: Set functional-tests status
+        shell: bash
+        run: |
+          flaky=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" --paginate \
+            --jq '.artifacts[] | select(.name | startswith("known-flaky-")) | .name' | wc -l)
+          if [ "${CORE_RESULT}" != success ] || [ "${PRODUCT_RESULT}" != success ]; then
+            state=failure; desc="Failed (core: ${CORE_RESULT}, product: ${PRODUCT_RESULT})"
+          elif [ "${flaky}" -gt 0 ]; then
+            state=success; desc="Passed; known-flaky tests failed in ${flaky} job(s), see run"
+            echo "::warning::Known-flaky tests failed in ${flaky} job(s); see known-flaky-* artifacts"
+          else
+            state=success; desc="Passed"
+          fi
+          echo "${desc}"
+          gh api "repos/${GITHUB_REPOSITORY}/statuses/${SHA}" -f state="${state}" -f context=functional-tests \
+            -f description="${desc}" -f target_url="${URL}" > /dev/null
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.check-run-id.outputs.head_sha }}
+          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          CORE_RESULT: ${{ needs.ft-core.result }}
+          PRODUCT_RESULT: ${{ needs.ft-product.result }}

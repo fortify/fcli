@@ -1,6 +1,7 @@
 package com.fortify.cli.ftest.config
 
 import com.fortify.cli.ftest._common.Fcli
+import com.fortify.cli.ftest._common.KnownFlaky
 import com.fortify.cli.ftest._common.spec.FcliBaseSpec
 import com.fortify.cli.ftest._common.spec.Prefix
 
@@ -29,6 +30,7 @@ class ConfigTrustStoreTrustedUrlSpec extends FcliBaseSpec {
         expectPkixFailure(actionRunCommand())
     }
 
+    @KnownFlaky("Depends on external badssl.com availability; fails mostly on native binaries, needs investigation")
     def "trust functionality allows adding and listing trusted urls"() {
         when:
             addTrustedUrl(SELF_SIGNED_URL)

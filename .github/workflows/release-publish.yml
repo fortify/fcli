@@ -1,0 +1,40 @@
+# Publishes a release by merging the open release-please PR for the given rel/** branch, after
+# verifying its checks (changelog override scan). The resulting push creates a draft GitHub
+# release, fast-forwards dev/** to the release commit, builds and uploads release assets, and
+# then publishes the release. See dev-info.adoc, "Release Process".
+name: 'Release: publish'
+run-name: 'Release: publish ${{ inputs.branch }}'
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Release branch
+        default: rel/v3.x
+      override_reason:
+        description: Admins only; publish despite failed requirements, for this reason
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - id: app-token
+        uses: fortify/shared-github/actions/3rdparty/actions/create-github-app-token/v3@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+      - name: Check-out source code
+        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+      - name: Merge release PR
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REL: ${{ inputs.branch }}
+          REASON: ${{ inputs.override_reason }}
+        run: python3 .github/scripts/flow.py publish-release --branch "$REL" --actor "$GITHUB_ACTOR" --override-reason "$REASON"
