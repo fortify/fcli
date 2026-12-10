@@ -36,6 +36,8 @@ import com.fortify.cli.aviator.util.ResourceUtil;
 import com.fortify.cli.common.fpr.Vulnerability;
 import com.fortify.cli.common.fpr.filter.FilterSelection;
 import com.fortify.cli.common.fpr.filter.FilterSetSelector;
+import com.fortify.cli.common.fpr.filter.FilterTemplate;
+import com.fortify.cli.common.fpr.filter.TagDefinition;
 import com.fortify.cli.common.fpr.model.FPRInfo;
 import com.fortify.cli.common.fpr.processor.StreamingFVDLProcessor;
 import com.fortify.cli.common.fpr.util.FprHandle;
@@ -57,6 +59,7 @@ public class AuditFPR {
         // --- STAGE 1: PARSING ---
         ParsedFprData parsedData = prepareAndParseFpr(options.getFprHandle(), sourceDecoder);
         TagMappingConfig tagMappingConfig = loadTagMappingConfig(options.getTagMappingPath());
+        validateSastTags(parsedData.fprInfo.getFilterTemplate(), options.getSscPrimaryTagId(), tagMappingConfig);
         Map<String, String> issueCategoryLookup = tagMappingConfig.requiresCategoryForSuppressionEvaluation()
             ? buildIssueCategoryLookup(parsedData.vulnerabilities)
             : Map.of();
@@ -110,6 +113,31 @@ public class AuditFPR {
         }
 
         return tagMappingConfig.resolveForSast();
+    }
+
+    static void validateSastTags(FilterTemplate template, String sscPrimaryTagId, TagMappingConfig mapping) {
+        String fprPrimaryTagId = template == null ? null : template.getPrimaryTagId();
+        if (sscPrimaryTagId != null && (fprPrimaryTagId == null || !sscPrimaryTagId.equalsIgnoreCase(fprPrimaryTagId))) {
+            throw new AviatorSimpleException("SSC and FPR primary-tag metadata is missing, ambiguous or mismatched; "
+                    + "no audit results written. Download a current FPR after confirming the application's primary tag in SSC");
+        }
+        List<TagDefinition> targets = template == null || template.getTagDefinitions() == null ? List.of()
+                : template.getTagDefinitions().stream()
+                        .filter(tag -> mapping.getTag_id() != null && mapping.getTag_id().equalsIgnoreCase(tag.getId())).toList();
+        if (targets.size() != 1) {
+            throw new AviatorSimpleException("Output mapping tag '" + mapping.getTag_id()
+                    + "' is missing or ambiguous in the FPR; specify a valid --tag-mapping");
+        }
+        TagDefinition target = targets.get(0);
+        if (!"LIST".equalsIgnoreCase(target.getValueType()) && !"TEXT".equalsIgnoreCase(target.getValueType())) {
+            throw new AviatorSimpleException("FPR output tag '" + mapping.getTag_id()
+                    + "' has an unavailable or unsupported value type; output mapping cannot be validated");
+        }
+        if ("LIST".equalsIgnoreCase(target.getValueType())
+                && (target.getValues() == null || !target.getTagValuesAsString().containsAll(mapping.getMappedValues()))) {
+            throw new AviatorSimpleException("Output mapping values are not defined for FPR tag '" + mapping.getTag_id()
+                    + "'; specify a valid --tag-mapping. Results will not be redirected to the primary tag");
+        }
     }
 
     private static Map<String, String> buildIssueCategoryLookup(List<Vulnerability> vulnerabilities) {

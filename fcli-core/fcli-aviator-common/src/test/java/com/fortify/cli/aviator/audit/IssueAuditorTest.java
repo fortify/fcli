@@ -62,6 +62,8 @@ import com.fortify.cli.common.fpr.filter.Filter;
 import com.fortify.cli.common.fpr.filter.FilterSelection;
 import com.fortify.cli.common.fpr.filter.FilterSet;
 import com.fortify.cli.common.fpr.filter.FilterTemplate;
+import com.fortify.cli.common.fpr.filter.PrimaryTag;
+import com.fortify.cli.common.fpr.filter.TagDefinition;
 import com.fortify.cli.common.fpr.model.AuditIssue;
 import com.fortify.cli.common.fpr.model.FPRInfo;
 import com.fortify.cli.common.fpr.model.FVDLMetadata;
@@ -73,6 +75,7 @@ import com.fortify.cli.common.progress.helper.IProgressWriter;
 class IssueAuditorTest {
 
     private static final String TEST_ISSUE_ID = "PROCESSED_ISSUE";
+    private static final String CUSTOM_PRIMARY_TAG_ID = "eff11785-369a-4b8f-9c6a-eb1e388c17b1";
     private static final IAviatorLogger NO_OP_LOGGER = new IAviatorLogger() {
         @Override public void progress(String format, Object... args) {}
         @Override public void info(String format, Object... args) {}
@@ -358,12 +361,150 @@ class IssueAuditorTest {
     }
 
     @Test
-    void forceReauditIncludesProcessedAviatorIssueWithAnalysisTag() throws Exception {
+    void forceReauditPreservesSetTriageWithUnknownWriterDespiteProcessedMarker() throws Exception {
         IssueAuditor auditor = createIssueAuditor(true, false, Map.of(
                 Constants.AVIATOR_STATUS_TAG_ID, Constants.PROCESSED_BY_AVIATOR,
                 Constants.ANALYSIS_TAG_ID, Constants.EXPLOITABLE));
 
+        assertTrue(prepareIssueIds(auditor).isEmpty());
+    }
+
+    @Test
+    void normalAuditPreservesHumanCustomPrimaryValue() throws Exception {
+        IssueAuditor auditor = createIssueAuditor(false, false,
+                Map.of(CUSTOM_PRIMARY_TAG_ID, "Human decision"),
+                Map.of(CUSTOM_PRIMARY_TAG_ID, "analyst.user"), null, customPrimaryTemplate());
+
+        assertTrue(prepareIssueIds(auditor).isEmpty());
+    }
+
+    @Test
+    void forceReauditPreservesHumanCustomPrimaryValueAfterAviator() throws Exception {
+        IssueAuditor auditor = createIssueAuditor(true, false, Map.of(
+                Constants.AVIATOR_STATUS_TAG_ID, Constants.PROCESSED_BY_AVIATOR,
+                CUSTOM_PRIMARY_TAG_ID, "Human decision"),
+                Map.of(CUSTOM_PRIMARY_TAG_ID, "analyst.user"), null, customPrimaryTemplate());
+
+        assertTrue(prepareIssueIds(auditor).isEmpty());
+    }
+
+    @Test
+    void forceReauditSkipsProcessedIssueWithHumanNonprimaryAnalysisValueUnderDefaultMapping() throws Exception {
+        IssueAuditor auditor = createIssueAuditor(true, false, Map.of(
+                Constants.AVIATOR_STATUS_TAG_ID, Constants.PROCESSED_BY_AVIATOR,
+                Constants.ANALYSIS_TAG_ID, "Developer decision"),
+                Map.of(Constants.ANALYSIS_TAG_ID, "analyst.user"), null, customPrimaryTemplate());
+
+        assertTrue(prepareIssueIds(auditor).isEmpty());
+    }
+
+    @Test
+    void forceReauditIncludesProcessedIssueWithHumanNonprimaryAnalysisValueUnderCustomMapping() throws Exception {
+        Path mappingFile = Files.createTempFile("custom-primary-mapping", ".yaml");
+        try {
+            Files.writeString(mappingFile, "tag_id: \"" + CUSTOM_PRIMARY_TAG_ID + "\"\n");
+            IssueAuditor auditor = createIssueAuditor(true, false, Map.of(
+                    Constants.AVIATOR_STATUS_TAG_ID, Constants.PROCESSED_BY_AVIATOR,
+                    Constants.ANALYSIS_TAG_ID, "Developer decision"),
+                    Map.of(Constants.ANALYSIS_TAG_ID, "analyst.user"), mappingFile.toString(), customPrimaryTemplate());
+
+            assertEquals(List.of(TEST_ISSUE_ID), prepareIssueIds(auditor));
+        } finally {
+            Files.deleteIfExists(mappingFile);
+        }
+    }
+
+    @Test
+    void forceReauditPreservesSuppressedCustomPrimaryIssue() throws Exception {
+        IssueAuditor auditor = createIssueAuditor(true, true, Map.of(
+                Constants.AVIATOR_STATUS_TAG_ID, Constants.PROCESSED_BY_AVIATOR),
+                Map.of(), null, customPrimaryTemplate());
+
+        assertTrue(prepareIssueIds(auditor).isEmpty());
+    }
+
+    @Test
+    void forceReauditIncludesFreshCustomPrimaryIssue() throws Exception {
+        IssueAuditor auditor = createIssueAuditor(true, false, Map.of(),
+                Map.of(), null, customPrimaryTemplate());
+
         assertEquals(List.of(TEST_ISSUE_ID), prepareIssueIds(auditor));
+    }
+
+    private FilterTemplate customPrimaryTemplate() {
+        FilterTemplate template = new FilterTemplate();
+        PrimaryTag primaryTag = new PrimaryTag();
+        primaryTag.setPrimaryTagGUID(CUSTOM_PRIMARY_TAG_ID);
+        template.setPrimaryTag(primaryTag);
+        template.setTagDefinitions(new ArrayList<>(List.of(
+                new TagDefinition("Do Not Set", CUSTOM_PRIMARY_TAG_ID, List.of("Human decision"), false),
+                new TagDefinition("Developer Status", Constants.ANALYSIS_TAG_ID, List.of("Developer decision"), false))));
+        return template;
+    }
+
+    @Test
+    void missingPrimaryMetadataConservativelyPreservesHumanCustomTag() throws Exception {
+        FilterTemplate missingPrimaryTemplate = new FilterTemplate();
+        missingPrimaryTemplate.setTagDefinitions(new ArrayList<>());
+        IssueAuditor auditor = createIssueAuditor(true, false, Map.of(
+                Constants.AVIATOR_STATUS_TAG_ID, Constants.PROCESSED_BY_AVIATOR,
+                CUSTOM_PRIMARY_TAG_ID, "Human decision"), Map.of(CUSTOM_PRIMARY_TAG_ID, "analyst.user"), null,
+                missingPrimaryTemplate);
+        assertTrue(prepareIssueIds(auditor).isEmpty());
+    }
+
+    @Test
+    void missingFilterTemplateAllowsConservativeIssuePreparation() throws Exception {
+        IssueAuditor auditor = createIssueAuditor(false, false, Map.of(), Map.of(), null, null);
+        assertEquals(List.of(TEST_ISSUE_ID), prepareIssueIds(auditor));
+    }
+
+    @Test
+    void forceReauditPreservesUnknownCustomPrimaryWriterDespiteProcessedMarker() throws Exception {
+        IssueAuditor auditor = createIssueAuditor(true, false, Map.of(
+                Constants.AVIATOR_STATUS_TAG_ID, Constants.PROCESSED_BY_AVIATOR,
+                CUSTOM_PRIMARY_TAG_ID, "Human decision"), Map.of(), null, customPrimaryTemplate());
+        assertTrue(prepareIssueIds(auditor).isEmpty());
+    }
+
+    @Test
+    void forceReauditIncludesLegacyAviatorNonprimaryAnalysisWithoutMarker() throws Exception {
+        IssueAuditor auditor = createIssueAuditor(true, false,
+                Map.of(Constants.ANALYSIS_TAG_ID, "Developer decision"),
+                Map.of(Constants.ANALYSIS_TAG_ID, Constants.USER_NAME_LEGACY_FORTIFY_AVIATOR), null, customPrimaryTemplate());
+        assertEquals(List.of(TEST_ISSUE_ID), prepareIssueIds(auditor));
+    }
+
+    @Test
+    void normalAuditDoesNotTreatHumanNonprimaryAnalysisAsPrimaryTriage() throws Exception {
+        Path mappingFile = Files.createTempFile("custom-primary-mapping", ".yaml");
+        try {
+            Files.writeString(mappingFile, "tag_id: \"" + CUSTOM_PRIMARY_TAG_ID + "\"\n");
+            IssueAuditor auditor = createIssueAuditor(false, false,
+                    Map.of(Constants.ANALYSIS_TAG_ID, "Developer decision"),
+                    Map.of(Constants.ANALYSIS_TAG_ID, "analyst.user"), mappingFile.toString(), customPrimaryTemplate());
+            assertEquals(List.of(TEST_ISSUE_ID), prepareIssueIds(auditor));
+        } finally {
+            Files.deleteIfExists(mappingFile);
+        }
+    }
+
+    @Test
+    void forceReauditIncludesAviatorWrittenCustomPrimary() throws Exception {
+        IssueAuditor auditor = createIssueAuditor(true, false,
+                Map.of(CUSTOM_PRIMARY_TAG_ID, "Human decision"),
+                Map.of(CUSTOM_PRIMARY_TAG_ID, Constants.USER_NAME), null, customPrimaryTemplate());
+        assertEquals(List.of(TEST_ISSUE_ID), prepareIssueIds(auditor));
+    }
+
+    @Test
+    void deletedAnalysisDoesNotChangeCustomPrimaryProtection() throws Exception {
+        FilterTemplate template = customPrimaryTemplate();
+        template.getTagDefinitions().removeIf(tag -> Constants.ANALYSIS_TAG_ID.equals(tag.getId()));
+        IssueAuditor auditor = createIssueAuditor(true, false,
+                Map.of(CUSTOM_PRIMARY_TAG_ID, "Human decision"),
+                Map.of(CUSTOM_PRIMARY_TAG_ID, "analyst.user"), null, template);
+        assertTrue(prepareIssueIds(auditor).isEmpty());
     }
 
     @Test
@@ -505,9 +646,18 @@ class IssueAuditorTest {
 
     private IssueAuditor createIssueAuditor(boolean forceReaudit, boolean suppressed, Map<String, String> tags,
             Map<String, String> lastTagUsernames, String tagMappingPath) {
-        FPRInfo fprInfo = new FPRInfo(fprHandle);
         FilterTemplate filterTemplate = new FilterTemplate();
-        filterTemplate.setTagDefinitions(new ArrayList<>());
+        PrimaryTag primaryTag = new PrimaryTag();
+        primaryTag.setPrimaryTagGUID(Constants.ANALYSIS_TAG_ID);
+        filterTemplate.setPrimaryTag(primaryTag);
+        filterTemplate.setTagDefinitions(new ArrayList<>(List.of(
+                new TagDefinition("Analysis", Constants.ANALYSIS_TAG_ID, List.of(), false))));
+        return createIssueAuditor(forceReaudit, suppressed, tags, lastTagUsernames, tagMappingPath, filterTemplate);
+    }
+
+    private IssueAuditor createIssueAuditor(boolean forceReaudit, boolean suppressed, Map<String, String> tags,
+            Map<String, String> lastTagUsernames, String tagMappingPath, FilterTemplate filterTemplate) {
+        FPRInfo fprInfo = new FPRInfo(fprHandle);
         fprInfo.setFilterTemplate(filterTemplate);
 
         Vulnerability vulnerability = new Vulnerability();
