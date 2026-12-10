@@ -91,13 +91,13 @@ steps:
   - run.fcli:
       DOWNLOAD_APP_STATE:
         cmd: fcli ssc appversion download-state "${cli.appVersion}" -f "${appStateFile}" --no-include-sources
+        status.check: false
         on.success:
           - var.set:
               fprArg: '--fpr "${appStateFile}"'
         on.fail:
           - log.warn:
-              msg: Failed to download application state for application version '${cli.appVersion}'; FAA scan will run without SAST context.
-              cause: ${lastException}
+              msg: Failed to download application state for application version '${cli.appVersion}'. FAA scan will proceed without SAST or FAA context.
   
   # Run FAA scan with application state FPR if available, otherwise run without SAST context
   - run.fcli:
@@ -109,16 +109,7 @@ steps:
           ${fprArg}
           -o "${cli.faaOutput}"
           ${extraScanOpts}
-        stdout: collect
-        stderr: collect
-        on.success:
-          - out.write:
-              stdout: ${RUN_FAA_SCAN.stdout}
-              stderr: ${RUN_FAA_SCAN.stderr}
         on.fail:
-          - out.write:
-              stdout: ${RUN_FAA_SCAN.stdout}
-              stderr: ${RUN_FAA_SCAN.stderr}
           - throw: FAA Scan failed with errors.
       UPLOAD_SARIF:
         cmd: >

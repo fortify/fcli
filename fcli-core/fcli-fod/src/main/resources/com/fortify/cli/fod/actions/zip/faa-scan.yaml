@@ -87,7 +87,6 @@ steps:
         on.fail:
           - log.warn:
               msg: Unable to download latest SAST FPR for release '${cli.release}'; FAA scan will run without SAST context.
-              cause: ${lastException}
   
   # Run FAA scan with SAST FPR context if available, otherwise run without SAST context
   - run.fcli:
@@ -99,16 +98,7 @@ steps:
           ${fprArg}
           -o "${cli.faaOutput}"
           ${extraScanOpts}
-        stdout: collect
-        stderr: collect
-        on.success:
-          - out.write:
-              stdout: ${RUN_FAA_SCAN.stdout}
-              stderr: ${RUN_FAA_SCAN.stderr}
         on.fail:
-          - out.write:
-              stdout: ${RUN_FAA_SCAN.stdout}
-              stderr: ${RUN_FAA_SCAN.stderr}
           - throw: FAA Scan failed with errors.
       IMPORT_SARIF:
         cmd: >
