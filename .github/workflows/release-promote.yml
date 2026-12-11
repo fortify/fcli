@@ -45,4 +45,4 @@ jobs:
           REASON: ${{ inputs.override_reason }}
         run: >-
           python3 .github/scripts/flow.py promote --branch "$DEV" --sha "$SHA" --actor "$GITHUB_ACTOR"
-          --override-reason "$REASON" --require 'Build and release' --require-status functional-tests
+          --override-reason "$REASON" --require ci.yml --require-status functional-tests

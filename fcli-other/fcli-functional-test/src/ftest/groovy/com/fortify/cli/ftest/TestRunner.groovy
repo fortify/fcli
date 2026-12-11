@@ -54,8 +54,8 @@ public class TestRunner {
                 System.err = log
                 LauncherFactory.create().execute(request, summaryListener, fcliListener);
                 TestExecutionSummary summary = summaryListener.getSummary();
-                new PrintWriter(log).withCloseable { summary.printTo it }
-                new PrintWriter(orgOut).withCloseable { summary.printTo it }
+                printSummary(summary, log)
+                printSummary(summary, orgOut)
                 reportKnownFlakyFailures(log)
                 exitCode = summary.totalFailureCount>0 ? 1 : 0
             } finally {
@@ -81,7 +81,14 @@ public class TestRunner {
             orgOut.println(System.getenv("GITHUB_ACTIONS") ? "::warning title=Known-flaky test failed::"+it : "WARN: "+it)
         }
     }
-    
+
+    // Flush rather than close the writer, as closing would also close the underlying stream
+    private static void printSummary(TestExecutionSummary summary, PrintStream out) {
+        def writer = new PrintWriter(out)
+        summary.printTo writer
+        writer.flush()
+    }
+
     private static void setSystemProperties(String[] args) {
         if ( args!=null ) {
             args.each {

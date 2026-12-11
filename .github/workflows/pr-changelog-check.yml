@@ -27,12 +27,3 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: python3 .github/scripts/flow.py pr-message --pr "$PR_NUMBER"
-
-  script-tests:
-    if: github.event.pull_request.state == 'open' && github.event.action != 'edited'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check-out source code
-        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
-      - name: Run release script unit tests
-        run: python3 -m unittest discover -s .github/scripts -v

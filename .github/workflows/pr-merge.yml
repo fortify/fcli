@@ -49,7 +49,7 @@ jobs:
           COMMAND: ${{ github.event.comment.body }}
           FORCE: ${{ inputs.force && '--force' || '' }}
         # All workflows triggered by pull_request events must pass; add --ignore '<regex>' for
-        # workflows that may temporarily fail
+        # workflow files that may temporarily fail
         run: >-
           python3 .github/scripts/flow.py merge-pr --pr "$PR_NUMBER" --actor "$ACTOR" --command "$COMMAND" $FORCE
-          --require 'PR changelog check' --timeout 3600
+          --require pr-changelog-check.yml --timeout 3600

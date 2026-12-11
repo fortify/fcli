@@ -10,7 +10,7 @@ You edit GitHub Actions workflow files for the fcli repository.
 
 - Main CI: `.github/workflows/ci.yml` — build, native images, release, Docker trigger
 - Functional tests: `.github/workflows/verify-release.yml`
-- PR merge and release workflows: `pr-merge.yml` (`/merge` comments), `pr-changelog-check.yml`, `changelog-guard.yml`, `changelog-override-scan.yml`, `release-promote.yml`, `release-publish.yml`; ci.yml `create-release` and `sync-dev` jobs. Logic lives in `.github/scripts/flow.py` and `changelog.py` (unit tests: `python3 -m unittest discover -s .github/scripts`); keep workflows thin. See the Release Process section in `fcli-other/fcli-doc/src/docs/asciidoc/static/dev-info.adoc`.
+- PR merge and release workflows: `pr-merge.yml` (`/merge` comments), `pr-changelog-check.yml`, `changelog-guard.yml`, `changelog-override-scan.yml`, `release-promote.yml`, `release-publish.yml`, `script-tests.yml`; ci.yml `create-release` and `sync-dev` jobs. Logic lives in `.github/scripts/flow.py` and `changelog.py` (unit tests: `python3 -m unittest discover -s .github/scripts`, run by `script-tests.yml`); keep workflows thin. See the Release Process section in `fcli-other/fcli-doc/src/docs/asciidoc/static/dev-info.adoc`.
 - 3rd-party actions are proxied via `fortify/shared-github/actions/3rdparty/<owner>/<repo>/v<major>@<pin>` (e.g., `fortify/shared-github/actions/3rdparty/googleapis/release-please-action/v5@<pin>`), with `<pin>` being the shared-github commit SHA used by all other workflows (updated by `bump-shared-github.yml`)
 
 ## Build Commands

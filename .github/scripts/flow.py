@@ -149,14 +149,22 @@ def admin_override(errors, actor, reason, what):
 
 # ---- Checks ------------------------------------------------------------------------
 
-def workflow_states(sha, event=None):
-    """State ('success', 'pending' or 'failure') of the most recent run of each workflow for sha."""
+def workflow_file(run):
+    """Workflow file name (like 'ci.yml') of a run. Unlike run names, which may include run-name
+    details like the triggering event, file names identify workflows reliably."""
+    return os.path.basename(run["path"].split("@", 1)[0])
+
+
+def workflow_states(sha, events=None, branch=None):
+    """State ('success', 'pending' or 'failure') of the most recent run of each workflow file for
+    sha, optionally only considering runs for the given events and branch."""
     latest = {}
     for r in gh_list("actions/runs?head_sha=%s&per_page=100" % sha, "workflow_runs"):
-        if event and r["event"] != event:
+        if (events and r["event"] not in events) or (branch and r["head_branch"] != branch):
             continue
-        if r["name"] not in latest or r["created_at"] > latest[r["name"]]["created_at"]:
-            latest[r["name"]] = r
+        name = workflow_file(r)
+        if name not in latest or r["created_at"] > latest[name]["created_at"]:
+            latest[name] = r
     states = {}
     for name, r in latest.items():
         if r["status"] != "completed" or r["conclusion"] == "action_required":
@@ -172,15 +180,15 @@ def status_states(sha):
             for s in gh_json("commits/%s/status" % sha)["statuses"]}
 
 
-def verify_checks(sha, event=None, workflows=(), all_workflows=False, ignore=None, statuses=(),
+def verify_checks(sha, events=None, branch=None, workflows=(), all_workflows=False, ignore=None, statuses=(),
                   timeout=0, on_wait=None):
-    """Require workflow runs (the named ones, or all for the given event except those matching
-    ignore) and commit statuses to have succeeded on sha, waiting up to timeout seconds for
-    pending or missing ones. Returns a list of errors."""
+    """Require workflow runs (the given workflow files, or all for the given events and branch except
+    those matching ignore) and commit statuses to have succeeded on sha, waiting up to timeout
+    seconds for pending or missing ones. Returns a list of errors."""
     ignore_re = re.compile(ignore) if ignore else None
     deadline = time.monotonic() + timeout
     while True:
-        wf = workflow_states(sha, event)
+        wf = workflow_states(sha, events, branch)
         relevant = {n: s for n, s in wf.items() if all_workflows and not (ignore_re and ignore_re.search(n))}
         relevant.update({n: wf.get(n, "missing") for n in workflows})
         if statuses:
@@ -371,7 +379,7 @@ def cmd_merge_pr(a):
         by = reviewer(pr, sha)
         errors = [] if by else ["PR #%s head %s has not been reviewed (approving review or review marker comment)"
                                 % (a.pr, sha[:10])]
-        errors += verify_checks(sha, event="pull_request", workflows=a.require, all_workflows=True,
+        errors += verify_checks(sha, events=("pull_request",), workflows=a.require, all_workflows=True,
                                 ignore=a.ignore, timeout=0 if force else a.timeout,
                                 on_wait=merge_on_wait(a.pr, sha))
         if base.startswith(DEV):
@@ -456,7 +464,10 @@ def cmd_promote(a):
     summary("### Promote `%s` → `%s` at `%s`\nCommits to be released:\n%s" % (dev, rel, sha[:10], code_block(commits)))
     errors = commit_errors(rng)
     errors += override_errors(rng)
-    check_errors = verify_checks(sha, workflows=a.require, statuses=a.require_status)
+    # Only consider dev branch builds; for example a PR from dev into a feature branch may have run
+    # the same workflows on the same commit, but these build the PR merge result
+    check_errors = verify_checks(sha, events=("push", "workflow_dispatch"), branch=dev, workflows=a.require,
+                                 statuses=a.require_status)
     if any("(missing)" in e for e in check_errors):
         # For example after merging a PR that only changes paths ignored by the build workflow
         annotate("notice", "If %s hasn't been built and tested, run the build workflow manually on %s; "
@@ -479,8 +490,8 @@ def cmd_publish_release(a):
         raise Refused("Expected 1 open release PR for %s, found %d" % (rel, len(prs)))
     pr = prs[0]
     summary("### Publish release PR #%s: %s" % (pr["number"], pr["title"]))
-    errors = verify_checks(pr["head"]["sha"], event="pull_request", all_workflows=True, timeout=a.timeout)
-    if not workflow_states(pr["head"]["sha"], "pull_request"):
+    errors = verify_checks(pr["head"]["sha"], events=("pull_request",), all_workflows=True, timeout=a.timeout)
+    if not workflow_states(pr["head"]["sha"], ("pull_request",)):
         errors.append("No pull_request workflows (changelog override scan) ran on release PR #%s" % pr["number"])
     admin_override(errors, a.actor, a.override_reason, "release requirements")
     merge(pr["number"], pr["head"]["sha"], "merge_method=merge")
@@ -568,8 +579,9 @@ def main(argv):
     sp.add_argument("--actor", required=True)
     sp.add_argument("--command", help="PR comment that triggered the merge ('/merge [force]')")
     sp.add_argument("--force", action="store_true", help="admins only; skip review and workflow requirements")
-    sp.add_argument("--require", action="append", default=[], help="workflow that must have run (repeatable)")
-    sp.add_argument("--ignore", help="regex of workflow names that may fail or be pending")
+    sp.add_argument("--require", action="append", default=[],
+                    help="workflow file (like ci.yml) that must have run (repeatable)")
+    sp.add_argument("--ignore", help="regex of workflow file names that may fail or be pending")
     sp.add_argument("--timeout", type=int, default=1800, help="seconds to wait for pending workflows")
     sp = add("check-commits", cmd_check_commits)
     sp.add_argument("--range")
@@ -587,7 +599,8 @@ def main(argv):
         sp.add_argument("--override-reason", help="admins only; turn failed requirements into warnings")
     sp = sub.choices["promote"]
     sp.add_argument("--sha")
-    sp.add_argument("--require", action="append", default=[], help="workflow that must have succeeded (repeatable)")
+    sp.add_argument("--require", action="append", default=[],
+                    help="workflow file (like ci.yml) that must have succeeded (repeatable)")
     sp.add_argument("--require-status", action="append", default=[], help="commit status that must be successful")
     sp.add_argument("--dry-run", action="store_true")
     sub.choices["publish-release"].add_argument("--timeout", type=int, default=600)
