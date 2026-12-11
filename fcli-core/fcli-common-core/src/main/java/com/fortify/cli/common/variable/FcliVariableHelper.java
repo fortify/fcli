@@ -132,16 +132,25 @@ public final class FcliVariableHelper {
     public static final String resolveVariable(String arg) {
         Matcher matcher = variableReferencePattern.matcher(arg);
         if (matcher.matches()) {
-            String variableName = matcher.group(2);
-            String propertyPath = getVariablePropertyPathOrDefault(variableName, matcher.group(3));
-            JsonNode contents = getVariableContents(variableName, true);
-            String value = JsonHelper.evaluateSpelExpression(contents, propertyPath, String.class);
-            if ( value==null ) {
-                throw new FcliSimpleException(String.format("Property path '%s' for variable '%s' resolves to null", propertyPath, variableName));
-            }
+            String value = resolveVariableValue(matcher.group(2), matcher.group(3));
             return matcher.group(1)!=null ? matcher.group(1)+value : value;
         }
         return arg;
+    }
+
+    /**
+     * Get the value of the given stored variable, using the given property path or, if blank,
+     * the default property of the variable.
+     */
+    public static final String resolveVariableValue(String variableName, String propertyPath) {
+        checkVariableName(variableName);
+        String resolvedPropertyPath = getVariablePropertyPathOrDefault(variableName, propertyPath);
+        JsonNode contents = getVariableContents(variableName, true);
+        String value = JsonHelper.evaluateSpelExpression(contents, resolvedPropertyPath, String.class);
+        if ( value==null ) {
+            throw new FcliSimpleException(String.format("Property path '%s' for variable '%s' resolves to null", resolvedPropertyPath, variableName));
+        }
+        return value;
     }
     
     private static final String getVariablePropertyPathOrDefault(String variableName, String propertyPath) {

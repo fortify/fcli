@@ -113,22 +113,26 @@ functions:
       tagMapping: { required: true }
       refresh: { required: true, type: boolean }
       refreshTimeout: { required: true }
-      quotaFlags: { required: true }
+      skipIfExceedingQuota: { required: true, type: boolean }
+      testExceedingQuota: { required: true, type: boolean }
+      defaultQuotaFallback: { required: true, type: boolean }
       folderPriorityOrder: { required: true }
     return: ${run_audit}
     steps:
       - run.fcli:
           run_audit:
-            cmd: aviator ssc audit-sast
-            args:
-              - --av=${args.projectId}
-              - --app=${args.aviatorAppName}
+            cmd:
+              - aviator ssc audit-sast
+              - '--av=${args.projectId}'
+              - '--app=${args.aviatorAppName}'
               - --log-level=INFO
-              - "${#isBlank(args.tagMapping) ? null : '--tag-mapping=' + args.tagMapping}"
-              - --refresh=${args.refresh}
-              - --refresh-timeout=${args.refreshTimeout}
-              - "${#isBlank(args.quotaFlags) ? null : args.quotaFlags.trim().split(' ')}"
-              - "${#isBlank(args.folderPriorityOrder) ? null : '--folder-priority-order=' + args.folderPriorityOrder}"
+              - '${#isBlank(args.tagMapping) ? null : ''--tag-mapping='' + args.tagMapping}'
+              - '--refresh=${args.refresh}'
+              - '--refresh-timeout=${args.refreshTimeout}'
+              - '${args.testExceedingQuota ? ''--test-exceeding-quota'' : null}'
+              - '${args.defaultQuotaFallback ? ''--default-quota-fallback'' : null}'
+              - '${args.skipIfExceedingQuota ? ''--skip-if-exceeding-quota'' : null}'
+              - '${#isBlank(args.folderPriorityOrder) ? null : ''--folder-priority-order='' + args.folderPriorityOrder}'
             status.check: false
             records.collect: true
             stdout: show
@@ -352,15 +356,12 @@ steps:
                   do:
                     - var.set:
                         stats.audit_attempts: ${stats.audit_attempts + 1}
-                        quota_flags: " --test-exceeding-quota"
-                    - if: ${!app_known_in_aviator}
-                      var.set:
-                        quota_flags: " --test-exceeding-quota --default-quota-fallback"
 
                     - var.set:
                         run_audit: >-
                           ${#fn.call('runSastAudit', project.id, project.aviator_app_name,
-                          #ifBlank(cli['tag-mapping'], ''), cli.refresh, cli['refresh-timeout'], quota_flags,
+                          #ifBlank(cli['tag-mapping'], ''), cli.refresh, cli['refresh-timeout'],
+                          false, true, !app_known_in_aviator,
                           #ifBlank(cli['folder-priority-order'], ''))}
 
                     - if: ${run_audit.exitCode == 0 && run_audit.records != null && run_audit.records.size() > 0 && run_audit.records[0].__action__ != null && run_audit.records[0].__action__ == 'QUOTA_EXCEEDED'}
@@ -387,7 +388,7 @@ steps:
                         quota_precheck: >-
                           ${#fn.call('runSastAudit', project.id, project.aviator_app_name,
                           #ifBlank(cli['tag-mapping'], ''), cli.refresh, cli['refresh-timeout'],
-                          ' --test-exceeding-quota --default-quota-fallback',
+                          false, true, true,
                           #ifBlank(cli['folder-priority-order'], ''))}
 
                     # If pre-check shows quota exceeded, skip this version entirely
@@ -408,9 +409,7 @@ steps:
                             stats.create_attempts: ${stats.create_attempts + 1}
                         - run.fcli:
                             create_app:
-                              cmd: aviator app create
-                              positionals:
-                                - ${project.aviator_app_name}
+                              cmd: [aviator, app, create, --, '${project.aviator_app_name}']
                               status.check: false
                         - if: ${create_app.exitCode == 0}
                           var.set:
@@ -449,9 +448,7 @@ steps:
                         - log.progress: Preparing Fortify Remediation Aviator tags for ${project.project_name}:${project.version_name}
                         - run.fcli:
                             prepare_tags:
-                              cmd: aviator ssc prepare
-                              args:
-                                - --av=${project.id}
+                              cmd: [aviator, ssc, prepare, '--av=${project.id}']
                               status.check: false
                         - if: ${prepare_tags.exitCode != 0}
                           do:
@@ -463,18 +460,11 @@ steps:
                         - var.set:
                             stats.audit_attempts: ${stats.audit_attempts + 1}
 
-                        # Build quota flags string (only --skip-if-exceeding-quota here;
-                        # --test-exceeding-quota is handled in its own block above)
-                        - var.set:
-                            quota_flags: ""
-                        - if: ${cli['skip-if-exceeding-quota']}
-                          var.set:
-                            quota_flags: " --skip-if-exceeding-quota"
-
                         - var.set:
                             run_audit: >-
                               ${#fn.call('runSastAudit', project.id, project.aviator_app_name,
-                              #ifBlank(cli['tag-mapping'], ''), cli.refresh, cli['refresh-timeout'], quota_flags,
+                              #ifBlank(cli['tag-mapping'], ''), cli.refresh, cli['refresh-timeout'],
+                              cli['skip-if-exceeding-quota'], false, false,
                               #ifBlank(cli['folder-priority-order'], ''))}
 
                         # Track quota-skipped results

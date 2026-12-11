@@ -27,11 +27,13 @@ import com.fasterxml.classmate.ResolvedType;
 import com.fasterxml.classmate.TypeResolver;
 import com.fasterxml.classmate.members.RawField;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fortify.cli.common.action.helper.ActionSchemaVersionHelper;
 import com.fortify.cli.common.action.model.Action;
 import com.fortify.cli.common.action.model.ActionStepRunFcliEntry;
+import com.fortify.cli.common.action.model.TemplateExpressionOrList;
 import com.fortify.cli.common.action.model.TemplateExpressionWithFormatter;
 import com.fortify.cli.common.action.schema.ActionSchemaHelper;
 import com.fortify.cli.common.exception.FcliSimpleException;
@@ -161,6 +163,16 @@ public class GenerateActionSchema {
                         .add(context.getKeyword(SchemaKeyword.TAG_TYPE_NULL));
                 custom.set(context.getKeyword(SchemaKeyword.TAG_PROPERTIES), properties);
                 return new CustomDefinition(custom, false);
+            } else if (type.getErasedType() == TemplateExpressionOrList.class) {
+                var custom = context.getGeneratorConfig().createObjectNode();
+                var anyOf = custom.putArray(context.getKeyword(SchemaKeyword.TAG_ANYOF));
+                anyOf.add(context.getGeneratorConfig().createObjectNode().put(context.getKeyword(SchemaKeyword.TAG_REF),
+                        "#/$defs/TemplateExpression"));
+                var array = anyOf.addObject();
+                array.put(context.getKeyword(SchemaKeyword.TAG_TYPE), context.getKeyword(SchemaKeyword.TAG_TYPE_ARRAY));
+                array.putObject(context.getKeyword(SchemaKeyword.TAG_ITEMS)).put(context.getKeyword(SchemaKeyword.TAG_REF),
+                        "#/$defs/TemplateExpression");
+                return new CustomDefinition(custom, false);
             } else if (type.getErasedType() == ActionStepRunFcliEntry.class) {
                 var resolver = new TypeResolver();
                 var properties = getProperties(type, context, resolver);
@@ -192,6 +204,13 @@ public class GenerateActionSchema {
         if (f.getType() == TemplateExpression.class) {
             return context.getGeneratorConfig().createObjectNode().put(context.getKeyword(SchemaKeyword.TAG_REF),
                     "#/$defs/TemplateExpression");
+        } else if (f.getType() == TemplateExpressionOrList.class) {
+            var definition = context.createDefinition(resolver.resolve(f.getGenericType()));
+            var description = f.getAnnotation(JsonPropertyDescription.class);
+            if (description != null) {
+                definition.put(context.getKeyword(SchemaKeyword.TAG_DESCRIPTION), description.value());
+            }
+            return definition;
         } else {
             return context.createDefinition(resolver.resolve(f.getGenericType()));
         }

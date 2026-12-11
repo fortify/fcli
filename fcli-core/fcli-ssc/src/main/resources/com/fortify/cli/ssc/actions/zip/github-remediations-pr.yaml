@@ -59,7 +59,12 @@ steps:
   # Apply remediations and push them to the new branch
   - run.fcli:
       PUSH_REMEDIATIONS:
-        cmd: ssc action run push-remediations "--source-dir=${cli.sourceDir}" "--artifact-id=${cli.artifactId}" "--branch-name=${cli.branchName}" "--progress=none"
+        cmd:
+          - ssc action run push-remediations
+          - '--source-dir=${cli.sourceDir}'
+          - '--artifact-id=${cli.artifactId}'
+          - '--branch-name=${cli.branchName}'
+          - --progress=none
         status.check: true
 
   # Only create a pull request if push-remediations actually created and checked out the

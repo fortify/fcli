@@ -39,7 +39,12 @@ steps:
       do:
         - run.fcli:
             issues:
-              cmd: fod issue ls --rel=${rel.releaseId} --embed=details --include=visible,fixed,suppressed -q "${issueListQuery}"
+              cmd:
+                - fod issue ls
+                - '--rel=${rel.releaseId}'
+                - --embed=details
+                - --include=visible,fixed,suppressed
+                - '--query=${issueListQuery}'
               records.for-each:
                 record.var-name: issue
                 do:

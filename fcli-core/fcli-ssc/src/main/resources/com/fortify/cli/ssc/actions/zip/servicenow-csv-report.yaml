@@ -44,7 +44,12 @@ steps:
       do:
         - run.fcli:
             issues:
-              cmd: ssc issue ls --av=${av.id} --embed=details --include=visible,suppressed,removed -q "${issueListQuery}"
+              cmd:
+                - ssc issue ls
+                - '--av=${av.id}'
+                - --embed=details
+                - --include=visible,suppressed,removed
+                - '--query=${issueListQuery}'
               records.for-each:
                 record.var-name: issue
                 do:

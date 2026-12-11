@@ -358,7 +358,7 @@ steps:
                         stats.create_attempts: ${stats.create_attempts + 1}
                     - run.fcli:
                         create_app:
-                          cmd: aviator app create "${project.aviator_app_name}"
+                          cmd: [aviator, app, create, --, '${project.aviator_app_name}']
                           status.check: false
                     - if: ${create_app.exitCode == 0}
                       var.set:
@@ -395,7 +395,7 @@ steps:
                     - log.progress: Preparing Fortify Aviator tags and attributes for ${project.project_name}:${project.version_name}
                     - run.fcli:
                         prepare_version:
-                          cmd: aviator ssc prepare --av "${project.id}"
+                          cmd: [aviator, ssc, prepare, '--av=${project.id}']
                           status.check: false
                     - if: ${prepare_version.exitCode != 0}
                       do:
@@ -406,7 +406,11 @@ steps:
                         stats.correlation_attempts: ${stats.correlation_attempts + 1}
                     - run.fcli:
                         run_correlation:
-                          cmd: "aviator ssc correlate-sast-dast --av \"${project.id}\" --app \"${project.aviator_app_name}\" --log-level=INFO"
+                          cmd:
+                            - aviator ssc correlate-sast-dast
+                            - '--av=${project.id}'
+                            - '--app=${project.aviator_app_name}'
+                            - --log-level=INFO
                           status.check: false
                     - if: ${run_correlation.exitCode != 0}
                       do:

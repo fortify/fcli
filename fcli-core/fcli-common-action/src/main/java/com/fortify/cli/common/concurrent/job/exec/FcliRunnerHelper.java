@@ -49,7 +49,7 @@ public class FcliRunnerHelper {
      * Execute literal arguments without expanding Picocli argument files.
      */
     public static Result collectStdout(String[] args, Map<String, String> defaultOptions) {
-        return collectStdout(FcliCommandExecutorFactory.builder().args(args).literalArguments(true), defaultOptions);
+        return collectStdout(FcliCommandExecutorFactory.builder().literalArgs(args), defaultOptions);
     }
 
     private static Result collectStdout(FcliCommandExecutorFactoryBuilder builder, Map<String, String> defaultOptions) {
@@ -83,7 +83,7 @@ public class FcliRunnerHelper {
      * Execute literal arguments and collect structured records.
      */
     public static Result collectRecords(String[] args, Consumer<ObjectNode> recordConsumer, Map<String, String> defaultOptions) {
-        return collectRecords(FcliCommandExecutorFactory.builder().args(args).literalArguments(true), recordConsumer, defaultOptions);
+        return collectRecords(FcliCommandExecutorFactory.builder().literalArgs(args), recordConsumer, defaultOptions);
     }
 
     private static Result collectRecords(

@@ -60,8 +60,10 @@ public final class FcliCommandExecutorFactory {
     public final String progressOptionValueIfNotPresent; // TODO Should we integrate this into defaultOptionsIfNotPresent?
     public final Map<String, String> defaultOptionsIfNotPresent;
     /**
-     * Treat argv values as data rather than shell-quoted strings or argument files.
-     * Callers must still place an end-of-options delimiter before untrusted positionals.
+     * Treat argv values as data: fcli variable references are not resolved and quotes are not
+     * trimmed. Callers must place an end-of-options delimiter before untrusted positionals, and
+     * must use {@link #escapeAtFileReference(String)} for any untrusted value that is not intended
+     * to be expanded as a Picocli argument file reference.
      */
     private final boolean literalArguments;
     
@@ -77,14 +79,36 @@ public final class FcliCommandExecutorFactory {
     }
 
     /**
-     * Parse a legacy command string. Dynamic values should instead be passed as separate arguments.
+     * Parse a legacy command string, stripping any leading {@code fcli} prefix. Dynamic values
+     * should instead be passed as separate arguments.
      */
     public static String[] parseCommand(String cmd) {
-        var cmdWithoutFcli = cmd.replaceFirst("^fcli\s+", "");
+        return splitArgs(cmd.replaceFirst("^fcli +", ""));
+    }
+
+    /**
+     * Split a string into arguments using the legacy command string rules: arguments are
+     * separated by whitespace, double quotes group words and are removed. Only use this
+     * for text written by action authors or pipeline owners; never for values derived from
+     * external data.
+     */
+    public static String[] splitArgs(String args) {
         List<String> argsList = new ArrayList<String>();
-        Matcher m = Pattern.compile("([^\"]\\S*|\".+?\")\\s*").matcher(cmdWithoutFcli);
+        if ( args==null ) { return new String[0]; }
+        Matcher m = Pattern.compile("([^\"]\\S*|\".+?\")\\s*").matcher(args.stripLeading());
         while (m.find()) { argsList.add(m.group(1).replace("\"", "")); }
         return argsList.toArray(String[]::new);
+    }
+
+    /**
+     * Escape an argument that starts with '@', to prevent Picocli from treating it as an argument file
+     * reference. This is only needed for {@link #literalArguments} invocations that mix
+     * literal data with text that is intended to be expanded.
+     */
+    public static String escapeAtFileReference(String arg) {
+        return arg!=null && arg.length()>1 && arg.startsWith("@") && getRootCommandLine().isExpandAtFiles()
+                ? "@"+arg
+                : arg;
     }
 
     // Partial builder class; Lombok adds the generated field methods to this.
@@ -92,6 +116,14 @@ public final class FcliCommandExecutorFactory {
         /** Convenience: parse a command string into args. Strips leading {@code fcli} prefix. */
         public FcliCommandExecutorFactoryBuilder cmd(String cmd) {
             return args(parseCommand(cmd));
+        }
+        /**
+         * Convenience: use the given values as literal data, without any further parsing, variable
+         * resolution or argument file expansion.
+         */
+        public FcliCommandExecutorFactoryBuilder literalArgs(String... literalArgs) {
+            return args(Arrays.stream(literalArgs).map(FcliCommandExecutorFactory::escapeAtFileReference).toArray(String[]::new))
+                    .literalArguments(true);
         }
         /** Convenience method: sets the same stdout type regardless of whether the command supports record collection. */
         public FcliCommandExecutorFactoryBuilder stdoutOutputType(OutputType type) {
@@ -108,7 +140,8 @@ public final class FcliCommandExecutorFactory {
         private Result parseErrorResult = null;
         
         public FcliCommandExecutor() {
-            this.resolvedArgs = FcliVariableHelper.resolveVariables(args);
+            // Literal arguments are data; fcli variable references must not be resolved in these
+            this.resolvedArgs = literalArguments ? args : FcliVariableHelper.resolveVariables(args);
             this.replicatedLeafCommandSpec = replicateLeafCommandSpecWithParents(parseArgs(resolvedArgs));
         }
 
@@ -120,7 +153,7 @@ public final class FcliCommandExecutorFactory {
                     // settings before leaving the lock so legacy invocations keep their behavior.
                     var parserSettings = literalArguments ? literalParserSettings(root.getCommandSpec()) : null;
                     try {
-                        return root.parseArgs(toParserArgs(resolvedArgs, root));
+                        return root.parseArgs(resolvedArgs);
                     } finally {
                         if ( parserSettings!=null ) {
                             parserSettings.forEach((parser, trimQuotes)->parser.trimQuotes(trimQuotes));
@@ -186,14 +219,7 @@ public final class FcliCommandExecutorFactory {
                 }
             }
             var commandLine = createCommandLine();
-            return commandLine.execute(toParserArgs(args, commandLine));
-        }
-
-        private String[] toParserArgs(String[] args, CommandLine commandLine) {
-            if ( !literalArguments || !commandLine.isExpandAtFiles() ) { return args; }
-            return Arrays.stream(args)
-                    .map(arg->arg.length()>1 && arg.startsWith("@") ? "@"+arg : arg)
-                    .toArray(String[]::new);
+            return commandLine.execute(args);
         }
 
         private Map<ParserSpec, Boolean> literalParserSettings(CommandSpec root) {

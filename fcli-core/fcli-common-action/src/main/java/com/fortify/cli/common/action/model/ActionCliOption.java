@@ -82,7 +82,7 @@ public final class ActionCliOption implements IActionElement, IMapKeyAware<Strin
     
     @JsonPropertyDescription("""
         Optional string: Allows for defining groups of options, which can be forwarded as individual \
-        arguments using ${#action.copyParameterArgsFromGroup("optionGroupName")} in run.fcli args.
+        arguments using ${#action.copyParameterArgsFromGroup("optionGroupName")} in an array-form run.fcli cmd.
         """)
     @JsonProperty(value = "group", required = false) private String group;
     

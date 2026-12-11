@@ -74,7 +74,11 @@ steps:
   # Apply the Aviator remediations to the local source code
   - run.fcli:
       APPLY_REMEDIATIONS:
-        cmd: fod aviator apply-remediations "--rel=${cli.rel}" "--source-dir=${cli.sourceDir}" "--progress=none"
+        cmd:
+          - fod aviator apply-remediations
+          - '--rel=${cli.rel}'
+          - '--source-dir=${cli.sourceDir}'
+          - --progress=none
         status.check: true
 
   # Commit only the changes introduced by the remediation step to a new branch

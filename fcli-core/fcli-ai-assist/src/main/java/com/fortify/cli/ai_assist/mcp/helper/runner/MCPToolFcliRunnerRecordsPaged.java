@@ -12,9 +12,15 @@
  */
 package com.fortify.cli.ai_assist.mcp.helper.runner;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+
 import com.fortify.cli.ai_assist.mcp.helper.MCPJobManager;
 import com.fortify.cli.ai_assist.mcp.helper.arg.MCPToolArgHandlers;
 import com.fortify.cli.common.concurrent.job.task.AsyncTaskFcliCommand;
+import com.fortify.cli.common.exception.FcliBugException;
 import com.fortify.cli.common.json.JsonHelper;
 
 import io.modelcontextprotocol.server.McpSyncServerExchange;
@@ -51,9 +57,17 @@ public final class MCPToolFcliRunnerRecordsPaged extends AbstractMCPToolFcliRunn
         var pageParams = MCPToolFcliPagedHelper.PageParams.from(request);
         var defaultOptions = MCPToolFcliRunnerHelper.collectMcpDefaultOptions(commandSpec);
         var producer = new AsyncTaskFcliCommand(args, defaultOptions);
-        var jobId = JsonHelper.getObjectMapper().valueToTree(args).toString()
-                .replace("\u0085", "\\u0085").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
+        // Opaque job ID: arguments may contain sensitive values and job IDs are logged
+        var jobId = sha256Hex(JsonHelper.getObjectMapper().valueToTree(args).toString());
         return pagedHelper.run(jobId, pageParams,
             (id, refresh) -> jobManager.getAsyncJobManager().getOrStartBackground(id, refresh, producer));
+    }
+
+    private static String sha256Hex(String input) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(input.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new FcliBugException("SHA-256 not available", e);
+        }
     }
 }

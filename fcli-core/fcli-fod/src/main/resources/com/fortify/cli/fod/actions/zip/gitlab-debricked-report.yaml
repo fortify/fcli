@@ -34,7 +34,10 @@ steps:
   - log.progress: Loading latest FoD SCA (Debricked) scan
   - run.fcli:
       artifacts:
-        cmd:  fod oss-scan ls --release=${rel.releaseId} --query="analysisStatusType=='Completed'"
+        cmd:
+          - fod oss-scan ls
+          - '--release=${rel.releaseId}'
+          - --query="analysisStatusType=='Completed'"
         records.for-each:
           record.var-name: artifact
           breakIf: ${lastDebrickedScan!=null}

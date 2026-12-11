@@ -101,10 +101,14 @@ functions:
     steps:
       - run.fcli:
           run_audit:
-            cmd: >-
-              aviator ssc audit-dast --av "${args.appVersion}" --app "${args.aviatorAppName}"
-              --log-level=INFO${#isBlank(args.tagMapping) ? '' : ' --tag-mapping="' + args.tagMapping + '"'}
-              --refresh=${args.refresh} --refresh-timeout="${args.refreshTimeout}"
+            cmd:
+              - aviator ssc audit-dast
+              - '--av=${args.appVersion}'
+              - '--app=${args.aviatorAppName}'
+              - --log-level=INFO
+              - '${#isBlank(args.tagMapping) ? null : ''--tag-mapping='' + args.tagMapping}'
+              - '--refresh=${args.refresh}'
+              - '--refresh-timeout=${args.refreshTimeout}'
             status.check: false
             records.collect: true
             stdout: show
@@ -431,7 +435,7 @@ steps:
                         create_app.stderr: ""
                     - run.fcli:
                         create_app:
-                          cmd: aviator app create "${project.aviator_app_name}"
+                          cmd: [aviator, app, create, --, '${project.aviator_app_name}']
                           status.check: false
                           stdout: collect
                           stderr: collect
@@ -479,7 +483,7 @@ steps:
                         ${project.project_name}:${project.version_name}
                     - run.fcli:
                         prepare_version:
-                          cmd: aviator ssc prepare --av "${project.id}"
+                          cmd: [aviator, ssc, prepare, '--av=${project.id}']
                           status.check: false
                     - if: ${prepare_version.exitCode != 0}
                       do:

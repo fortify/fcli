@@ -29,6 +29,7 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -49,6 +50,7 @@ import com.fortify.cli.common.action.helper.ActionLoaderHelper;
 import com.fortify.cli.common.action.helper.git.ActionGitSpelFunctions;
 import com.fortify.cli.common.action.schema.ActionSchemaDescriptorFactory;
 import com.fortify.cli.common.ci.LocalRepoInfo;
+import com.fortify.cli.common.cli.util.FcliCommandExecutorFactory;
 import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.json.FortifyTraceNodeHelper;
 import com.fortify.cli.common.json.JSONDateTimeConverter;
@@ -61,6 +63,7 @@ import com.fortify.cli.common.util.EnvHelper;
 import com.fortify.cli.common.util.FcliBuildProperties;
 import com.fortify.cli.common.util.IssueSourceFileResolver;
 import com.fortify.cli.common.util.StringHelper;
+import com.fortify.cli.common.variable.FcliVariableHelper;
 
 import lombok.NoArgsConstructor;
 
@@ -278,6 +281,80 @@ public class ActionSpelFunctions {
             @SpelFunctionParam(name="cmd", desc="the base command to be executed") String cmd)
     {
         return String.format("%s %s", cmd, extraOpts(envPrefix));
+    }
+
+    @SpelFunction(cat=workflow, desc = """
+            Array form of `#actionCmd(...)`, for use as a standalone element in an array-form `run.fcli::cmd`. \
+            Returns the arguments for running an fcli action, followed by the arguments obtained by splitting the \
+            optional, user-supplied `<envPrefix>_EXTRA_OPTS` environment variable using `#splitArgs(...)`. \
+            See `#actionCmd(...)` for details on how `<envPrefix>` is used to determine the action to run.
+            """,
+            returns="List of arguments for `<module> action run <action> <extra-opts>`")
+    public static final List<String> actionCmdArgs(
+            @SpelFunctionParam(name="envPrefix", desc="environment variable prefix") String envPrefix,
+            @SpelFunctionParam(name="moduleName", desc="fcli module name") String moduleName,
+            @SpelFunctionParam(name="actionName", desc="fcli action name") String actionName)
+    {
+        var result = new SplitArgs(moduleName, "action", "run",
+                ActionSpelFunctionsHelper.envOrDefault(envPrefix.replaceAll("_ACTION$", ""), "ACTION", actionName));
+        result.addAll(splitArgs(extraOpts(envPrefix)));
+        return result;
+    }
+
+    @SpelFunction(cat=workflow, desc = """
+            Array form of `#fcliCmd(...)`, for use as a standalone element in an array-form `run.fcli::cmd`. \
+            Returns the arguments obtained by splitting the given base command, including resolving any \
+            `::varName::` references, followed by the arguments obtained by splitting the optional, \
+            user-supplied `<envPrefix>_EXTRA_OPTS` environment variable using `#splitArgs(...)`.
+            """,
+            returns="List of arguments for `<cmd> <extra-opts>`")
+    public static final List<String> fcliCmdArgs(
+            @SpelFunctionParam(name="envPrefix", desc="the environment variable prefix used to determine extra options") String envPrefix,
+            @SpelFunctionParam(name="cmd", desc="the base command to be executed; this must be static text, not contain untrusted values") String cmd)
+    {
+        var result = new SplitArgs(FcliVariableHelper.resolveVariables(FcliCommandExecutorFactory.parseCommand(cmd)));
+        result.addAll(splitArgs(extraOpts(envPrefix)));
+        return result;
+    }
+
+    @SpelFunction(cat=workflow, desc = """
+            Splits the given string into arguments using the same rules as the string form of `run.fcli::cmd`: \
+            arguments are separated by whitespace, double quotes can be used to group words, `::varName::` references \
+            to fcli variables are resolved, and `@file` references are expanded by fcli. This function should only be \
+            used for text supplied by action authors or pipeline owners, like `*_EXTRA_OPTS` environment variables, \
+            and never for values obtained from external sources like repository, branch or server data.
+            """,
+            returns="List of arguments; an empty list if the given string is blank")
+    public static final List<String> splitArgs(
+            @SpelFunctionParam(name="args", desc="the string to be split") String args)
+    {
+        return new SplitArgs(FcliVariableHelper.resolveVariables(FcliCommandExecutorFactory.splitArgs(args)));
+    }
+
+    @SpelFunction(cat=workflow, desc = """
+            Returns the value of an fcli variable, as stored for example through the `--store` option of an fcli \
+            command. This allows for referencing stored variables in evaluated elements of an array-form \
+            `run.fcli::cmd`, where `::varName::` references aren't resolved. If no property is specified, \
+            the default property of the variable is returned.
+            """,
+            returns="Value of the given fcli variable property")
+    public static final String fcliVar(
+            @SpelFunctionParam(name="name", desc="the fcli variable name") String name,
+            @SpelFunctionParam(name="property", desc="optional name or path of the variable property to return", type="string", optional=true) String... property)
+    {
+        return FcliVariableHelper.resolveVariableValue(name, property==null || property.length==0 ? null : property[0]);
+    }
+
+    @SpelFunction(cat=workflow, desc = """
+            Array form of `#opt(...)`: Returns `name=value` if the value is not blank, or `null` if the \
+            value is blank, in which case the element is omitted from an array-form `run.fcli::cmd`.
+            """,
+            returns="`name=value` if value is not blank, `null` otherwise")
+    public static final String optArg(
+            @SpelFunctionParam(name="name", desc="the option name") String name,
+            @SpelFunctionParam(name="value", desc="the option value; if blank, function returns `null`") String value)
+    {
+        return StringUtils.isBlank(value) ? null : String.format("%s=%s", name, value);
     }
 
     @SpelFunction(cat=workflow, desc="""

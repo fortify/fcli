@@ -49,7 +49,7 @@ public final class ActionRunnerContextSpelFunctions {
         return RUN_ID;
     }
     
-    @SpelFunction(cat=workflow, desc="Legacy command string; use copyParameterArgsFromGroup with run.fcli args for untrusted values",
+    @SpelFunction(cat=workflow, desc="Legacy string form for use in string-form `run.fcli::cmd`; use `copyParameterArgsFromGroup` in array-form `cmd` to safely pass option values",
             returns="String listing non-blank command-line options copied from the given `cli.options` group")
     public final String copyParametersFromGroup(
         @SpelFunctionParam(name="group", desc="the `cli.options` group name from which to copy CLI options") String group) 
@@ -73,7 +73,8 @@ public final class ActionRunnerContextSpelFunctions {
         return result.toString();
     }
 
-    @SpelFunction(cat=workflow, returns="List of non-blank command-line arguments copied from the given `cli.options` group")
+    @SpelFunction(cat=workflow, desc="Array form of `copyParametersFromGroup`, for use as a standalone element in an array-form `run.fcli::cmd`",
+            returns="List of non-blank command-line arguments copied from the given `cli.options` group")
     public final List<String> copyParameterArgsFromGroup(
         @SpelFunctionParam(name="group", desc="the `cli.options` group name from which to copy CLI options") String group)
     {
