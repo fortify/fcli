@@ -67,7 +67,8 @@ PRs are merged by the `PR merge` workflow, triggered by commenting `/merge` on t
 
 * The changelog block is missing (for PRs into `dev/v3.x`) or invalid.
 * The PR has merge conflicts or is otherwise not mergeable.
-* The current PR head commit hasn't been approved, either through an approving review or through a `<!-- pr-reviewed: <full head commit sha> -->` review marker comment posted by a user with write access. The marker allows PRs to be marked as reviewed by their own authors or by AI-assisted reviews, which can't approve PRs.
+* No user with write access has approved the current PR head through a GitHub review or a `<!-- pr-reviewed: <full head commit sha> -->` review marker comment. The marker allows PRs to be marked as reviewed by their own authors or by AI-assisted reviews, which can't approve PRs.
+* A user with write access has an active request for changes. An approval or review marker from another user does not override it.
 * Any `pull_request` workflow failed on the PR head commit, or the `PR changelog check` didn't run. Pending workflows are awaited for up to an hour; if the PR gets updated in the meantime, the merge is refused.
 * For PRs into `dev/v3.x`, a release is in progress, i.e., a release PR is open or `rel/v3.x` contains commits that haven't been synchronized to `dev/v3.x` yet. Merging into `dev/v3.x` at that time would require a merge commit to bring the release into `dev/v3.x`, rather than a fast-forward.
 

@@ -77,6 +77,15 @@ def permission(user):
     return gh_json("collaborators/%s/permission" % user)["permission"]
 
 
+def has_write_permission(user):
+    try:
+        return permission(user) in WRITE_PERMISSIONS
+    except RuntimeError as e:
+        if str(e).endswith("(HTTP 404)"):
+            return False
+        raise
+
+
 def require_permission(user, allowed, what):
     perm = permission(user)
     if perm not in allowed:
@@ -211,16 +220,25 @@ def verify_checks(sha, events=None, branch=None, workflows=(), all_workflows=Fal
             on_wait()
 
 
-def reviewer(pr, sha):
-    """User who approved or marked the given PR head commit as reviewed, if any."""
+def review_status(pr, sha):
+    """Return the reviewer of the PR head, if any, and any active change-request errors."""
+    latest = {}
+    # GitHub lists reviews in chronological order. Drafts and comments do not replace decisions.
     for r in gh_list("pulls/%s/reviews" % pr["number"]):
-        if r["state"] == "APPROVED" and r["commit_id"] == sha:
-            return r["user"]["login"]
+        if r["user"] and r["state"] in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}:
+            latest[r["user"]["login"]] = r
+    changes_requested = ["@" + user for user, r in latest.items()
+                         if r["state"] == "CHANGES_REQUESTED" and has_write_permission(user)]
+    if changes_requested:
+        return None, ["PR #%s has active changes requested by %s" % (pr["number"], ", ".join(changes_requested))]
+    for user, r in latest.items():
+        if r["state"] == "APPROVED" and r["commit_id"] == sha and has_write_permission(user):
+            return user, []
     for c in reversed(gh_list("issues/%s/comments" % pr["number"])):
         m = REVIEW_MARKER_RE.search(c["body"] or "")
-        if m and m.group(1) == sha and permission(c["user"]["login"]) in WRITE_PERMISSIONS:
-            return c["user"]["login"]
-    return None
+        if m and m.group(1) == sha and has_write_permission(c["user"]["login"]):
+            return c["user"]["login"], []
+    return None, []
 
 
 def commit_errors(rng):
@@ -376,15 +394,20 @@ def cmd_merge_pr(a):
             raise Refused("PR #%s is %s" % (a.pr, pr["state"]))
         method, description, msg = merge_plan(pr)
         wait_mergeable(a.pr)
-        by = reviewer(pr, sha)
-        errors = [] if by else ["PR #%s head %s has not been reviewed (approving review or review marker comment)"
-                                % (a.pr, sha[:10])]
-        errors += verify_checks(sha, events=("pull_request",), workflows=a.require, all_workflows=True,
-                                ignore=a.ignore, timeout=0 if force else a.timeout,
-                                on_wait=merge_on_wait(a.pr, sha))
+        if not force:
+            _, review_errors = review_status(pr, sha)
+            if review_errors:
+                raise Refused(*review_errors)
+        errors = verify_checks(sha, events=("pull_request",), workflows=a.require, all_workflows=True,
+                               ignore=a.ignore, timeout=0 if force else a.timeout,
+                               on_wait=merge_on_wait(a.pr, sha))
         if base.startswith(DEV):
             errors += release_in_progress(base)
-        overridden = admin_override(errors, a.actor, "/merge force" if force else None, "merge requirements")
+        by, review_errors = review_status(pr, sha)
+        if not by and not review_errors:
+            review_errors = ["PR #%s head %s has not been reviewed (approving review or review marker comment)"
+                             % (a.pr, sha[:10])]
+        overridden = admin_override(review_errors + errors, a.actor, "/merge force" if force else None, "merge requirements")
         title, _, body = msg.partition("\n\n")
         merged = merge(a.pr, sha, "merge_method=" + method, "commit_title=" + title, "commit_message=" + body)
     except Exception as e:

@@ -48,6 +48,101 @@ class VerifyChecksTest(unittest.TestCase):
         self.assertEqual(self.verify(runs, events=("pull_request",), all_workflows=True, ignore=r"^fod\.yml$"), [])
 
 
+class ReviewStatusTest(unittest.TestCase):
+    def review(self, user, state, commit_id=SHA):
+        return {"user": {"login": user}, "state": state, "commit_id": commit_id}
+
+    def test_requires_write_access_for_current_head_approval(self):
+        reviews = [self.review("reader", "APPROVED"), self.review("maintainer", "APPROVED")]
+        with mock.patch.object(flow, "gh_list", return_value=reviews), \
+                mock.patch.object(flow, "permission", side_effect={"reader": "read", "maintainer": "write"}.get):
+            self.assertEqual(flow.review_status({"number": 42}, SHA), ("maintainer", []))
+
+    def test_approval_for_an_older_head_does_not_count(self):
+        reviews = [self.review("maintainer", "APPROVED", commit_id="old-head")]
+        with mock.patch.object(flow, "gh_list", side_effect=[reviews, []]), \
+                mock.patch.object(flow, "permission") as permission:
+            self.assertEqual(flow.review_status({"number": 42}, SHA), (None, []))
+        permission.assert_not_called()
+
+    def test_latest_write_access_review_must_not_request_changes(self):
+        reviews = [self.review("maintainer", "APPROVED"),
+                   self.review("other-maintainer", "APPROVED"),
+                   self.review("maintainer", "CHANGES_REQUESTED", commit_id="old-head")]
+        with mock.patch.object(flow, "gh_list", return_value=reviews), \
+                mock.patch.object(flow, "permission", return_value="write"):
+            self.assertEqual(flow.review_status({"number": 42}, SHA),
+                             (None, ["PR #42 has active changes requested by @maintainer"]))
+
+    def test_comments_and_drafts_do_not_replace_latest_submitted_decision(self):
+        reviews = [self.review("maintainer", "APPROVED"),
+                   self.review("maintainer", "COMMENTED"),
+                   self.review("maintainer", "PENDING")]
+        with mock.patch.object(flow, "gh_list", return_value=reviews), \
+                mock.patch.object(flow, "permission", return_value="write"):
+            self.assertEqual(flow.review_status({"number": 42}, SHA), ("maintainer", []))
+
+    def test_later_approval_replaces_active_change_request(self):
+        reviews = [self.review("maintainer", "CHANGES_REQUESTED"), self.review("maintainer", "APPROVED")]
+        with mock.patch.object(flow, "gh_list", return_value=reviews), \
+                mock.patch.object(flow, "permission", return_value="write"):
+            self.assertEqual(flow.review_status({"number": 42}, SHA), ("maintainer", []))
+
+    def test_404_permission_lookup_does_not_count_bot_approval(self):
+        reviews = [self.review("automation", "APPROVED")]
+        with mock.patch.object(flow, "gh_list", side_effect=[reviews, []]), \
+                mock.patch.object(flow, "permission", side_effect=RuntimeError("gh: Not Found (HTTP 404)")):
+            self.assertEqual(flow.review_status({"number": 42}, SHA), (None, []))
+
+    def test_other_permission_lookup_errors_are_not_suppressed(self):
+        reviews = [self.review("maintainer", "APPROVED")]
+        with mock.patch.object(flow, "gh_list", return_value=reviews), \
+                mock.patch.object(flow, "permission", side_effect=RuntimeError("HTTP 403: Forbidden")):
+            with self.assertRaisesRegex(RuntimeError, "HTTP 403"):
+                flow.review_status({"number": 42}, SHA)
+
+    def test_review_is_rechecked_after_workflow_wait(self):
+        pr = {"number": 42, "state": "open", "base": {"ref": "feature"},
+              "head": {"sha": SHA}}
+        args = mock.Mock(pr=42, force=False, command="/merge", actor="maintainer", require=(),
+                         ignore=None, timeout=0)
+        review_state = ("maintainer", [])
+
+        def verify_checks(*args, **kwargs):
+            nonlocal review_state
+            review_state = (None, ["PR #42 has active changes requested by @maintainer"])
+            return []
+
+        with mock.patch.object(flow, "require_permission"), \
+                mock.patch.object(flow, "get_pr", return_value=pr), \
+                mock.patch.object(flow, "merge_plan", return_value=("squash", "squash", "title\n\nbody")), \
+                mock.patch.object(flow, "wait_mergeable"), \
+                mock.patch.object(flow, "review_status", side_effect=lambda *args: review_state), \
+                mock.patch.object(flow, "verify_checks", side_effect=verify_checks), \
+                mock.patch.object(flow, "merge") as merge, \
+                mock.patch.object(flow, "comment"), mock.patch.object(flow, "run_url", return_value="run"):
+            with self.assertRaisesRegex(flow.Refused, "active changes requested by @maintainer"):
+                flow.cmd_merge_pr(args)
+        merge.assert_not_called()
+
+    def test_force_merge_reports_overridden_change_request(self):
+        pr = {"number": 42, "state": "open", "base": {"ref": "feature"}, "head": {"sha": SHA}}
+        args = mock.Mock(pr=42, force=False, command="/merge force", actor="admin", require=(), ignore=None)
+        reason = "PR #42 has active changes requested by @maintainer"
+        with mock.patch.object(flow, "permission", return_value="admin"), \
+                mock.patch.object(flow, "get_pr", return_value=pr), \
+                mock.patch.object(flow, "merge_plan", return_value=("squash", "squash", "title\n\nbody")), \
+                mock.patch.object(flow, "wait_mergeable"), \
+                mock.patch.object(flow, "review_status", return_value=(None, [reason])), \
+                mock.patch.object(flow, "verify_checks", return_value=[]), \
+                mock.patch.object(flow, "merge", return_value=SHA) as merge, \
+                mock.patch.object(flow, "comment") as comment, \
+                mock.patch.object(flow, "summary"), mock.patch.object(flow, "annotate"):
+            flow.cmd_merge_pr(args)
+        merge.assert_called_once()
+        self.assertIn("Forced by @admin, ignoring:\n- " + reason, comment.call_args.args[1])
+
+
 class ScanOverridesTest(unittest.TestCase):
     def test_scans_from_latest_production_release_tag(self):
         args = mock.Mock(ref="HEAD")
