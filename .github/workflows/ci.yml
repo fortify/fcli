@@ -93,9 +93,10 @@ jobs:
           skip-github-release: true
           target-branch: ${{ github.ref_name }}
 
-  # Fast-forwards dev/** to the release commit as soon as the release has been created, lifting the
-  # merge freeze for dev/** (see pr-merge.yml) without waiting for release builds. Opens an issue
-  # with instructions if dev/** has moved on.
+  # Brings the release commit into dev/** as soon as the release has been created, lifting the
+  # merge freeze for dev/** (see pr-merge.yml) without waiting for release builds. Fast-forwards
+  # dev/** if possible; if dev/** has moved on, merges rel/** into dev/** instead. Opens an issue
+  # with instructions on merge conflicts.
   sync-dev:
     name: Sync dev branch
     needs: create-release
@@ -114,7 +115,7 @@ jobs:
         with:
           fetch-depth: 0
           token: ${{ steps.app-token.outputs.token }}
-      - name: Fast-forward dev branch to release commit
+      - name: Fast-forward or merge release commit into dev branch
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           TAG: ${{ needs.create-release.outputs.tag_name }}

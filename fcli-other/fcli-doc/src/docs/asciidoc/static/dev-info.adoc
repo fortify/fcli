@@ -6,7 +6,7 @@ The following sections provide information that may be useful for developers of 
 
 The `dev/v3.x` branch is our primary branch for active fcli development. In general, new features/fixes/... should be developed in a dedicated branch or fcli fork, and eventually merged into the `dev/v3.x` branch by raising a Pull Request. 
 
-Once we are ready for releasing a new fcli version, the `rel/v3.x` branch is fast-forwarded to the current `dev/v3.x` head, which, based on the conventional commit messages generated when merging PRs (see next section), results in a release PR being raised automatically; publishing this release PR builds the fcli release version and publishes the various release artifacts. Immediately after the GitHub release has been created, `dev/v3.x` is automatically fast-forwarded to `rel/v3.x` to apply changelog and version updates. All of this is handled by GitHub workflows; see link:#_release_process[Release Process].
+Once we are ready for releasing a new fcli version, the `rel/v3.x` branch is fast-forwarded to the current `dev/v3.x` head, which, based on the conventional commit messages generated when merging PRs (see next section), results in a release PR being raised automatically; publishing this release PR builds the fcli release version and publishes the various release artifacts. Immediately after the GitHub release has been created, the release commit is automatically brought into `dev/v3.x` (fast-forward, or a merge commit if `dev/v3.x` has moved on) to apply changelog and version updates. All of this is handled by GitHub workflows; see link:#_release_process[Release Process].
 
 As both `dev/v3.x` and `rel/v3.x` only move forward through these workflows, there's no need to rewrite commit history; changelog entries are fixed by the time a PR is merged.
 
@@ -69,7 +69,7 @@ PRs are merged by the `PR merge` workflow, triggered by commenting `/merge` on t
 * The PR has merge conflicts or is otherwise not mergeable.
 * The current PR head commit hasn't been approved, either through an approving review or through a `<!-- pr-reviewed: <full head commit sha> -->` review marker comment posted by a user with write access. The marker allows PRs to be marked as reviewed by their own authors or by AI-assisted reviews, which can't approve PRs.
 * Any `pull_request` workflow failed on the PR head commit, or the `PR changelog check` didn't run. Pending workflows are awaited for up to an hour; if the PR gets updated in the meantime, the merge is refused.
-* A release is in progress, i.e., a release PR is open or `rel/v3.x` contains commits that haven't been synchronized to `dev/v3.x` yet. Merging into `dev/v3.x` at that time would prevent `dev/v3.x` from being fast-forwarded after the release.
+* A release is in progress, i.e., a release PR is open or `rel/v3.x` contains commits that haven't been synchronized to `dev/v3.x` yet. Merging into `dev/v3.x` at that time would require a merge commit to bring the release into `dev/v3.x`, rather than a fast-forward.
 
 Admins can comment `/merge force` to merge despite review, workflow and release-in-progress failures; these are listed as warnings in the merge comment. A valid changelog block is always required. The workflow can also be run manually from the Actions tab.
 
@@ -109,8 +109,8 @@ Releases are fully handled by GitHub workflows, which can be run by any user wit
                          |
                          v
                     Release PR merged, draft
-                    release created, dev/v3.x
-                    fast-forwarded to rel/v3.x
+                    release created, release
+                    commit merged into dev/v3.x
                          |
                          v
                     Release artifacts built
@@ -150,7 +150,7 @@ Review the release PR, particularly the `CHANGELOG.md` changes and new version n
 Run the `Release: publish` workflow. It verifies that the `pull_request` workflows (`Changelog override scan`) on the release PR have succeeded, and then merges the release PR using a merge commit. The `Build and release` workflow on `rel/v3.x` then:
 
 . Creates a draft GitHub release and tag.
-. Fast-forwards `dev/v3.x` to `rel/v3.x`, applying changelog and version updates. If `dev/v3.x` has moved on in the meantime (for example due to a forced merge), this fails and an issue is opened describing how an admin can fix this by rebasing `dev/v3.x` onto `rel/v3.x`.
+. Brings the release commit into `dev/v3.x`, applying changelog and version updates. This is a fast-forward if possible. If `dev/v3.x` has moved on in the meantime (for example due to a forced merge), `rel/v3.x` is merged into `dev/v3.x` instead. Release-please stops reading history at the release commit, so it would miss `dev/v3.x` commits that are older than the release commit; the merge commit message repeats their changelog entries so they appear in the next release. On merge conflicts, an issue is opened describing how an admin can merge manually, including the commit message to use.
 . Builds all release artifacts (native binaries, jars, documentation), uploads these to the draft release, and publishes the release.
 
 Native binary builds, especially on macOS, may fail due to GitHub runner availability. In that case, re-run only the failed jobs (`gh run rerun <run-id> --failed`), possibly multiple times; don't re-run the full workflow, as that would no longer detect that a release was created. The release remains a draft until all assets have been uploaded.
@@ -158,7 +158,7 @@ Native binary builds, especially on macOS, may fail due to GitHub runner availab
 ==== Step 5: Verify the release
 
 . Verify that the release on https://github.com/fortify/fcli/releases is published (not a draft) and has all expected assets.
-. Verify that `dev/v3.x` points to the release commit, and that no `sync-dev` issue was opened.
+. Verify that `dev/v3.x` contains the release commit, and that no `sync-dev` issue was opened.
 . Update any external documentation or announcements referencing the new version, and monitor GitHub issues for any reports of problems with the release.
 
 === Troubleshooting
@@ -181,7 +181,7 @@ If the release is created but remains a draft, check the `Build and release` wor
 
 ==== Manual admin actions
 
-Admins can bypass all of the above by manually pushing to `dev/v3.x` or `rel/v3.x`, or by merging PRs manually. When doing so, make sure that `rel/v3.x` and `dev/v3.x` remain fast-forwardable, and that commit messages follow the format described in link:#_conventional_commits_versioning[Conventional Commits & Versioning].
+Admins can bypass all of the above by manually pushing to `dev/v3.x` or `rel/v3.x`, or by merging PRs manually. When doing so, make sure that `rel/v3.x` can still be fast-forwarded to `dev/v3.x`, and that commit messages follow the format described in link:#_conventional_commits_versioning[Conventional Commits & Versioning].
 
 
 == Technologies & Frameworks

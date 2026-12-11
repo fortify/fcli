@@ -93,6 +93,18 @@ class CheckCommitMessageTest(unittest.TestCase):
         errors = changelog.check_commit_message("chore: Title (#5)\n\nfix: A\n\nSome explanation", 1)
         self.assertTrue(any("not a valid entry" in e for e in errors), errors)
 
+    def test_back_merge(self):
+        msg = changelog.back_merge_message("v3.1.0", "rel/v3.x", "dev/v3.x", ["fix: A", "feat: B"])
+        self.assertEqual("chore: Merge release v3.1.0 from rel/v3.x into dev/v3.x\n\nfix: A\n\nfeat: B", msg)
+        self.assertEqual([], changelog.check_commit_message(msg, 2))
+        self.assertEqual(["fix: A", "feat: B"], changelog.commit_entries(msg))
+        errors = changelog.check_commit_message(msg, 1)
+        self.assertTrue(any("2 parents" in e for e in errors), errors)
+
+    def test_back_merge_without_entries(self):
+        msg = changelog.back_merge_message("v3.1.0", "rel/v3.x", "dev/v3.x", [])
+        self.assertEqual([], changelog.check_commit_message(msg, 2))
+
 
 class HelpersTest(unittest.TestCase):
     def test_release_commits(self):

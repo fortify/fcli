@@ -38,11 +38,11 @@ After the user's OK: `gh workflow run release-promote.yml --repo fortify/fcli -f
 
 ## Step 4: Publish
 
-After the user's OK on the release PR: `gh workflow run release-publish.yml --repo fortify/fcli -f branch=rel/v3.x` and watch it. It merges the release PR, triggering the `Build and release` run on `rel/v3.x` that creates the draft release, fast-forwards `dev/v3.x` (`sync-dev` job), builds and uploads assets, and publishes the release.
+After the user's OK on the release PR: `gh workflow run release-publish.yml --repo fortify/fcli -f branch=rel/v3.x` and watch it. It merges the release PR, triggering the `Build and release` run on `rel/v3.x` that creates the draft release, brings the release commit into `dev/v3.x` (`sync-dev` job; fast-forward, or a merge commit if `dev/v3.x` has moved on), builds and uploads assets, and publishes the release.
 
 ## Step 5: Monitor the release build
 
-1. Find the run: `gh run list --workflow ci.yml --repo fortify/fcli --branch rel/v3.x --limit 1`. Check early that `create-release` reported a created release and that `sync-dev` succeeded; if `sync-dev` failed, report the opened issue to the user (an admin must rebase `dev/v3.x`), but let the build continue.
+1. Find the run: `gh run list --workflow ci.yml --repo fortify/fcli --branch rel/v3.x --limit 1`. Check early that `create-release` reported a created release and that `sync-dev` succeeded; if `sync-dev` failed, it hit a merge conflict: report the opened issue to the user (an admin must merge `rel/v3.x` into `dev/v3.x` manually, using the commit message given in the issue), but let the build continue.
 2. Watch the run (`gh run watch <id> --exit-status`; it takes 15-45 minutes). If jobs fail:
    - Inspect the failure (`gh run view <id> --log-failed`). Runner availability problems, typically for macOS native image builds (jobs cancelled, never started or lost communication), are transient: re-run with `gh run rerun <id> --failed --repo fortify/fcli` and watch again. Repeat up to 5 times, waiting a few minutes between attempts.
    - For any other failure, or after 5 attempts, stop and report the failed jobs and logs to the user. Do not attempt code fixes as part of the release.

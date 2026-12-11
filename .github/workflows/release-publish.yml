@@ -1,6 +1,6 @@
 # Publishes a release by merging the open release-please PR for the given rel/** branch, after
 # verifying its checks (changelog override scan). The resulting push creates a draft GitHub
-# release, fast-forwards dev/** to the release commit, builds and uploads release assets, and
+# release, brings the release commit into dev/** (fast-forward or merge), builds and uploads release assets, and
 # then publishes the release. See dev-info.adoc, "Release Process".
 name: 'Release: publish'
 run-name: 'Release: publish ${{ inputs.branch }}'

@@ -32,6 +32,7 @@ TITLE_PREFIX_RE = re.compile(r"^\w+(\([^()]*\))?!?:\s*")
 TITLE_PR_SUFFIX_RE = re.compile(r"\s*\(#\d+\)\s*$")
 SUBJECT_RE = re.compile(r"^chore: .+ \(#\d+\)$")
 TRAILER_RE = re.compile(r"^(Co-authored-by|Signed-off-by): ", re.IGNORECASE)
+BACK_MERGE_SUBJECT_RE = re.compile(r"^chore: Merge release \S+ from rel/\S+ into dev/\S+$")
 RELEASE_SUBJECT_RES = (
     re.compile(r"^chore\([^()]+\): release \S+$"),
     re.compile(r"^Merge pull request #\d+ from \S+/release-please--branches--"),
@@ -100,14 +101,19 @@ def is_release_commit(message):
 
 
 def check_commit_message(message, parents):
-    """Return errors for a non-release commit message on a dev branch."""
+    """Return errors for a non-release commit message on a dev branch: either a squash merge
+    created by the merge workflow, or a back-merge of a release created by sync-dev."""
     lines = normalize(message).rstrip("\n").split("\n")
     subject = lines[0]
     errors = []
-    if parents != 1:
-        errors.append("expected a squash commit with 1 parent, found %d parents" % parents)
-    if not SUBJECT_RE.match(subject):
-        errors.append("subject must have format 'chore: <summary> (#<PR>)': " + subject)
+    if BACK_MERGE_SUBJECT_RE.match(subject):
+        if parents != 2:
+            errors.append("expected a release back-merge commit with 2 parents, found %d parents" % parents)
+    else:
+        if parents != 1:
+            errors.append("expected a squash commit with 1 parent, found %d parents" % parents)
+        if not SUBJECT_RE.match(subject):
+            errors.append("subject must have format 'chore: <summary> (#<PR>)': " + subject)
     errors += check_subject_text(subject)
     body = lines[1:]
     if body and body[0].strip():
@@ -125,6 +131,20 @@ def check_commit_message(message, parents):
             errors.append("line %d: entries must be separated by blank lines: %s" % (nr, line))
         prev_blank = False
     return errors
+
+
+def commit_entries(message):
+    """Changelog entries in the body of a commit created by the merge workflow or sync-dev."""
+    lines = normalize(message).split("\n")[1:]
+    return [line.strip() for line in lines if ENTRY_RE.match(line.strip())]
+
+
+def back_merge_message(tag, rel, dev, entries):
+    """Commit message for merging a release on rel back into a diverged dev branch. Release-please
+    stops reading history at the release commit, so dev-only commits older than the release commit
+    would be missing from the next release notes; their entries are carried over in this commit."""
+    subject = "chore: Merge release %s from %s into %s" % (tag, rel, dev)
+    return subject + "".join("\n\n" + e for e in entries)
 
 
 def pr_number_from_subject(subject):

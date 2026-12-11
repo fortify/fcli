@@ -291,7 +291,7 @@ def merge_on_wait(number, sha):
 
 def release_in_progress(dev):
     """Errors if a release of dev's rel/** counterpart is in progress: merging into dev now would
-    prevent the post-release fast-forward of dev to rel."""
+    require a merge commit to bring the release into dev, rather than a fast-forward."""
     rel = counterpart(dev, DEV, REL)
     errors = ["Release in progress: release PR #%s for %s is open; publish or close it first" % (p["number"], rel)
               for p in gh_list("pulls?state=open&base=%s" % rel) if p["head"]["ref"] == RELEASE_PR_PREFIX + rel]
@@ -414,8 +414,8 @@ def cmd_promote(a):
     rng = "origin/%s..%s" % (rel, sha)
     if not is_ancestor("origin/" + rel, sha):
         raise Refused("%s is not an ancestor of %s; cannot fast-forward" % (rel, sha))
-    # Not overridable: dev would contain commits that aren't on rel, so the post-release dev
-    # sync couldn't fast-forward
+    # Not overridable: the sha input specifies the expected dev head, to avoid releasing
+    # commits that were merged after the release was planned
     if sha != head:
         raise Refused("%s is not the current head of %s (%s)" % (sha, dev, head))
     commits = git("log", "--format=%h %s", rng)
@@ -455,8 +455,23 @@ def cmd_publish_release(a):
     summary("Merged release PR #%s" % pr["number"])
 
 
+def back_merge_entries(release_sha, dev_ref):
+    """Changelog entries of first-parent dev-only commits that are older than the release commit;
+    the next release-please run won't see these as it stops reading history at the release commit."""
+    release_time = int(git("log", "-1", "--format=%ct", release_sha))
+    entries = []
+    for line in git("log", "--first-parent", "--reverse", "--format=%H %ct",
+                    "%s..%s" % (release_sha, dev_ref)).splitlines():
+        c, ct = line.split()
+        msg = git("log", "-1", "--format=%B", c)
+        if int(ct) <= release_time and not changelog.is_release_commit(msg):
+            entries += changelog.commit_entries(msg)
+    return entries
+
+
 def cmd_sync_dev(a):
-    """Fast-forward dev/** to a released rel/** commit; open an issue if dev has moved on."""
+    """Bring a released rel/** commit into dev/**: fast-forward if possible, otherwise merge it,
+    carrying over changelog entries that release-please would miss. Opens an issue on conflicts."""
     rel = a.branch
     dev = counterpart(rel, REL, DEV)
     git("fetch", "-q", "origin", dev)
@@ -464,22 +479,26 @@ def cmd_sync_dev(a):
         git("push", "origin", "%s:refs/heads/%s" % (a.sha, dev))
         summary("Fast-forwarded %s to %s (%s)" % (dev, a.sha, a.tag))
         return
-    # Merging rel into dev would hide the dev-only commits from the next release-please run, as
-    # it stops at the release commit; they must be rebased onto rel instead.
-    report = ("## :x: Cannot fast-forward `%s` to `%s` after release %s\n"
-              "`%s` contains commits that are not on `%s`:\n%s\n"
-              "Release commits missing from `%s`:\n%s\n"
-              "An admin must rebase the `%s`-only commits onto `%s` and force-push `%s`:\n%s\n"
-              "Promoting the rebased commits requires an admin override reason, as they are no longer "
-              "the merge commits of their PRs."
-              % (dev, rel, a.tag, dev, rel, code_block(git("log", "--oneline", "%s..origin/%s" % (a.sha, dev))),
-                 dev, code_block(git("log", "--oneline", "origin/%s..%s" % (dev, a.sha))), dev, rel, dev,
-                 code_block("git fetch origin\ngit rebase --onto origin/{r} $(git merge-base origin/{r} origin/{d}) "
-                            "origin/{d}\ngit push --force-with-lease=refs/heads/{d}:origin/{d} origin HEAD:refs/heads/{d}"
-                            .format(r=rel, d=dev))))
-    summary(report)
-    gh_api("issues", "-f", "title=Release %s: failed to sync %s back to %s" % (a.tag, rel, dev), "-f", "body=" + report)
-    raise Refused("%s has moved on since promotion; cannot fast-forward to %s" % (dev, rel))
+    dev_only = git("log", "--oneline", "--first-parent", "%s..origin/%s" % (a.sha, dev))
+    msg = changelog.back_merge_message(a.tag, rel, dev, back_merge_entries(a.sha, "origin/" + dev))
+    try:
+        # Merges into the current dev head; commits merged since fetching are newer than the
+        # release commit, so release-please will see them anyway.
+        merged = gh_json("merges", "-f", "base=" + dev, "-f", "head=" + a.sha, "-f", "commit_message=" + msg)["sha"]
+    except RuntimeError as e:
+        report = ("## :x: Cannot merge `%s` into `%s` after release %s\n%s\n\n"
+                  "`%s` contains commits that are not on `%s`:\n%s\n"
+                  "An admin must merge `%s` into `%s`, resolve the conflicts and push `%s`, using this "
+                  "commit message so the next release notes include the carried-over entries:\n%s\n%s"
+                  % (rel, dev, a.tag, e, dev, rel, code_block(dev_only), rel, dev, dev, code_block(msg),
+                     code_block("git fetch origin\ngit switch -C {d} origin/{d}\ngit merge --no-ff -F <message-file> {s}\n"
+                                "# resolve conflicts, then: git commit -F <message-file>\ngit push origin {d}"
+                                .format(d=dev, s=a.sha))))
+        summary(report)
+        gh_api("issues", "-f", "title=Release %s: failed to merge %s back into %s" % (a.tag, rel, dev), "-f", "body=" + report)
+        raise Refused("Failed to merge %s into %s; see the created issue" % (rel, dev))
+    summary("Merged %s (%s) into %s as %s, as %s has moved on:\n%s\nCommit message:\n%s"
+            % (rel, a.tag, dev, merged, dev, code_block(dev_only), code_block(msg)))
 
 
 def main(argv):
