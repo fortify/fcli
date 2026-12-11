@@ -1,0 +1,32 @@
+# Detects commits on dev/** that were not created by the PR merge workflow (wrong merge method
+# or commit message), for example after a manual admin merge. See dev-info.adoc, "Release Process".
+name: Changelog guard
+on:
+  push:
+    branches: ['dev/**']
+  workflow_dispatch:
+    inputs:
+      range:
+        description: Git revision range to check (default HEAD~1..HEAD)
+        required: false
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  changelog-guard:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check-out source code
+        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          fetch-depth: 0
+      - name: Check commits
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+          RANGE: ${{ inputs.range }}
+        run: python3 .github/scripts/flow.py check-commits --range "$RANGE" --before "$BEFORE" --after "$AFTER"
