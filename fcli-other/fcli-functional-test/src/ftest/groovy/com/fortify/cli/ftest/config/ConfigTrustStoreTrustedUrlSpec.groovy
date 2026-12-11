@@ -7,6 +7,7 @@ import com.fortify.cli.ftest._common.spec.Prefix
 
 import spock.lang.Stepwise
 
+@KnownFlaky("Depends on external badssl.com availability; can affect the entire spec, needs investigation")
 @Prefix("config.truststore.trusted-url") @Stepwise
 class ConfigTrustStoreTrustedUrlSpec extends FcliBaseSpec {
     private static final String SELF_SIGNED_URL = "https://self-signed.badssl.com/"
@@ -30,7 +31,6 @@ class ConfigTrustStoreTrustedUrlSpec extends FcliBaseSpec {
         expectPkixFailure(actionRunCommand())
     }
 
-    @KnownFlaky("Depends on external badssl.com availability; fails mostly on native binaries, needs investigation")
     def "trust functionality allows adding and listing trusted urls"() {
         when:
             addTrustedUrl(SELF_SIGNED_URL)
