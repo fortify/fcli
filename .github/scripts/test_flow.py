@@ -48,5 +48,35 @@ class VerifyChecksTest(unittest.TestCase):
         self.assertEqual(self.verify(runs, events=("pull_request",), all_workflows=True, ignore=r"^fod\.yml$"), [])
 
 
+class ScanOverridesTest(unittest.TestCase):
+    def test_scans_from_latest_production_release_tag(self):
+        args = mock.Mock(ref="HEAD")
+        with mock.patch.object(flow, "git", return_value="v3.31.1") as git, \
+                mock.patch.object(flow, "override_errors", return_value=[]) as override_errors, \
+                mock.patch.object(flow, "summary"), mock.patch("builtins.print"):
+            flow.cmd_scan_overrides(args)
+
+        git.assert_called_once_with("describe", "--tags", "--match", "v[0-9]*.[0-9]*.[0-9]*", "--abbrev=0", "HEAD")
+        override_errors.assert_called_once_with("v3.31.1..HEAD")
+
+
+class PublishReleaseTest(unittest.TestCase):
+    def test_requires_scan_for_release_pr_branch(self):
+        sha = "1234567890abcdef"
+        branch = "release-please--branches--rel/v3.x"
+        pr = {"number": 42, "title": "Release 3.32.0",
+              "head": {"sha": sha, "ref": branch}}
+        args = mock.Mock(branch="rel/v3.x", actor="reviewer", override_reason=None, timeout=0)
+        with mock.patch.object(flow, "require_permission"), \
+                mock.patch.object(flow, "gh_list", return_value=[pr]), \
+                mock.patch.object(flow, "verify_checks", return_value=[]) as verify_checks, \
+                mock.patch.object(flow, "merge"), mock.patch.object(flow, "summary"):
+            flow.cmd_publish_release(args)
+
+        verify_checks.assert_called_once_with(
+            sha, events=("pull_request",), branch=branch,
+            workflows=("changelog-override-scan.yml",), all_workflows=True, timeout=0)
+
+
 if __name__ == "__main__":
     unittest.main()

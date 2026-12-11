@@ -163,7 +163,7 @@ Review the release PR, particularly the `CHANGELOG.md` changes and new version n
 
 ==== Step 4: Publish
 
-Run the `Release: publish` workflow. It verifies that the `pull_request` workflows (`Changelog override scan`) on the release PR have succeeded, and then merges the release PR using a merge commit. The `Build and release` workflow on `rel/v3.x` then:
+Run the `Release: publish` workflow. It requires the `Changelog override scan` workflow specifically, and verifies that all `pull_request` workflows on the release PR have succeeded before merging the release PR using a merge commit. The scan checks for overrides since the previous production release tag. The `Build and release` workflow on `rel/v3.x` then:
 
 . Creates a draft GitHub release and tag.
 . Brings the release commit into `dev/v3.x`, applying changelog and version updates. This is a fast-forward if possible. If `dev/v3.x` has moved on in the meantime (for example due to a forced merge), `rel/v3.x` is merged into `dev/v3.x` instead. Release-please stops reading history at the release commit, so it would miss `dev/v3.x` commits that are older than the release commit; the merge commit message repeats their changelog entries so they appear in the next release. On merge conflicts, an issue is opened describing how an admin can merge manually, including the commit message to use.

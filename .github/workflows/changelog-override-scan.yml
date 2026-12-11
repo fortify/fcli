@@ -1,5 +1,5 @@
-# Flags BEGIN_COMMIT_OVERRIDE blocks in merged PR descriptions; release-please uses these instead
-# of the actual commit message, so such edits would change release notes without a commit.
+# Flags BEGIN_COMMIT_OVERRIDE blocks in merged PR descriptions since the previous production
+# release tag; release-please uses these instead of commit messages.
 # The release PR check is the actual gate; edit detection on merged PRs is informational.
 # pull_request_target isn't used as GitHub restricts it on public repositories by default.
 name: Changelog override scan

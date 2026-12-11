@@ -17,11 +17,11 @@ jobs:
     if: github.event.pull_request.state == 'open'
     runs-on: ubuntu-latest
     steps:
-      # Use the script from the base branch, not from the (untrusted) PR branch
-      - name: Check-out base branch
+      # Use the validator from the base repository's protected default branch, not PR code.
+      - name: Check-out trusted validator
         uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.event.pull_request.base.repo.default_branch }}
       - name: Validate changelog block
         env:
           GH_TOKEN: ${{ github.token }}

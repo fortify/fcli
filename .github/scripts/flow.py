@@ -431,8 +431,8 @@ def cmd_override_diff(a):
 
 
 def cmd_scan_overrides(a):
-    """Fail if any PR merged since the last tag on ref has a BEGIN_COMMIT_OVERRIDE block."""
-    tag = git("describe", "--tags", "--abbrev=0", a.ref)
+    """Fail if any PR merged since the last production release tag has a BEGIN_COMMIT_OVERRIDE block."""
+    tag = git("describe", "--tags", "--match", "v[0-9]*.[0-9]*.[0-9]*", "--abbrev=0", a.ref)
     print("Scanning %s..%s" % (tag, a.ref))
     errors = override_errors("%s..%s" % (tag, a.ref))
     if errors:
@@ -490,9 +490,8 @@ def cmd_publish_release(a):
         raise Refused("Expected 1 open release PR for %s, found %d" % (rel, len(prs)))
     pr = prs[0]
     summary("### Publish release PR #%s: %s" % (pr["number"], pr["title"]))
-    errors = verify_checks(pr["head"]["sha"], events=("pull_request",), all_workflows=True, timeout=a.timeout)
-    if not workflow_states(pr["head"]["sha"], ("pull_request",)):
-        errors.append("No pull_request workflows (changelog override scan) ran on release PR #%s" % pr["number"])
+    errors = verify_checks(pr["head"]["sha"], events=("pull_request",), branch=pr["head"]["ref"],
+                           workflows=("changelog-override-scan.yml",), all_workflows=True, timeout=a.timeout)
     admin_override(errors, a.actor, a.override_reason, "release requirements")
     merge(pr["number"], pr["head"]["sha"], "merge_method=merge")
     summary("Merged release PR #%s" % pr["number"])
