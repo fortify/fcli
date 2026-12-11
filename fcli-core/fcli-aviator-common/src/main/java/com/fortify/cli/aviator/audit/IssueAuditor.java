@@ -24,7 +24,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
@@ -34,6 +33,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.fortify.cli.aviator._common.config.AviatorConfigManager;
 import com.fortify.cli.aviator._common.exception.AviatorQuotaFilterException;
 import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 import com.fortify.cli.aviator._common.exception.AviatorStreamTimeoutException;
@@ -51,7 +51,12 @@ import com.fortify.cli.aviator.grpc.SastStreamOutcome;
 import com.fortify.cli.aviator.util.Constants;
 import com.fortify.cli.aviator.util.ResourceUtil;
 import com.fortify.cli.common.fpr.Vulnerability;
-import com.fortify.cli.common.fpr.filter.*;
+import com.fortify.cli.common.fpr.filter.Filter;
+import com.fortify.cli.common.fpr.filter.FilterSelection;
+import com.fortify.cli.common.fpr.filter.FilterSet;
+import com.fortify.cli.common.fpr.filter.FolderDefinition;
+import com.fortify.cli.common.fpr.filter.TagDefinition;
+import com.fortify.cli.common.fpr.filter.VulnerabilityFilterer;
 import com.fortify.cli.common.fpr.model.AuditIssue;
 import com.fortify.cli.common.fpr.model.FPRInfo;
 import com.fortify.cli.common.fpr.model.FVDLMetadata;
@@ -69,7 +74,6 @@ public class IssueAuditor {
     public final int MAX_TOTAL;
     public final String MAX_PER_CATEGORY_EXCEEDED;
     public final String MAX_TOTAL_EXCEEDED;
-    private final TagDefinition resultsTag;
 
     public final String SSCApplicationName;
     public final String SSCApplicationVersion;
@@ -81,7 +85,8 @@ public class IssueAuditor {
     private final FPRInfo fprInfo;
     private final FilterSelection filterSelection;
 
-    private final TagDefinition analysisTag;
+    private final String primaryTagId;
+    private final String mappedTagId;
     private TagDefinition humanAuditTag;
     private TagDefinition aviatorStatusTag;
     private final SourceLanguageResolver sourceLanguageResolver;
@@ -112,28 +117,15 @@ public class IssueAuditor {
         this.SSCApplicationVersion = options.getSscAppVersion();
         this.sourceLanguageResolver = sourceLanguageResolver;
         this.fvdlMetadata = fvdlMetadata;
-        this.analysisTag = fprInfo.getFilterTemplate().getTagDefinitions().stream().filter(t -> "Analysis".equalsIgnoreCase(t.getName())).findFirst().orElse(null);
-        this.resultsTag = resolveResultTag("", "", analysisTag);
+        this.primaryTagId = fprInfo.getFilterTemplate() == null ? null : fprInfo.getFilterTemplate().getPrimaryTagId();
+        this.mappedTagId = resolveMappedTagId();
         this.resultTagIds = resolveResultTagIds();
         this.fingerprinter = new EvidenceFingerprinter(options.getFprHandle(),
                 new FileUtils(options.getSourceDecoder(), fvdlMetadata));
-    }
-
-    private TagDefinition resolveResultTag(String tagName, String tagGuid, TagDefinition analysisTag) {
-        Optional<TagDefinition> existingTag = fprInfo.getFilterTemplate().getTagDefinitions().stream().filter(t -> t.getName().equalsIgnoreCase(tagName)).findFirst();
-
-        if (existingTag.isPresent()) {
-            return existingTag.get();
+        if (primaryTagId == null) {
+            options.getLogger().warn("FPR primary-tag metadata is unavailable or unreliable; "
+                    + "preserving set human/unknown tag values conservatively");
         }
-
-        if (analysisTag != null) {
-            return analysisTag;
-        }
-
-        List<String> values;
-        values = Arrays.asList(Constants.NOT_AN_ISSUE, Constants.EXPLOITABLE);
-
-        return new TagDefinition(tagName, StringUtil.isEmpty(tagGuid) ? UUID.randomUUID().toString() : tagGuid, values, false);
     }
 
     private TagDefinition resolveAviatorPredictionTag() {
@@ -180,9 +172,6 @@ public class IssueAuditor {
             }
         }
 
-        if (resultsTag != null) {
-            fprInfo.setResultsTag(resultsTag.getId());
-        }
         return outcome;
     }
 
@@ -361,12 +350,11 @@ public class IssueAuditor {
 
     private boolean shouldInclude(UserPrompt userPrompt) {
         AuditIssue auditIssue = auditIssue(userPrompt);
+        if (hasHumanTriage(auditIssue)) {
+            LOG.debug("Skipping suppressed or human-triaged issue ID: {}", userPrompt.getIssueData().getInstanceID());
+            return false;
+        }
         if (options.isForceReaudit()) {
-            if (hasHumanTriage(auditIssue)) {
-                LOG.debug("Skipping force re-audit for suppressed or human-triaged issue ID: {}",
-                        userPrompt.getIssueData().getInstanceID());
-                return false;
-            }
             if (isAviatorWork(auditIssue)) {
                 LOG.debug("Including previously processed Aviator issue for force re-audit: {}",
                         userPrompt.getIssueData().getInstanceID());
@@ -407,7 +395,7 @@ public class IssueAuditor {
         if (auditIssue == null || auditIssue.getTags() == null) {
             return false;
         }
-        return Constants.isAviatorStatus(auditIssue.getTags().get(Constants.AVIATOR_STATUS_TAG_ID));
+        return Constants.isAviatorStatus(auditIssue.getTagValue(Constants.AVIATOR_STATUS_TAG_ID));
     }
 
     private boolean hasHumanTriage(AuditIssue auditIssue) {
@@ -418,8 +406,18 @@ public class IssueAuditor {
                 && !Constants.isAviatorAuditUsername(lastWriterUsername(auditIssue, Constants.SUPPRESSED_TAG_ID))) {
             return true;
         }
-        boolean processedByAviator = isProcessedByAviator(auditIssue);
-        for (String tagId : resultTagIds) {
+        Set<String> triageTagIds = primaryTagId == null ? new LinkedHashSet<>(resultTagIds)
+                : new LinkedHashSet<>(List.of(primaryTagId, Constants.AUDITOR_STATUS_TAG_ID, Constants.FOD_TAG_ID));
+        if (primaryTagId == null && auditIssue.getTags() != null) {
+            triageTagIds.addAll(auditIssue.getTags().keySet());
+            triageTagIds.removeIf(tagId -> Constants.AVIATOR_STATUS_TAG_ID.equalsIgnoreCase(tagId)
+                    || Constants.AVIATOR_PREDICTION_TAG_ID.equalsIgnoreCase(tagId)
+                    || Constants.AVIATOR_EXPECTED_OUTCOME_TAG_ID.equalsIgnoreCase(tagId)
+                    || Constants.AVIATOR_SOURCE_FINGERPRINT_TAG_ID.equalsIgnoreCase(tagId));
+        } else if (!StringUtil.isEmpty(mappedTagId)) {
+            triageTagIds.add(mappedTagId);
+        }
+        for (String tagId : triageTagIds) {
             if (!isResultTagSet(auditIssue, tagId)) {
                 continue;
             }
@@ -427,9 +425,11 @@ public class IssueAuditor {
             if (Constants.isAviatorAuditUsername(username)) {
                 continue;
             }
-            if (!StringUtil.isEmpty(username) || Constants.FOD_TAG_ID.equalsIgnoreCase(tagId) || !processedByAviator) {
-                return true;
+            if (StringUtil.isEmpty(username)) {
+                options.getLogger().warn("Skipping issue '%s': set triage tag '%s' has an unknown writer; "
+                        + "an Aviator processed marker does not establish ownership", auditIssue.getInstanceId(), tagId);
             }
+            return true;
         }
         return false;
     }
@@ -450,44 +450,43 @@ public class IssueAuditor {
         if (auditIssue == null) {
             return false;
         }
-        Map<String, String> tags = auditIssue.getTags();
-        return tags != null && !StringUtil.isPendingReviewValue(tags.get(tagId));
+        return !StringUtil.isPendingReviewValue(auditIssue.getTagValue(tagId));
     }
 
     private String lastWriterUsername(AuditIssue auditIssue, String tagId) {
-        Map<String, String> lastTagUsernames = auditIssue.getLastTagUsernames();
-        if (lastTagUsernames == null) {
-            return null;
-        }
-        String username = lastTagUsernames.get(tagId);
+        String username = auditIssue.getLastTagUsername(tagId);
         return StringUtil.isEmpty(username) ? null : username;
     }
 
     private Set<String> resolveResultTagIds() {
         Set<String> tagIds = new LinkedHashSet<>(List.of(
                 Constants.ANALYSIS_TAG_ID, Constants.AUDITOR_STATUS_TAG_ID, Constants.FOD_TAG_ID));
-        if (analysisTag != null && !StringUtil.isEmpty(analysisTag.getId())) {
-            tagIds.add(analysisTag.getId());
+        if (primaryTagId != null) {
+            tagIds.add(primaryTagId);
         }
-        String mappedTagId = mappedTagId();
         if (!StringUtil.isEmpty(mappedTagId)) {
             tagIds.add(mappedTagId);
         }
         return tagIds;
     }
 
-    private String mappedTagId() {
+    private String resolveMappedTagId() {
         String tagMappingPath = options.getTagMappingPath();
+        TagMappingConfig config;
         if (tagMappingPath == null || tagMappingPath.isBlank()) {
-            return null;
+            config = AviatorConfigManager.getInstance().getDefaultTagMappingConfig();
+        } else {
+            try {
+                config = ResourceUtil.loadYamlFile(new File(tagMappingPath), TagMappingConfig.class);
+            } catch (Exception e) {
+                throw new AviatorTechnicalException("Could not read tag mapping file " + tagMappingPath, e);
+            }
+            if (config == null) {
+                throw new AviatorSimpleException("Empty tag mapping configuration: " + tagMappingPath);
+            }
         }
-        try {
-            TagMappingConfig config = ResourceUtil.loadYamlFile(new File(tagMappingPath), TagMappingConfig.class);
-            return config == null ? null : config.getTag_id();
-        } catch (Exception e) {
-            LOG.debug("Could not read tag mapping file {}", tagMappingPath, e);
-            return null;
-        }
+        return config.getSast() != null && config.getSast().getTag_id() != null
+                ? config.getSast().getTag_id() : config.getTag_id();
     }
 
     private boolean isAudited(UserPrompt userPrompt) {
@@ -507,7 +506,6 @@ public class IssueAuditor {
         }
 
         String aviatorExpectedOutcome = Constants.AVIATOR_EXPECTED_OUTCOME_TAG_ID;
-        String analysisTagS = Constants.ANALYSIS_TAG_ID;
 
         if (auditIssueMap.containsKey(issueId)) {
             if (auditIssue.isSuppressed()){
@@ -517,14 +515,8 @@ public class IssueAuditor {
                 return true;
             }
 
-            if (analysisTag != null && tags.containsKey(analysisTag.getId())) {
-                String tagValue = tags.get(analysisTag.getId());
-                if (!StringUtil.isPendingReviewValue(tagValue)) {
-                    return true;
-                }
-            }
-
-            if (tags.containsKey(analysisTagS) && !StringUtil.isPendingReviewValue(tags.get(analysisTagS))) {
+            String triageTagId = primaryTagId == null ? Constants.ANALYSIS_TAG_ID : primaryTagId;
+            if (!StringUtil.isPendingReviewValue(auditIssue.getTagValue(triageTagId))) {
                 return true;
             }
         }

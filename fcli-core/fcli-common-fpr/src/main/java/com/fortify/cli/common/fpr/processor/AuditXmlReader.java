@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.ParserConfigurationException;
@@ -112,7 +113,7 @@ public final class AuditXmlReader {
             tags.put(tagId, tagValue);
         }
         auditIssueBuilder.tags(tags);
-        auditIssueBuilder.lastTagUsernames(lastTagUsernames(issueElement));
+        auditIssueBuilder.lastTagUsernames(lastTagUsernames(issueElement, tags));
 
         List<AuditIssue.Comment> threadedComments = new ArrayList<>();
         NodeList commentNodes = issueElement.getElementsByTagNameNS(AUDIT_NAMESPACE_URI, "Comment");
@@ -141,8 +142,10 @@ public final class AuditXmlReader {
         return children;
     }
 
-    private Map<String, String> lastTagUsernames(Element issueElement) {
-        Map<String, String> lastTagUsernames = new HashMap<>();
+    private static final String SUPPRESSED_TAG_ID = "22222222-2222-2222-2222-222222222222";
+
+    private Map<String, String> lastTagUsernames(Element issueElement, Map<String, String> currentTags) {
+        Map<String, String> lastTagUsernames = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         NodeList tagHistories = issueElement.getElementsByTagNameNS(AUDIT_NAMESPACE_URI, "TagHistory");
         for (int index = 0; index < tagHistories.getLength(); index++) {
             Element tagHistory = (Element) tagHistories.item(index);
@@ -153,7 +156,16 @@ public final class AuditXmlReader {
             String tagId = ((Element) tags.item(0)).getAttribute("id");
             String username = Optional.ofNullable(getFirstElementContentNS(tagHistory, "Username")).orElse("");
             if (tagId != null && !tagId.isBlank()) {
-                lastTagUsernames.put(tagId, username);
+                String currentValue = currentTags.entrySet().stream()
+                        .filter(entry -> tagId.equalsIgnoreCase(entry.getKey())).map(Map.Entry::getValue).findFirst().orElse(null);
+                if (currentValue == null && SUPPRESSED_TAG_ID.equalsIgnoreCase(tagId)) {
+                    currentValue = Boolean.toString(Boolean.parseBoolean(issueElement.getAttribute("suppressed")));
+                }
+                String historyValue = getTagValue((Element) tags.item(0));
+                boolean matches = SUPPRESSED_TAG_ID.equalsIgnoreCase(tagId)
+                        ? historyValue.equalsIgnoreCase(currentValue)
+                        : historyValue.equals(currentValue);
+                lastTagUsernames.put(tagId, matches ? username : "");
             }
         }
         return lastTagUsernames;

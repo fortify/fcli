@@ -19,6 +19,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 import javax.xml.XMLConstants;
@@ -104,6 +105,9 @@ public class FilterTemplateParser {
             filterTemplate.setTagDefinitions(parseTagDefinitions(root));
             filterTemplate.setPrimaryTag(parsePrimaryTag(root).orElse(null));
 
+            if (filterTemplate.getPrimaryTagId() == null) {
+                filterTemplate.setPrimaryTag(null);
+            }
             customizer.customize(filterTemplate, doc);
 
             return Optional.of(filterTemplate);
@@ -204,7 +208,11 @@ public class FilterTemplateParser {
             tagDef.setHidden(Boolean.parseBoolean(tagDefElement.getAttribute("hidden")));
             tagDef.setRestriction(tagDefElement.getAttribute("restriction"));
             tagDef.setObjectVersion(parseIntAttribute(tagDefElement, "objectVersion", 0));
-            tagDef.setValueType(tagDefElement.getAttribute("valueType"));
+            String valueType = tagDefElement.getAttribute("valueType").toUpperCase(Locale.ROOT);
+            tagDef.setValueType(switch (valueType) {
+                case "DECIMAL", "DATE", "TEXT" -> valueType;
+                default -> "LIST";
+            });
             tagDef.setName(getElementContent(tagDefElement, "name").orElse(null));
             tagDef.setDescription(getElementContent(tagDefElement, "Description").orElse(null));
             tagDef.setValues(parseTagValues(tagDefElement));
@@ -233,7 +241,7 @@ public class FilterTemplateParser {
 
     private Optional<PrimaryTag> parsePrimaryTag(Element root) {
         NodeList primaryTagNode = root.getElementsByTagName("PrimaryTag");
-        if (primaryTagNode.getLength() > 0) {
+        if (primaryTagNode.getLength() == 1) {
             Element primaryTagElement = (Element) primaryTagNode.item(0);
             PrimaryTag primaryTag = new PrimaryTag();
             primaryTag.setPrimaryTagGUID(getElementContent(primaryTagElement, "primaryTagGUID").orElse(null));

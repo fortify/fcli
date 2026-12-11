@@ -170,7 +170,7 @@ class AviatorSSCUploadFailureOutputTest {
         Path fpr = createFpr();
         var uploads = new AtomicInteger();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/api/v1/projectVersions/42/customTags", exchange -> respond(exchange, 200, "{}"));
+        AviatorSSCAuditCommandTest.addValidTagContexts(server);
         server.createContext("/api/v1/projectVersions/42/artifacts", exchange -> {
             exchange.getRequestBody().readAllBytes();
             uploads.incrementAndGet();
