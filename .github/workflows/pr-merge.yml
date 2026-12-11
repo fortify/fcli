@@ -22,15 +22,13 @@ on:
 permissions:
   contents: read
 
-# Per PR: GitHub keeps only one pending run per group, so a global group would cancel queued
-# merges of other PRs (and every PR comment triggers this workflow).
-concurrency:
-  group: pr-merge-${{ inputs.pr || github.event.issue.number }}
-  cancel-in-progress: false
-
 jobs:
   merge:
     if: github.event_name == 'workflow_dispatch' || (github.event.issue.pull_request && startsWith(github.event.comment.body, '/merge'))
+    # Per PR, and only for eligible merge jobs; other PR comments must not occupy the pending slot.
+    concurrency:
+      group: pr-merge-${{ inputs.pr || github.event.issue.number }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - id: app-token
