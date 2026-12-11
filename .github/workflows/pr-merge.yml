@@ -1,5 +1,7 @@
-# Squash-merges a PR into dev/** with a commit message generated from the PR's ```changelog block,
-# after verifying review, mergeability, PR workflow results and that no release is in progress.
+# Merges a PR with a commit message generated from the PR's ```changelog block (or, for PRs into
+# branches other than dev/**, the PR description), after verifying review, mergeability, PR
+# workflow results and, for dev/**, that no release is in progress. PRs are squash-merged, except
+# for PRs that bring dev/** commits into another branch, like feature branch back-merges.
 # Trigger by commenting '/merge' (write access) or '/merge force' (admins only) on the PR, or run
 # manually. Uses a GitHub App token, so the merge triggers push workflows. See dev-info.adoc, "Release Process".
 name: PR merge

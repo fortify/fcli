@@ -2,8 +2,8 @@
 """Changelog message logic for workflow-driven squash merges (no git/GitHub access;
 see flow.py for the command-line interface used by the workflows).
 
-PR descriptions must contain exactly one fenced block with info string 'changelog',
-holding one conventional commit entry per line (any type, but no breaking changes or
+PRs into dev/** must contain exactly one fenced block with info string 'changelog' in their
+description, holding one conventional commit entry per line (any type, but no breaking changes or
 Release-As), for example:
 
     ```changelog
@@ -14,6 +14,9 @@ Release-As), for example:
 The block must contain at least one entry; PRs without user-facing changes should use
 types like 'ci:' or 'chore:' that don't produce release notes. Lines starting with '#'
 are ignored, allowing PR templates to include instructions inside the block.
+
+For PRs into other branches like feature branches, the block is optional; if it contains
+no entries, the PR description (without the block and HTML comments) is used as commit body.
 """
 import re
 
@@ -27,6 +30,7 @@ FORBIDDEN_RE = re.compile(
     re.IGNORECASE)
 BLOCK_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})[ \t]*changelog[ \t]*\n(.*?)^[ \t]*\1[ \t]*$",
                       re.MULTILINE | re.DOTALL)
+HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 OVERRIDE_RE = re.compile(r"BEGIN_COMMIT_OVERRIDE(.*?)(END_COMMIT_OVERRIDE|$)", re.DOTALL)
 TITLE_PREFIX_RE = re.compile(r"^\w+(\([^()]*\))?!?:\s*")
 TITLE_PR_SUFFIX_RE = re.compile(r"\s*\(#\d+\)\s*$")
@@ -55,10 +59,12 @@ def check_entry(line, where):
     return []
 
 
-def pr_entries(body):
+def pr_entries(body, required=True):
     blocks = BLOCK_RE.findall(normalize(body))
-    if len(blocks) != 1:
+    if len(blocks) > 1 or (required and not blocks):
         return None, ["PR description must contain exactly one ```changelog block (found %d)" % len(blocks)]
+    if not blocks:
+        return [], []
     entries, errors = [], []
     for nr, raw in enumerate(blocks[0][1].split("\n"), 1):
         line = raw.strip()
@@ -66,7 +72,7 @@ def pr_entries(body):
             continue
         errors += check_entry(line, "changelog block line %d" % nr)
         entries.append(line)
-    if not entries:
+    if not entries and required:
         errors.append("changelog block must contain at least one entry; use for example 'ci: ...' "
                       "or 'chore: ...' for changes that should not appear in release notes")
     return entries, errors
@@ -76,12 +82,21 @@ def check_subject_text(subject):
     return ["contains forbidden marker: " + subject] if FORBIDDEN_RE.search(subject) else []
 
 
-def build_pr_message(title, number, body):
-    """Return (message, errors) for the squash commit of the given PR."""
+def description_text(body):
+    """PR description without changelog block and HTML comments, for use as commit body."""
+    text = BLOCK_RE.sub("", HTML_COMMENT_RE.sub("", normalize(body)))
+    text = "\n".join(line.rstrip() for line in text.split("\n"))
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def build_pr_message(title, number, body, require_block=True):
+    """Return (message, errors) for merging the given PR. The commit body consists of the changelog
+    block entries; if require_block is false and the block is absent or has no entries, the PR
+    description is used instead."""
     errors = []
     if OVERRIDE_RE.search(normalize(body)):
         errors.append("PR description must not contain BEGIN_COMMIT_OVERRIDE; use the ```changelog block instead")
-    entries, entry_errors = pr_entries(body)
+    entries, entry_errors = pr_entries(body, require_block)
     errors += entry_errors
     summary = TITLE_PR_SUFFIX_RE.sub("", TITLE_PREFIX_RE.sub("", (title or "").strip()))
     if not summary:
@@ -92,7 +107,8 @@ def build_pr_message(title, number, body):
     errors += ["PR title " + e for e in check_subject_text(subject)]
     if errors:
         return None, errors
-    return subject + "\n\n" + "\n\n".join(entries), []
+    text = "\n\n".join(entries) if entries else description_text(body)
+    return subject + ("\n\n" + text if text else ""), []
 
 
 def is_release_commit(message):

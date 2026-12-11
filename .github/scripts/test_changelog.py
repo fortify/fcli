@@ -70,6 +70,29 @@ class BuildPrMessageTest(unittest.TestCase):
         self.assert_errors("```changelog\nfix: a\n```", "must not be empty", title="fix: (#1)")
 
 
+class OptionalBlockTest(unittest.TestCase):
+    def build(self, body):
+        return changelog.build_pr_message("Title", 7, body, require_block=False)
+
+    def test_entries(self):
+        self.assertEqual(("chore: Title (#7)\n\nfix: A", []), self.build("Text\n```changelog\nfix: A\n```"))
+
+    def test_description_without_block_and_comments(self):
+        body = "<!-- hint -->\nSome text\r\n```changelog\n# instruction\n```\n\n\n\nMore  "
+        self.assertEqual(("chore: Title (#7)\n\nSome text\n\nMore", []), self.build(body))
+
+    def test_empty_description(self):
+        self.assertEqual(("chore: Title (#7)", []), self.build(None))
+
+    def test_invalid_entries(self):
+        msg, errors = self.build("```changelog\nnot an entry\n```")
+        self.assertTrue(any("not a valid entry" in e for e in errors), errors)
+
+    def test_multiple_blocks(self):
+        msg, errors = self.build("```changelog\nfix: a\n```\n```changelog\nfix: b\n```")
+        self.assertTrue(any("exactly one" in e for e in errors), errors)
+
+
 class CheckCommitMessageTest(unittest.TestCase):
     def test_valid(self):
         msg = ("chore: Title (#5)\n\nfix: `fcli x`: A\n\nfeat: B\n\n"

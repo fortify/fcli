@@ -251,13 +251,46 @@ def override_errors(rng):
 
 # ---- Commands ----------------------------------------------------------------------
 
-def cmd_pr_message(a):
-    """Validate PR_TITLE, PR_NUMBER and PR_BODY and print the squash commit message."""
-    msg, errors = changelog.build_pr_message(os.environ.get("PR_TITLE"), os.environ.get("PR_NUMBER", ""),
-                                             os.environ.get("PR_BODY"))
+def back_merge_source(base, head):
+    """The dev/** branch whose commits a PR with the given head would bring into its base branch,
+    if any. Such PRs (like merging dev/** into a feature branch) need a merge commit, as squashing
+    would lose the ancestry and cause the same changes to conflict on every subsequent back-merge."""
+    for branch in gh_list("branches"):
+        name = branch["name"]
+        if not name.startswith(DEV) or name == base:
+            continue
+        try:
+            merge_base = gh_json("compare/%s...%s?per_page=1" % (name, head))["merge_base_commit"]["sha"]
+            status = gh_json("compare/%s...%s?per_page=1" % (merge_base, base))["status"]
+        except RuntimeError:  # no common history
+            continue
+        if status not in ("ahead", "identical"):
+            return name
+    return None
+
+
+def merge_plan(pr):
+    """Returns (merge method, description, commit message) for a PR. PRs into dev/** require a
+    ```changelog block and are squash-merged. PRs into other branches (like feature branches)
+    use the block if it has entries, or the PR description otherwise, and are squash-merged
+    unless they bring dev/** commits into the base branch."""
+    base = pr["base"]["ref"]
+    if base.startswith(REL):
+        raise Refused("PRs into %s are merged by the release workflows" % base)
+    msg, errors = changelog.build_pr_message(pr["title"], pr["number"], pr["body"],
+                                             require_block=base.startswith(DEV))
     if errors:
         raise Refused(*errors)
-    summary("### Squash commit message preview\n" + code_block(msg))
+    source = None if base.startswith(DEV) else back_merge_source(base, pr["head"]["sha"])
+    if source:
+        return "merge", "merge commit, as this PR brings %s commits into %s" % (source, base), msg
+    return "squash", "squash merge into %s" % base, msg
+
+
+def cmd_pr_message(a):
+    """Validate a PR and preview the commit message and merge method used by the merge workflow."""
+    method, description, msg = merge_plan(get_pr(a.pr))
+    summary("### Merge preview\nMerge method: %s\n\nCommit message:\n%s" % (description, code_block(msg)))
 
 
 def wait_mergeable(number):
@@ -322,8 +355,8 @@ def merge(number, sha, *fields, attempts=3):
 
 
 def cmd_merge_pr(a):
-    """Squash-merge a PR into dev/** with a message generated from its changelog block, after
-    verifying permissions, review, mergeability and pull_request workflow results. Admins can
+    """Merge a PR as described by merge_plan, after verifying permissions, review, mergeability,
+    pull_request workflow results and, for dev/**, that no release is in progress. Admins can
     force a merge, skipping review, workflow and release-freeze requirements."""
     try:
         force = a.force or parse_merge_command(a.command)
@@ -333,10 +366,7 @@ def cmd_merge_pr(a):
         base, sha = pr["base"]["ref"], pr["head"]["sha"]
         if pr["state"] != "open":
             raise Refused("PR #%s is %s" % (a.pr, pr["state"]))
-        counterpart(base, DEV, REL)
-        msg, errors = changelog.build_pr_message(pr["title"], a.pr, pr["body"])
-        if errors:
-            raise Refused(*errors)
+        method, description, msg = merge_plan(pr)
         wait_mergeable(a.pr)
         by = reviewer(pr, sha)
         errors = [] if by else ["PR #%s head %s has not been reviewed (approving review or review marker comment)"
@@ -344,15 +374,17 @@ def cmd_merge_pr(a):
         errors += verify_checks(sha, event="pull_request", workflows=a.require, all_workflows=True,
                                 ignore=a.ignore, timeout=0 if force else a.timeout,
                                 on_wait=merge_on_wait(a.pr, sha))
-        errors += release_in_progress(base)
+        if base.startswith(DEV):
+            errors += release_in_progress(base)
         overridden = admin_override(errors, a.actor, "/merge force" if force else None, "merge requirements")
         title, _, body = msg.partition("\n\n")
-        merged = merge(a.pr, sha, "merge_method=squash", "commit_title=" + title, "commit_message=" + body)
+        merged = merge(a.pr, sha, "merge_method=" + method, "commit_title=" + title, "commit_message=" + body)
     except Exception as e:
         reasons = e.errors if isinstance(e, Refused) else ["Unexpected error: %s" % e]
         comment(a.pr, "Merge refused:\n%s\n\nSee %s" % (bullets(reasons), run_url()))
         raise
-    report = "Merged as %s (reviewed by %s):\n%s" % (merged, "@" + by if by else "nobody", code_block(msg))
+    report = "Merged as %s using %s (reviewed by %s):\n%s" % (merged, description, "@" + by if by else "nobody",
+                                                          code_block(msg))
     if overridden:
         report += "\n:warning: Forced by @%s, ignoring:\n%s" % (a.actor, bullets(overridden))
     summary(report)
@@ -501,6 +533,26 @@ def cmd_sync_dev(a):
             % (rel, a.tag, dev, merged, dev, code_block(dev_only), code_block(msg)))
 
 
+def cmd_feature_changelog(a):
+    """Propose a ```changelog block for merging a feature branch into dev/**, based on the
+    changelog entries in the commits merged into the feature branch since it was created
+    (back-merged dev/** commits are skipped). Review and consolidate before use."""
+    git("fetch", "-q", "origin", a.base, a.head)
+    rng = "origin/%s..origin/%s" % (a.base, a.head)
+    log = git("log", "--reverse", "--first-parent", "--no-merges", "--format=%h%x00%B%x1e", rng)
+    entries, without = [], []
+    for record in filter(None, (r.strip() for r in log.split("\x1e"))):
+        short, message = record.split("\x00", 1)
+        found = changelog.commit_entries(message)
+        entries += [e for e in found if e not in entries]
+        if not found:
+            without.append("%s %s" % (short, message.split("\n", 1)[0]))
+    summary("### Proposed changelog block for %s → %s\n````\n```changelog\n%s\n```\n````"
+            % (a.head, a.base, "\n".join(entries)))
+    if without:
+        summary("Commits without changelog entries; check whether these need entries:\n" + code_block("\n".join(without)))
+
+
 def main(argv):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="command_name", required=True)
@@ -510,7 +562,7 @@ def main(argv):
         sp.set_defaults(func=func)
         return sp
 
-    add("pr-message", cmd_pr_message)
+    add("pr-message", cmd_pr_message).add_argument("--pr", required=True)
     sp = add("merge-pr", cmd_merge_pr)
     sp.add_argument("--pr", required=True)
     sp.add_argument("--actor", required=True)
@@ -543,6 +595,10 @@ def main(argv):
     sp.add_argument("--branch", required=True, help="released rel/** branch")
     sp.add_argument("--sha", required=True)
     sp.add_argument("--tag", required=True)
+
+    sp = add("feature-changelog", cmd_feature_changelog)
+    sp.add_argument("--head", required=True, help="feature branch")
+    sp.add_argument("--base", default="dev/v3.x")
 
     a = p.parse_args(argv)
     try:

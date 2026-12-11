@@ -57,7 +57,7 @@ Entries usually list the fcli command and any options that were added/removed/ch
 
 Entries should only describe changes since the last fcli release, not changes within the current development release. For example, if you implement a fix for a feature that hasn't been released yet, you shouldn't use a `fix:` entry but instead use a `chore:` or similar entry. Otherwise, the changelog would contain entries for both the new feature and fixes to that feature, which doesn't make sense.
 
-Commit messages on feature branches and forks don't matter, as PRs are always squash-merged. The squash commit gets the subject `chore: <PR title> (#<PR number>)` (with any conventional commit prefix removed from the PR title), followed by the changelog block entries, separated by empty lines as required by release-please. For example, the first entry above would appear in the release notes as `` `fcli ssc issue list`: Fix ... (fixes #2) ([abc1234](...)) ``, linking to the squash commit.
+Commit messages on PR branches and forks don't matter, as PRs into `dev/v3.x` are always squash-merged. The squash commit gets the subject `chore: <PR title> (#<PR number>)` (with any conventional commit prefix removed from the PR title), followed by the changelog block entries, separated by empty lines as required by release-please. For example, the first entry above would appear in the release notes as `` `fcli ssc issue list`: Fix ... (fixes #2) ([abc1234](...)) ``, linking to the squash commit.
 
 Once a PR has been merged, its changelog entries are fixed; editing the PR description afterwards has no effect. Incorrect entries can be corrected after the release, by updating `CHANGELOG.md` through a regular PR (`docs:` entry) and editing the GitHub release notes. Missing entries can be added to the changelog block of any subsequent PR.
 
@@ -65,17 +65,33 @@ Once a PR has been merged, its changelog entries are fixed; editing the PR descr
 
 PRs are merged by the `PR merge` workflow, triggered by commenting `/merge` on the PR (requires write access). The workflow uses a GitHub App token, such that the merge triggers the regular push workflows. It refuses to merge, explaining why in a PR comment, if:
 
-* The changelog block is missing or invalid.
+* The changelog block is missing (for PRs into `dev/v3.x`) or invalid.
 * The PR has merge conflicts or is otherwise not mergeable.
 * The current PR head commit hasn't been approved, either through an approving review or through a `<!-- pr-reviewed: <full head commit sha> -->` review marker comment posted by a user with write access. The marker allows PRs to be marked as reviewed by their own authors or by AI-assisted reviews, which can't approve PRs.
 * Any `pull_request` workflow failed on the PR head commit, or the `PR changelog check` didn't run. Pending workflows are awaited for up to an hour; if the PR gets updated in the meantime, the merge is refused.
-* A release is in progress, i.e., a release PR is open or `rel/v3.x` contains commits that haven't been synchronized to `dev/v3.x` yet. Merging into `dev/v3.x` at that time would require a merge commit to bring the release into `dev/v3.x`, rather than a fast-forward.
+* For PRs into `dev/v3.x`, a release is in progress, i.e., a release PR is open or `rel/v3.x` contains commits that haven't been synchronized to `dev/v3.x` yet. Merging into `dev/v3.x` at that time would require a merge commit to bring the release into `dev/v3.x`, rather than a fast-forward.
 
 Admins can comment `/merge force` to merge despite review, workflow and release-in-progress failures; these are listed as warnings in the merge comment. A valid changelog block is always required. The workflow can also be run manually from the Actions tab.
 
 Fork PRs don't run functional tests, as GitHub doesn't provide the necessary permissions for fork PRs. These are run once the PR has been merged, and must pass before the next release.
 
 Admins can still merge PRs manually or push directly to `dev/v3.x`, bypassing the repository rules. The `Changelog guard` workflow validates every commit pushed to `dev/v3.x`, failing if a commit isn't a squash merge of a PR with a properly formatted commit message. Such commits also block the next release unless an admin provides an override reason. For manual squash merges, use the commit subject and body as described in the previous section.
+
+=== Feature branches
+
+Larger features may be developed on a feature branch like `feat/v3.x/<area>/<release>`, which is eventually merged into `dev/v3.x` through a PR, requiring a changelog block like any other PR. PRs into feature branches are also merged by commenting `/merge`, with the same review and workflow requirements, but without release freeze:
+
+* The changelog block is optional. If it contains any entries, these are used as commit body, as for `dev/v3.x`. Otherwise, the PR description (without the changelog block and HTML comments) is used as commit body.
+* PRs are squash-merged, except for PRs that bring `dev/v3.x` commits into the feature branch, for example to synchronize the feature branch with `dev/v3.x` before merging it. These are merged using a merge commit, as squash-merging would lose the ancestry, causing the same changes to conflict again on every subsequent synchronization. Never squash-merge such PRs manually.
+
+Changelog entries on feature branch PRs don't end up in the release notes directly, as the feature branch PR into `dev/v3.x` is squash-merged with its own changelog block. Still, providing these entries is recommended, as they are used to propose the changelog block for that final PR:
+
+[source,bash]
+----
+GITHUB_REPOSITORY=fortify/fcli python3 .github/scripts/flow.py feature-changelog --head feat/v3.x/<area>/<release>
+----
+
+This lists the changelog entries of all commits on the feature branch that aren't on `dev/v3.x` (skipping commits brought in through merge commits), and the commits that don't have any entries. Consolidate the entries before use; for example, fixes for features introduced on the feature branch should be dropped.
 
 === Release-please overrides
 
