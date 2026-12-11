@@ -13,6 +13,7 @@
 package com.fortify.cli.common.fpr.processor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -34,6 +35,36 @@ import com.fortify.cli.common.fpr.util.FprHandle;
 class FilterTemplateParserTest {
     @TempDir
     Path tempDir;
+
+    @Test
+    void primaryMetadataRequiresOneDefinedTagAndOnePrimaryDeclaration() throws Exception {
+        String guid = "eff11785-369a-4b8f-9c6a-eb1e388c17b1";
+        String primary = "<PrimaryTag><primaryTagGUID>" + guid + "</primaryTagGUID></PrimaryTag>";
+        String definition = "<TagDefinition id=\"" + guid + "\" valueType=\"LIST\"><name>Renamed primary</name></TagDefinition>";
+        try (FprHandle handle = new FprHandle(createFpr("<FilterTemplate>" + definition + primary + "</FilterTemplate>"))) {
+            assertEquals(guid, new FilterTemplateParser(handle).parseFilterTemplate().orElseThrow().getPrimaryTagId());
+        }
+        for (String content : new String[]{primary, definition, definition + primary + primary, definition + definition + primary}) {
+            try (FprHandle handle = new FprHandle(createFpr("<FilterTemplate>" + content + "</FilterTemplate>"))) {
+                assertNull(new FilterTemplateParser(handle).parseFilterTemplate().orElseThrow().getPrimaryTagId());
+            }
+        }
+    }
+
+    @Test
+    void defaultsMissingOrInvalidTagValueTypeToList() throws Exception {
+        String definitions = """
+            <TagDefinition id="missing"><name>Missing type</name></TagDefinition>
+            <TagDefinition id="invalid" valueType="unknown"><name>Invalid type</name></TagDefinition>
+            <TagDefinition id="text" valueType="text"><name>Text type</name></TagDefinition>
+            """;
+        try (FprHandle handle = new FprHandle(createFpr("<FilterTemplate>" + definitions + "</FilterTemplate>"))) {
+            var tagDefinitions = new FilterTemplateParser(handle).parseFilterTemplate().orElseThrow().getTagDefinitions();
+            assertEquals("LIST", tagDefinitions.get(0).getValueType());
+            assertEquals("LIST", tagDefinitions.get(1).getValueType());
+            assertEquals("TEXT", tagDefinitions.get(2).getValueType());
+        }
+    }
 
     @Test
     @DisplayName("throws FcliTechnicalException on malformed filtertemplate.xml")

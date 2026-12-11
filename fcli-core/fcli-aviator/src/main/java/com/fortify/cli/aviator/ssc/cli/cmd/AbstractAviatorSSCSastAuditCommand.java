@@ -16,15 +16,16 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fortify.cli.aviator._common.cli.mixin.SourceEncodingsMixin;
 import com.fortify.cli.aviator._common.config.AviatorConfigManager;
+import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 import com.fortify.cli.aviator._common.session.user.cli.mixin.AviatorUserSessionDescriptorSupplier;
 import com.fortify.cli.aviator._common.session.user.helper.AviatorUserSessionDescriptor;
 import com.fortify.cli.aviator.app.cli.mixin.AviatorAppResolverMixin;
@@ -89,6 +90,7 @@ abstract class AbstractAviatorSSCSastAuditCommand extends AbstractSSCJsonNodeOut
     @Mixin private SourceEncodingsMixin sourceEncodingsMixin;
     private static final Logger LOG = LoggerFactory.getLogger(AbstractAviatorSSCSastAuditCommand.class);
     private Long checkedQuotaBefore;
+    private String sscPrimaryTagId;
 
     @Override
     protected IObjectNodeProducer getObjectNodeProducer(UnirestInstance unirest) {
@@ -177,12 +179,18 @@ abstract class AbstractAviatorSSCSastAuditCommand extends AbstractSSCJsonNodeOut
                     + "has been analyzed, so the quota check cannot count them.");
             return -1;
         }
+        TagMappingConfig mapping = loadTagMappingForValidation();
+        ArrayNode customTags = fetchCustomTagsForAudit(unirest, av.getVersionId());
+        sscPrimaryTagId = AviatorSSCTagValidator.requirePrimaryTag(unirest, av.getVersionId(), customTags);
+        AviatorSSCTagValidator.requireValidSastOutput(unirest, av.getVersionId(), mapping.getTag_id(), mapping.getMappedValues(), customTags);
         if (isSkipIfExceedingQuota() || testExceedingQuota) {
             return AviatorSSCAuditHelper.getAuditableIssueCount(
-                    unirest, av, logger, isNoFilterSet(), getFilterSetTitleOrId(), folderNames, forceReaudit);
+                    unirest, av, logger, isNoFilterSet(), getFilterSetTitleOrId(), folderNames, forceReaudit,
+                    mapping.getTag_id(), sscPrimaryTagId);
         }
         AuditableIssuePresence presence = AviatorSSCAuditHelper.getAuditableIssuePresence(
-                unirest, av, logger, isNoFilterSet(), getFilterSetTitleOrId(), folderNames, forceReaudit);
+                unirest, av, logger, isNoFilterSet(), getFilterSetTitleOrId(), folderNames, forceReaudit,
+                mapping.getTag_id(), sscPrimaryTagId);
         return presence == AuditableIssuePresence.NONE ? 0 : -1;
     }
 
@@ -203,8 +211,10 @@ abstract class AbstractAviatorSSCSastAuditCommand extends AbstractSSCJsonNodeOut
         if (forceReaudit) {
             return false;
         }
+        TagMappingConfig mapping = loadTagMappingForValidation();
         return AviatorSSCAuditHelper.getAuditableIssuePresence(
-                unirest, av, logger, isNoFilterSet(), getFilterSetTitleOrId(), folderNames, true)
+                unirest, av, logger, isNoFilterSet(), getFilterSetTitleOrId(), folderNames, true,
+                mapping.getTag_id(), sscPrimaryTagId)
                 != AuditableIssuePresence.NONE;
     }
 
@@ -341,6 +351,15 @@ abstract class AbstractAviatorSSCSastAuditCommand extends AbstractSSCJsonNodeOut
     JsonNode processFpr(UnirestInstance unirest, SSCAppVersionDescriptor av, String token, String url,
             AviatorLoggerImpl logger, Path downloadedFprPath) {
         FPRAuditResult auditResult;
+        ArrayNode customTags = fetchCustomTagsForAudit(unirest, av.getVersionId());
+        String currentPrimaryTagId = AviatorSSCTagValidator.requirePrimaryTag(unirest, av.getVersionId(), customTags);
+        if (sscPrimaryTagId != null && !sscPrimaryTagId.equalsIgnoreCase(currentPrimaryTagId)) {
+            throw new AviatorSimpleException(
+                    "SSC primary tag changed during preflight; no audit performed. Retry with current SSC metadata");
+        }
+        sscPrimaryTagId = currentPrimaryTagId;
+        TagMappingConfig mapping = loadTagMappingForValidation();
+        AviatorSSCTagValidator.requireValidSastOutput(unirest, av.getVersionId(), mapping.getTag_id(), mapping.getMappedValues(), customTags);
         boolean useLegacySastStatusForRemediation =
             AviatorSSCTagValidator.shouldUseLegacySastStatus(unirest, av.getVersionId(), logger);
 
@@ -350,6 +369,7 @@ abstract class AbstractAviatorSSCSastAuditCommand extends AbstractSSCJsonNodeOut
                     .appVersion(appResolver.getAppName())
                     .sscAppName(av.getApplicationName())
                     .sscAppVersion(av.getVersionName())
+                    .sscPrimaryTagId(sscPrimaryTagId)
                     .logger(logger)
                     .tagMappingPath(tagMapping)
                     .filterSetNameOrId(getFilterSetTitleOrId())
@@ -450,12 +470,26 @@ abstract class AbstractAviatorSSCSastAuditCommand extends AbstractSSCJsonNodeOut
             AviatorLoggerImpl logger, List<String> statusValues) {
         LOG.info("Starting SSC tag validation before FPR upload for app version id={}.", av.getVersionId());
         TagMappingConfig tagMappingConfig = loadTagMappingForValidation();
-        LOG.debug("Tag mapping config loaded: tag_id='{}', mapping={}", tagMappingConfig.getTag_id(), tagMappingConfig.getMapping());
-        Set<String> analysisTagValues = tagMappingConfig.getMappedValues();
-        LOG.info("Analysis tag values to validate: {}", analysisTagValues);
+        ArrayNode customTags = fetchCustomTagsForAudit(unirest, av.getVersionId());
+        String currentPrimaryTagId = AviatorSSCTagValidator.requirePrimaryTag(unirest, av.getVersionId(), customTags);
+        if (!currentPrimaryTagId.equalsIgnoreCase(sscPrimaryTagId)) {
+            throw new AviatorSimpleException(
+                    "SSC primary tag changed during audit; audited FPR will not be uploaded. Verify current SSC metadata");
+        }
+        AviatorSSCTagValidator.requireValidSastOutput(unirest, av.getVersionId(),
+                tagMappingConfig.getTag_id(), tagMappingConfig.getMappedValues(), customTags);
         List<String> warnings = AviatorSSCTagValidator.validatePreUpload(
-            unirest, av.getVersionId(), tagMappingConfig.getTag_id(), analysisTagValues, statusValues, logger);
+            unirest, av.getVersionId(), null, null, statusValues, logger, customTags);
         LOG.info("Tag validation complete. {} warning(s) found.", warnings.size());
+    }
+
+    private ArrayNode fetchCustomTagsForAudit(UnirestInstance unirest, String versionId) {
+        try {
+            return AviatorSSCTagValidator.fetchCustomTags(unirest, versionId);
+        } catch (RuntimeException e) {
+            throw new AviatorSimpleException("Cannot determine SSC application version custom tags; "
+                    + "verify access to the version's custom tags", e);
+        }
     }
 
     private TagMappingConfig loadTagMappingForValidation() {

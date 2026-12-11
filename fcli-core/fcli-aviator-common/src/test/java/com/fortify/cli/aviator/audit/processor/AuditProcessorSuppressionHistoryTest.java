@@ -14,6 +14,7 @@ package com.fortify.cli.aviator.audit.processor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -25,6 +26,8 @@ import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
@@ -42,6 +45,39 @@ class AuditProcessorSuppressionHistoryTest {
     Path tempDir;
 
     private FprHandle fprHandle;
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void blankMappedValuesDoNotBypassNoOutputValidation(boolean existingIssue) throws Exception {
+        fprHandle = new FprHandle(createTestFpr(existingIssue ? minimalAuditXml() : emptyAuditXml()));
+        AuditProcessor processor = new AuditProcessor(fprHandle);
+        processor.processAuditXML();
+        TagMappingConfig mapping = createTagMappingConfig();
+        mapping.getMapping().getTier_1().getFp().setValue(" ");
+        mapping.getMapping().getTier_2().getFp().setValue(null);
+        assertEquals(0, mapping.getMappedValues().size());
+        if (existingIssue) {
+            processor.updateIssueElement(processor.findIssueElement(INSTANCE_ID),
+                    createAuditResponse("GOLD", Constants.NOT_AN_ISSUE), mapping, Map.of());
+        } else {
+            processor.addNewIssueElement(INSTANCE_ID, createAuditResponse("GOLD", Constants.NOT_AN_ISSUE), mapping, Map.of());
+        }
+        Element issue = processor.findIssueElement(INSTANCE_ID);
+        assertNull(currentTagValue(issue, Constants.ANALYSIS_TAG_ID));
+        assertEquals(0, countTagHistory(issue, Constants.ANALYSIS_TAG_ID));
+        assertEquals(1, countTagHistory(issue, Constants.AVIATOR_PREDICTION_TAG_ID));
+    }
+
+    private String currentTagValue(Element issue, String tagId) {
+        NodeList tags = issue.getElementsByTagNameNS(AUDIT_NAMESPACE_URI, "Tag");
+        for (int index = 0; index < tags.getLength(); index++) {
+            Element tag = (Element) tags.item(index);
+            if (tag.getParentNode() == issue && tagId.equalsIgnoreCase(tag.getAttribute("id"))) {
+                return tag.getElementsByTagNameNS(AUDIT_NAMESPACE_URI, "Value").item(0).getTextContent();
+            }
+        }
+        return null;
+    }
 
     @AfterEach
     void tearDown() throws Exception {

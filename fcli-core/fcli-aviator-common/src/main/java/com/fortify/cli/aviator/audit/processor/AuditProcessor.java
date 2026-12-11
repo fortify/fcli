@@ -386,7 +386,7 @@ public class AuditProcessor {
                 resultConfig = null;
             }
 
-            if (resultConfig != null && resultConfig.getValue() != null && !resultConfig.getValue().isEmpty()) {
+            if (resultConfig != null && resultConfig.getValue() != null && !resultConfig.getValue().isBlank()) {
                 updateOrAddTag(issueElement, tagMappingConfig.getTag_id(), resultConfig.getValue());
             }
             suppressedHistoryValue = applySuppressionDecision(issueElement, issueElement.getAttribute("instanceId"), resultConfig,
@@ -446,7 +446,7 @@ public class AuditProcessor {
                 resultConfig = null;
             }
 
-            if (resultConfig != null && resultConfig.getValue() != null && !resultConfig.getValue().isEmpty()) {
+            if (resultConfig != null && resultConfig.getValue() != null && !resultConfig.getValue().isBlank()) {
                 addTagHistory(clientAuditTrail, tagMappingConfig.getTag_id(), resultConfig.getValue());
             }
             if (suppressedHistoryValue != null) {
@@ -621,7 +621,7 @@ public class AuditProcessor {
                 resultConfig = null;
             }
 
-            if (resultConfig != null && resultConfig.getValue() != null && !resultConfig.getValue().isEmpty()) {
+            if (resultConfig != null && resultConfig.getValue() != null && !resultConfig.getValue().isBlank()) {
                 updateOrAddTag(newIssue, tagMappingConfig.getTag_id(), resultConfig.getValue());
             }
             suppressedHistoryValue = applySuppressionDecision(newIssue, instanceId, resultConfig, tagMappingConfig, issueCategoryLookup);
