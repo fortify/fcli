@@ -512,7 +512,7 @@ jobs:
     if: always() && needs.build.result == 'success' && needs.release.result == 'success'
     runs-on: ubuntu-latest
     steps:
-      # Token is restricted to triggering workflows in fcli-docker only
+      # Token is scoped to actions:write on fortify/fcli-docker
       - id: app-token
         uses: fortify/shared-github/actions/3rdparty/actions/create-github-app-token/v3@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
