@@ -12,7 +12,11 @@
  */
 package com.fortify.cli.common.spel.wrapper;
 
+import java.util.List;
+
 import org.springframework.expression.Expression;
+import org.springframework.expression.common.CompositeStringExpression;
+import org.springframework.expression.common.LiteralExpression;
 
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
@@ -33,5 +37,29 @@ import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 public class TemplateExpression extends WrappedExpression {
     public TemplateExpression(String originalExpressionString, Expression target) {
         super(originalExpressionString, target);
+    }
+
+    /**
+     * @return {@code true} if this template contains no {@code ${...}} fragments, i.e. it's plain text
+     */
+    public final boolean isLiteral() {
+        return getTarget() instanceof LiteralExpression;
+    }
+
+    /**
+     * @return {@code true} if this template consists of exactly one {@code ${...}} fragment and no other text,
+     *         in which case evaluation yields the unconverted fragment result
+     */
+    public final boolean isSingleFragment() {
+        return !isLiteral() && !(getTarget() instanceof CompositeStringExpression);
+    }
+
+    /**
+     * @return The separately evaluable parts of this template; literal text parts are {@link LiteralExpression} instances
+     */
+    public final List<Expression> getParts() {
+        return getTarget() instanceof CompositeStringExpression composite
+                ? List.of(composite.getExpressions())
+                : List.of(getTarget());
     }
 }

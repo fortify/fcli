@@ -75,22 +75,21 @@ steps:
     do:
       - var.set:
           setup.extraOpts: ${#env('SETUP_EXTRA_OPTS')?:''}
-          setup.conditionalOpts: ""
-      - if: ${!setup.extraOpts.contains('--copy-from')}
+      - if: ${!setup.extraOpts.contains('--copy-from') && !#isBlank(#env('COPY_FROM_RELEASE'))}
         var.set:
-          setup.conditionalOpts: ${setup.conditionalOpts} ${#opt('--copy-from',#env('COPY_FROM_RELEASE'))}
-      - if: ${!setup.extraOpts.contains('--assessment-type')}
+          setup.conditionalOpts..: --copy-from=${#env('COPY_FROM_RELEASE')}
+      - if: ${!setup.extraOpts.contains('--assessment-type') && !#isBlank(#env('SAST_ASSESSMENT_TYPE'))}
         var.set:
-          setup.conditionalOpts: ${setup.conditionalOpts} ${#opt('--assessment-type',#env('SAST_ASSESSMENT_TYPE'))}
+          setup.conditionalOpts..: --assessment-type=${#env('SAST_ASSESSMENT_TYPE')}
       - if: ${!setup.extraOpts.contains('--use-aviator')}
         var.set:
-          setup.conditionalOpts: ${setup.conditionalOpts} "--use-aviator=${#env('DO_AVIATOR_AUDIT')=='true'}"
+          setup.conditionalOpts..: --use-aviator=${#env('DO_AVIATOR_AUDIT')=='true'}
       - if: ${!setup.extraOpts.contains('--oss')}
         var.set:
-          setup.conditionalOpts: ${setup.conditionalOpts} "--oss=${#env('DO_SCA_SCAN')=='true'}"
+          setup.conditionalOpts..: --oss=${#env('DO_SCA_SCAN')=='true'}
       - if: ${!setup.extraOpts.contains('--override-sast-settings')}
         var.set:
-          setup.conditionalOpts: ${setup.conditionalOpts} "--override-sast-settings=${#env('OVERRIDE_SAST_SETTINGS')=='true'}"
+          setup.conditionalOpts..: --override-sast-settings=${#env('OVERRIDE_SAST_SETTINGS')=='true'}
       
   # Run the fcli commands that make up this CI pipeline. Note that by default, pipeline will
   # continue to run on failures due to config:run.fcli.status.check.default being set to false.
@@ -111,24 +110,38 @@ steps:
   #   Automatically set to an appropriate skip reason by fcli, if <earlierStep> was skipped or failed.
   - run.fcli:
       SETUP:
-        cmd: ${#actionCmd('SETUP', 'fod', 'setup-release')} "--rel=${global.ci.rel}" "--scan-types=sast" ${setup.conditionalOpts}
+        cmd:
+          - '${#actionCmdArgs(''SETUP'', ''fod'', ''setup-release'')}'
+          - --rel=${global.ci.rel}
+          - --scan-types=sast
+          - '${setup.conditionalOpts}'
         status.check: true       # Fail immediately if this step fails, as it doesn't make sense to continue
         skip.if-reason:
           - ${setup.skipReason}
           
       PACKAGE_ACTION: 
-        cmd: ${#actionCmd('PACKAGE_ACTION', 'fod', 'package')} "--source-dir=${global.ci.sourceDir}" "--rel=${global.ci.rel}"
+        cmd:
+          - '${#actionCmdArgs(''PACKAGE_ACTION'', ''fod'', ''package'')}'
+          - --source-dir=${global.ci.sourceDir}
+          - --rel=${global.ci.rel}
         skip.if-reason:
           - ${sast.skipReason} # Skip if SAST scan is skipped
           
       SAST_SCAN: 
-        cmd: ${#fcliCmd('SAST_SCAN', 'fod sast-scan start')} --rel "${global.ci.rel}" --store fod_sast_scan -f "${global.package.output}"
+        cmd:
+          - '${#fcliCmdArgs(''SAST_SCAN'', ''fod sast-scan start'')}'
+          - --rel=${global.ci.rel}
+          - --store=fod_sast_scan
+          - --file=${global.package.output}
         skip.if-reason:
           - ${sast.skipReason}                     # Skip if SAST scan is skipped
           - ${PACKAGE_ACTION.dependencySkipReason} # Skip if PACKAGE_ACTION was skipped or failed
           
       SAST_WAIT:
-        cmd: "${#fcliCmd('SAST_WAIT', 'fod sast-scan wait-for')} ::fod_sast_scan:: --store fod_sast_wait"
+        cmd:
+          - '${#fcliCmdArgs(''SAST_WAIT'', ''fod sast-scan wait-for'')}'
+          - ::fod_sast_scan::
+          - --store=fod_sast_wait
         skip.if-reason:
           - ${wait.skipReason}                                 # Skip if wait.skipReason!=null
           - ${SAST_SCAN.dependencySkipReason}                  # Skip if SAST_SCAN was skipped or failed
@@ -136,7 +149,11 @@ steps:
           - var.set: { postScan.skipReason: } # Reset postScan.skipReason to allow post-scan tasks to run
              
       AVIATOR_REMEDIATIONS:
-        cmd: ${#actionCmd('AVIATOR_REMEDIATIONS', 'fod', global.ci.fod_aviatorRemediationsAction)} "--rel=${global.ci.rel}" "--source-dir=${global.ci.sourceDir}" "--progress=none"
+        cmd:
+          - '${#actionCmdArgs(''AVIATOR_REMEDIATIONS'', ''fod'', global.ci.fod_aviatorRemediationsAction)}'
+          - --rel=${global.ci.rel}
+          - --source-dir=${global.ci.sourceDir}
+          - --progress=none
         skip.if-reason:
           - ${#actionCmdSkipFromEnvReason('AVIATOR_REMEDIATIONS', true)} # Skip unless DO_AVIATOR_REMEDIATIONS==true or AVIATOR_REMEDIATIONS_ACTION/EXTRA_OPTS defined
           - ${#actionCmdSkipNoActionReason('AVIATOR_REMEDIATIONS', 'fod', global.ci.fod_aviatorRemediationsAction)}
@@ -145,21 +162,29 @@ steps:
           - ${SAST_WAIT.dependencySkipReason}                          # Skip if SAST scan/wait was skipped or failed
 
       CHECK_POLICY:
-        cmd: ${#actionCmd('CHECK_POLICY', 'fod', 'check-policy')} "--rel=${global.ci.rel}" "--progress=none"
+        cmd:
+          - '${#actionCmdArgs(''CHECK_POLICY'', ''fod'', ''check-policy'')}'
+          - --rel=${global.ci.rel}
+          - --progress=none
         stdout: collect
         skip.if-reason:
           - ${#actionCmdSkipFromEnvReason('CHECK_POLICY', true)} # Skip unless DO_CHECK_POLICY==true or CHECK_POLICY_ACTION/EXTRA_OPTS defined
           - ${postScan.skipReason}                               # Skip if no scans were run
           
       RELEASE_SUMMARY:
-        cmd: ${#actionCmd('RELEASE_SUMMARY', 'fod', 'release-summary')} "--rel=${global.ci.rel}" "--progress=none"
+        cmd:
+          - '${#actionCmdArgs(''RELEASE_SUMMARY'', ''fod'', ''release-summary'')}'
+          - --rel=${global.ci.rel}
+          - --progress=none
         stdout: collect
         skip.if-reason:
           - ${#actionCmdSkipFromEnvReason('RELEASE_SUMMARY', false)} # Skip if DO_RELEASE_SUMMARY==false
           - ${postScan.skipReason}                                   # Skip if no scans were run
           
       PR_COMMENT:
-        cmd: ${#actionCmd('PR_COMMENT', 'fod', global.ci.fod_prCommentAction)} "--rel=${global.ci.rel}"
+        cmd:
+          - '${#actionCmdArgs(''PR_COMMENT'', ''fod'', global.ci.fod_prCommentAction)}'
+          - --rel=${global.ci.rel}
         skip.if-reason: 
           - ${#actionCmdSkipFromEnvReason('PR_COMMENT', true)} # Skip unless DO_PR_COMMENT==true or PR_COMMENT_ACTION/EXTRA_OPTS defined
           - ${#actionCmdSkipNoActionReason('PR_COMMENT', 'fod', global.ci.fod_prCommentAction)}
@@ -167,7 +192,11 @@ steps:
           - ${global.ci.prNotActiveSkipReason}                 # Skip if not a pull/merge request
           
       SAST_EXPORT:
-        cmd: ${#actionCmd('SAST_EXPORT', 'fod', global.ci.fod_sastExportAction)} "--rel=${global.ci.rel}" "--workspace-dir=${global.ci.workspaceDir}" "--source-dir=${global.ci.sourceDir}"
+        cmd:
+          - '${#actionCmdArgs(''SAST_EXPORT'', ''fod'', global.ci.fod_sastExportAction)}'
+          - --rel=${global.ci.rel}
+          - --workspace-dir=${global.ci.workspaceDir}
+          - --source-dir=${global.ci.sourceDir}
         skip.if-reason:
           - ${#actionCmdSkipFromEnvReason('SAST_EXPORT', false)} # Skip if DO_SAST_EXPORT==false
           - ${#actionCmdSkipNoActionReason('SAST_EXPORT', 'fod', global.ci.fod_sastExportAction)}

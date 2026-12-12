@@ -85,7 +85,8 @@ steps:
             ?:#skipBlankEnvReason('AVIATOR_URL')
         }
       aviator.loginOpts: --url=AVIATOR_URL
-      aviator.app: ${#env('AVIATOR_APP')?:'::av::application.name'}
+      # Resolved lazily in AVIATOR_AUDIT cmd, defaulting to the application name of the 'av' variable
+      aviator.app: ${#env('AVIATOR_APP')}
       wait.skipReason: >- # Enabled by default, unless explicitly disabled through DO_WAIT or DO_SAST_WAIT (deprecated)
         ${
             #fcliCmdSkipFromEnvReason('WAIT', false)
@@ -127,39 +128,53 @@ steps:
         #   Automatically set to an appropriate skip reason by fcli, if <earlierStep> was skipped or failed.
         - run.fcli:
             SETUP:
-              cmd: ${#actionCmd('SETUP', 'ssc', 'setup-appversion')} "--av=${global.ci.av}" "--store=av"
+              cmd:
+                - '${#actionCmdArgs(''SETUP'', ''ssc'', ''setup-appversion'')}'
+                - --av=${global.ci.av}
+                - --store=av
               status.check: true       # Fail immediately if this step fails, as it doesn't make sense to continue
               skip.if-reason:
                 - ${#actionCmdSkipFromEnvReason('SETUP', false)} # Skip if DO_SETUP==false
                   
             PACKAGE_ACTION:
-              cmd: ${#actionCmd('PACKAGE_ACTION', 'ssc', 'package')} "--source-dir=${global.ci.sourceDir}" "--av=${global.ci.av}"
+              cmd:
+                - '${#actionCmdArgs(''PACKAGE_ACTION'', ''ssc'', ''package'')}'
+                - --source-dir=${global.ci.sourceDir}
+                - --av=${global.ci.av}
               skip.if-reason:
                 - ${sast.skipReason} # Skip if SAST scan is skipped
                   
             SAST_SCAN: 
-              cmd: ${#fcliCmd('SAST_SCAN', 'sc-sast scan start')} --publish-to "${global.ci.av}" --store sc_sast_scan -f "${global.package.output}"
+              cmd:
+                - '${#fcliCmdArgs(''SAST_SCAN'', ''sc-sast scan start'')}'
+                - --publish-to=${global.ci.av}
+                - --store=sc_sast_scan
+                - --file=${global.package.output}
               skip.if-reason:
                 - ${sast.skipReason}                     # Skip if SAST scan is skipped
                 - ${PACKAGE_ACTION.dependencySkipReason} # Skip if PACKAGE_ACTION was skipped or failed
             
             # DAST scan using pre-existing SC-DAST settings (DAST_SETTINGS); not created here
             DAST_SCAN:
-              cmd: ${#fcliCmd('DAST_SCAN', 'sc-dast scan start')} --settings "${#env('DAST_SETTINGS')}" --name "${dast.scanName}" --store sc_dast_scan
+              cmd:
+                - '${#fcliCmdArgs(''DAST_SCAN'', ''sc-dast scan start'')}'
+                - --settings=${#env('DAST_SETTINGS')}
+                - --name=${dast.scanName}
+                - --store=sc_dast_scan
               skip.if-reason:
                 - ${dast.skipReason} # Skip if DAST scan is skipped
 
             DEBRICKED_SCAN_ACTION:
               # --extra-scan-opts is passed through global.debrickedScan.extraOpts variable defined above
-              cmd: >
-                ${#actionCmd('DEBRICKED_SCAN_ACTION', 'ssc', 'debricked-scan')}
-                "--source-dir=${global.ci.sourceDir}"
-                "--repository=${global.ci.qualifiedRepoName}"
-                "--branch=${global.ci.sourceBranch}"
-                "--av=${global.ci.av}"
-                "--debricked-token=${#env('DEBRICKED_ACCESS_TOKEN')}"
-                "--cli-version=${#env('DEBRICKED_CLI_VERSION')?:'auto'}"
-                "--skip-wait=true"
+              cmd:
+                - '${#actionCmdArgs(''DEBRICKED_SCAN_ACTION'', ''ssc'', ''debricked-scan'')}'
+                - --source-dir=${global.ci.sourceDir}
+                - --repository=${global.ci.qualifiedRepoName}
+                - --branch=${global.ci.sourceBranch}
+                - --av=${global.ci.av}
+                - --debricked-token=${#env('DEBRICKED_ACCESS_TOKEN')}
+                - "--cli-version=${#env('DEBRICKED_CLI_VERSION')?:'auto'}"
+                - --skip-wait=true
               skip.if-reason:
                 - ${debricked.skipReason}                # Skip if Debricked scan is skipped
               on.success:
@@ -169,7 +184,9 @@ steps:
                     DEBRICKED_SCAN_ACTION.statusReason: 'Debricked scan completed with policy violations'
             
             DEBRICKED_WAIT:
-              cmd: "${#fcliCmd('DEBRICKED_WAIT', global.debrickedPublish.waitForCmd)}"
+              # waitForCmd is provided by the debricked-scan action (or a custom replacement), and may contain ::var:: references
+              cmd:
+                - '${#fcliCmdArgs(''DEBRICKED_WAIT'', global.debrickedPublish.waitForCmd)}'
               skip.if-reason:
                 - ${wait.skipReason}                                 # Skip if wait.skipReason!=null
                 - ${DEBRICKED_SCAN_ACTION.dependencySkipReason}      # Skip if DEBRICKED_SCAN_ACTION was skipped or failed
@@ -181,7 +198,9 @@ steps:
             # - Download logs/fpr if debugging is enabled
             # - Wait for scan publish completion before running further post-scan steps
             SAST_WAIT:
-              cmd: "${#fcliCmd('SAST_WAIT', 'sc-sast scan wait-for')} ::sc_sast_scan::"
+              cmd:
+                - '${#fcliCmdArgs(''SAST_WAIT'', ''sc-sast scan wait-for'')}'
+                - ::sc_sast_scan::
               skip.if-reason:
                 - ${wait.skipReason}                                 # Skip if wait.skipReason!=null
                 - ${SAST_SCAN.dependencySkipReason}                  # Skip if SAST_SCAN was skipped or failed
@@ -189,24 +208,35 @@ steps:
                 - var.set: { postScan.skipReason: } # Reset postScan.skipReason to allow post-scan tasks to run
                 
             DOWNLOAD_SAST_LOG:
-              cmd: "${#fcliCmd('DOWNLOAD_SAST_LOG', 'sc-sast scan download -t log')} ::sc_sast_scan::"
+              cmd:
+                - '${#fcliCmdArgs(''DOWNLOAD_SAST_LOG'', ''sc-sast scan download -t log'')}'
+                - ::sc_sast_scan::
               skip.if-reason:
                 - ${SAST_WAIT.dependencySkipReason}                      # Skip if SAST_WAIT was skipped or failed
                 - ${#isDebugEnabled()?'':'--debug flag not specified'}   # Skip if debugging is disabled
                 
             DOWNLOAD_SAST_SENSOR_LOG:
-              cmd: "${#fcliCmd('DOWNLOAD_SAST_SENSOR_LOG', 'sc-sast scan download -t sensor-log')} ::sc_sast_scan::"
+              cmd:
+                - '${#fcliCmdArgs(''DOWNLOAD_SAST_SENSOR_LOG'', ''sc-sast scan download -t sensor-log'')}'
+                - ::sc_sast_scan::
               skip.if-reason:
                 - ${SAST_WAIT.dependencySkipReason}                      # Skip if SAST_WAIT was skipped or failed
                 - ${#isDebugEnabled()?'':'--debug flag not specified'}   # Skip if debugging is disabled
             DOWNLOAD_SAST_FPR:
-              cmd: "${#fcliCmd('DOWNLOAD_SAST_FPR', 'sc-sast scan download -t fpr')} ::sc_sast_scan::"
+              cmd:
+                - '${#fcliCmdArgs(''DOWNLOAD_SAST_FPR'', ''sc-sast scan download -t fpr'')}'
+                - ::sc_sast_scan::
               skip.if-reason:
                 - ${SAST_WAIT.dependencySkipReason}                      # Skip if SAST_WAIT was skipped or failed
                 - ${#isDebugEnabled()?'':'--debug flag not specified'}   # Skip if debugging is disabled
               
             AVIATOR_AUDIT:
-              cmd: ${#fcliCmd('AVIATOR_AUDIT', 'aviator ssc audit')} --aviator-session ${sessionName} --av "${global.ci.av}" --app "${aviator.app}" --store aviator_audit
+              cmd:
+                - '${#fcliCmdArgs(''AVIATOR_AUDIT'', ''aviator ssc audit'')}'
+                - --aviator-session=${sessionName}
+                - --av=${global.ci.av}
+                - "--app=${aviator.app?:#fcliVar('av','application.name')}"
+                - --store=aviator_audit
               skip.if-reason:
                 - ${postScan.skipReason}                               # Skip if no scans were run
                 - ${aviator.skipReason}                                # Skip if Aviator audit is to be skipped
@@ -215,7 +245,10 @@ steps:
                     aviator.artifactId: "${#var('aviator_audit').hasNonNull('artifactId') ? #var('aviator_audit').get('artifactId').asText() : ''}"
 
             AVIATOR_WAIT:
-              cmd: "${#fcliCmd('AVIATOR_WAIT', 'ssc artifact wait-for')} ${aviator.artifactId}"
+              cmd:
+                - '${#fcliCmdArgs(''AVIATOR_WAIT'', ''ssc artifact wait-for'')}'
+                - --
+                - '${aviator.artifactId}'
               skip.if-reason:
                 - ${postScan.skipReason}                               # Skip if no scans were run
                 - ${aviator.skipReason}                                # Skip if Aviator audit is to be skipped
@@ -223,7 +256,11 @@ steps:
                 - "${#isBlank(aviator.artifactId) ? 'No artifact produced by Aviator audit, nothing to wait for' : ''}"
                         
             AVIATOR_REMEDIATIONS:
-              cmd: ${#actionCmd('AVIATOR_REMEDIATIONS', 'ssc', global.ci.ssc_aviatorRemediationsAction)} "--source-dir=${global.ci.sourceDir}" "--artifact-id=${aviator.artifactId}" "--progress=none"
+              cmd:
+                - '${#actionCmdArgs(''AVIATOR_REMEDIATIONS'', ''ssc'', global.ci.ssc_aviatorRemediationsAction)}'
+                - --source-dir=${global.ci.sourceDir}
+                - --artifact-id=${aviator.artifactId}
+                - --progress=none
               skip.if-reason:
                 - ${#actionCmdSkipFromEnvReason('AVIATOR_REMEDIATIONS', true)} # Skip unless DO_AVIATOR_REMEDIATIONS==true or AVIATOR_REMEDIATIONS_ACTION/EXTRA_OPTS defined
                 - ${#actionCmdSkipNoActionReason('AVIATOR_REMEDIATIONS', 'ssc', global.ci.ssc_aviatorRemediationsAction)}
@@ -234,7 +271,9 @@ steps:
             # Placed after SAST-only post-scan steps so those can run while the DAST scan is still going.
             # DAST can be slow; disabled by default, enable with DO_DAST_WAIT=true. Use DAST_WAIT_EXTRA_OPTS to pass --timeout
             DAST_WAIT:
-              cmd: "${#fcliCmd('DAST_WAIT', 'sc-dast scan wait-for')} ::sc_dast_scan::"
+              cmd:
+                - '${#fcliCmdArgs(''DAST_WAIT'', ''sc-dast scan wait-for'')}'
+                - ::sc_dast_scan::
               skip.if-reason:
                 - ${wait.skipReason}                                 # Skip if wait.skipReason!=null
                 - ${#fcliCmdSkipFromEnvReason('DAST_WAIT', true)}    # Skip unless DO_DAST_WAIT==true
@@ -243,21 +282,29 @@ steps:
                 - var.set: { postScan.skipReason: } # Reset postScan.skipReason to allow post-scan tasks to run
 
             CHECK_POLICY:
-              cmd: ${#actionCmd('CHECK_POLICY', 'ssc', 'check-policy')} "--av=${global.ci.av}" "--progress=none"
+              cmd:
+                - '${#actionCmdArgs(''CHECK_POLICY'', ''ssc'', ''check-policy'')}'
+                - --av=${global.ci.av}
+                - --progress=none
               stdout: collect
               skip.if-reason:
                 - ${postScan.skipReason}                               # Skip if no scans were run
                 - ${#actionCmdSkipFromEnvReason('CHECK_POLICY', true)} # Skip unless DO_CHECK_POLICY==true or CHECK_POLICY_ACTION/EXTRA_OPTS defined
                 
             APPVERSION_SUMMARY:
-              cmd: ${#actionCmd('APPVERSION_SUMMARY', 'ssc', 'appversion-summary')} "--av=${global.ci.av}" "--progress=none"
+              cmd:
+                - '${#actionCmdArgs(''APPVERSION_SUMMARY'', ''ssc'', ''appversion-summary'')}'
+                - --av=${global.ci.av}
+                - --progress=none
               stdout: collect
               skip.if-reason:
                 - ${postScan.skipReason}                                      # Skip if no scans were run
                 - ${#actionCmdSkipFromEnvReason('APPVERSION_SUMMARY', false)} # Skip if DO_APPVERSION_SUMMARY==false
                 
             PR_COMMENT:
-              cmd: ${#actionCmd('PR_COMMENT', 'ssc', global.ci.ssc_prCommentAction)} "--av=${global.ci.av}"
+              cmd:
+                - '${#actionCmdArgs(''PR_COMMENT'', ''ssc'', global.ci.ssc_prCommentAction)}'
+                - --av=${global.ci.av}
               skip.if-reason: 
                 - ${postScan.skipReason}                             # Skip if no scans were run
                 - ${#actionCmdSkipFromEnvReason('PR_COMMENT', true)} # Skip unless DO_PR_COMMENT==true or PR_COMMENT_ACTION/EXTRA_OPTS defined
@@ -265,14 +312,20 @@ steps:
                 - ${global.ci.prNotActiveSkipReason}                 # Skip if not a pull/merge request
                 
             SAST_EXPORT:
-              cmd: ${#actionCmd('SAST_EXPORT', 'ssc', global.ci.ssc_sastExportAction)} "--av=${global.ci.av}" "--workspace-dir=${global.ci.workspaceDir}" "--source-dir=${global.ci.sourceDir}"
+              cmd:
+                - '${#actionCmdArgs(''SAST_EXPORT'', ''ssc'', global.ci.ssc_sastExportAction)}'
+                - --av=${global.ci.av}
+                - --workspace-dir=${global.ci.workspaceDir}
+                - --source-dir=${global.ci.sourceDir}
               skip.if-reason:
                 - ${SAST_WAIT.dependencySkipReason}                    # Skip if SAST_WAIT was skipped or failed
                 - ${#actionCmdSkipFromEnvReason('SAST_EXPORT', false)} # Skip if DO_SAST_EXPORT==false
                 - ${#actionCmdSkipNoActionReason('SAST_EXPORT', 'ssc', global.ci.ssc_sastExportAction)}
 
             DEBRICKED_EXPORT:
-              cmd: ${#actionCmd('DEBRICKED_EXPORT', 'ssc', global.ci.ssc_scaExportAction)} "--av=${global.ci.av}"
+              cmd:
+                - '${#actionCmdArgs(''DEBRICKED_EXPORT'', ''ssc'', global.ci.ssc_scaExportAction)}'
+                - --av=${global.ci.av}
               skip.if-reason:
                 - ${DEBRICKED_WAIT.dependencySkipReason}                    # Skip if DEBRICKED_WAIT was skipped or failed
                 - ${#actionCmdSkipFromEnvReason('DEBRICKED_EXPORT', false)} # Skip if DO_DEBRICKED_EXPORT==false

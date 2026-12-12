@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=https://fortify.github.io/fcli/schemas/action/fcli-action-schema-dev-2.x.json
+
+author: ftest
+usage:
+  header: Ftest run.fcli array-form cmd
+  description: Verifies that evaluated values in array-form run.fcli cmd are passed as single, unparsed arguments
+
+cli.options:
+  value:
+    names: --value
+    description: Value to be passed as part of the query option of the fcli command
+    required: true
+
+steps:
+  - run.fcli:
+      LIST:
+        cmd:
+          - util all-commands list
+          - --query=${cli.value}
+        status.check: false
+        stderr: collect
+  - out.write:
+      stdout: exitCode=${LIST.exitCode}
+  - out.write:
+      stdout: stderr=${LIST.stderr}
