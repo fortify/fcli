@@ -19,13 +19,13 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-import com.fortify.cli.aviator.audit.model.File;
-import com.fortify.cli.aviator.audit.model.StackTraceElement;
-import com.fortify.cli.aviator.fpr.Vulnerability;
-import com.fortify.cli.aviator.fpr.model.FVDLMetadata;
-import com.fortify.cli.aviator.util.FileTypeLanguageMapperUtil;
-import com.fortify.cli.aviator.util.FileUtil;
-import com.fortify.cli.aviator.util.StringUtil;
+import com.fortify.cli.common.fpr.Vulnerability;
+import com.fortify.cli.common.fpr.model.FVDLMetadata;
+import com.fortify.cli.common.fpr.model.File;
+import com.fortify.cli.common.fpr.model.StackTraceElement;
+import com.fortify.cli.common.fpr.util.FileTypeLanguageMapperUtil;
+import com.fortify.cli.common.fpr.util.FileUtil;
+import com.fortify.cli.common.fpr.util.StringUtil;
 
 class SourceLanguageResolver {
     static final String UNKNOWN_LANGUAGE = "Unknown";
@@ -34,6 +34,19 @@ class SourceLanguageResolver {
 
     SourceLanguageResolver(FVDLMetadata fvdlMetadata) {
         this.sourceFileTypeMetadata = snapshotSourceFileTypeMetadata(fvdlMetadata);
+    }
+
+    // TODO: Replace this temporary compatibility mapping after SAST FVDL language values
+    // are verified and aligned with Aviator tier configuration.
+    private String mapFvdlCppToPrimaryExtensionLanguage(String language, String fileName) {
+        if (!"CPP".equals(language)) {
+            return language;
+        }
+        switch (normalizeExtension(fileName)) {
+            case "c": return "C";
+            case "cpp": return "C++";
+            default: return language;
+        }
     }
 
     String resolvePrimaryLanguage(Vulnerability vulnerability) {
@@ -188,7 +201,7 @@ class SourceLanguageResolver {
         for (String candidateFileName : candidateFileNames) {
             String resolvedLanguage = resolveFromFprExactMatch(candidateFileName);
             if (!isUnknown(resolvedLanguage)) {
-                return resolvedLanguage;
+                return mapFvdlCppToPrimaryExtensionLanguage(resolvedLanguage, candidateFileName);
             }
         }
         return UNKNOWN_LANGUAGE;
@@ -198,7 +211,7 @@ class SourceLanguageResolver {
         for (String candidateFileName : candidateFileNames) {
             String resolvedLanguage = resolveFromFprExtension(candidateFileName);
             if (!isUnknown(resolvedLanguage)) {
-                return resolvedLanguage;
+                return mapFvdlCppToPrimaryExtensionLanguage(resolvedLanguage, candidateFileName);
             }
         }
         return UNKNOWN_LANGUAGE;

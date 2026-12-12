@@ -2,11 +2,20 @@ name: Build and release
 run-name: "Build and release (${{ github.event_name }})"
 on:
   workflow_dispatch:
+  # Not triggered for release-please PRs to rel/v3.x, as these only update changelog and version
+  # metadata; release commits are built when pushed to rel/v3.x.
   pull_request:
     branches:
       - 'dev/v3.x'
-      - 'rel/v3.x'
       - 'feat/v3.x/aviator/*'
+    paths-ignore:
+      - '**/*.md'
+      - 'doc-resources/**'
+      - '.github/copilot-instructions.md'
+      - '.github/instructions/**'
+      - '.github/prompts/**'
+      - '.github/skills/**'
+      - '.github/agents/**'
   push:
     branches:
       - 'dev/v3.x'
@@ -14,33 +23,44 @@ on:
       - 'feat/**'
       - 'fix/**'
       - 'poc/**'
+    paths-ignore:
+      - '**/*.md'
+      - 'doc-resources/**'
+      - '.github/copilot-instructions.md'
+      - '.github/instructions/**'
+      - '.github/prompts/**'
+      - '.github/skills/**'
+      - '.github/agents/**'
 
+# Never cancel rel/** builds, as an interrupted production release would remain in draft state
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/heads/rel/') }}
 
 permissions: read-all
        
 env:
   native_image_opts: --verbose -H:Log=registerResource:verbose -H:+PrintClassInitialization -march=compatibility
   graal_distribution: graalvm-community
-  graal_java_version: 21
+  graal_version: '25.6.5.1'
+  graal_java_version: 25
           
 jobs:
   check-duplicate-run:
-    uses: fortify/.github/.github/workflows/check-duplicate-run.yml@main
+    uses: fortify/shared-github/.github/workflows/reusable-check-duplicate-run.yml@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
 
+  # On rel/** pushes, release-please (configured through release-please-config.json and
+  # .release-please-manifest.json) either creates a draft GitHub release if a release PR was
+  # merged, or creates/updates the release PR. A GitHub App token is used, so the release PR
+  # triggers pull_request workflows. Draft releases are published by the release job once all
+  # assets have been uploaded. See dev-info.adoc, "Release Process".
   create-release:
     name: create-release
     needs: check-duplicate-run
     if: needs.check-duplicate-run.outputs.should_skip != 'true'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pull-requests: write
-      issues: write
-      packages: write
-      id-token: write
+      contents: read
     outputs:
       release_created: ${{ steps.create_prod_release.outputs.release_created }}
       tag_name: ${{ steps.create_prod_release.outputs.tag_name }}
@@ -49,16 +69,57 @@ jobs:
       minor: ${{ steps.create_prod_release.outputs.minor }}
       patch: ${{ steps.create_prod_release.outputs.patch }}
     steps:
-      - name: Check-out source code
-        uses: actions/checkout@v6
+      - id: app-token
+        if: startsWith(github.ref, 'refs/heads/rel/')
+        uses: fortify/shared-github/actions/3rdparty/actions/create-github-app-token/v3@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
       - name: PROD - Prepare GitHub release
         id: create_prod_release
-        uses: fortify/3rdparty-actions/actions/googleapis/release-please-action/v5@main
-        if: contains(github.ref, 'refs/heads/rel/')
+        uses: fortify/shared-github/actions/3rdparty/googleapis/release-please-action/v5@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        if: startsWith(github.ref, 'refs/heads/rel/')
         with:
+          token: ${{ steps.app-token.outputs.token }}
           skip-github-pull-request: true
           target-branch: ${{ github.ref_name }}
-          release-type: simple
+      # The commits to be released were built and tested on dev/** before promotion, so there's
+      # no need to wait for the build before preparing the release PR.
+      - name: PROD - Prepare release PR
+        if: startsWith(github.ref, 'refs/heads/rel/') && !steps.create_prod_release.outputs.release_created
+        uses: fortify/shared-github/actions/3rdparty/googleapis/release-please-action/v5@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          skip-github-release: true
+          target-branch: ${{ github.ref_name }}
+
+  # Brings the release commit into dev/** as soon as the release has been created, lifting the
+  # merge freeze for dev/** (see pr-merge.yml) without waiting for release builds. Fast-forwards
+  # dev/** if possible; if dev/** has moved on, merges rel/** into dev/** instead. Opens an issue
+  # with instructions on merge conflicts.
+  sync-dev:
+    name: Sync dev branch
+    needs: create-release
+    if: needs.create-release.outputs.release_created
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - id: app-token
+        uses: fortify/shared-github/actions/3rdparty/actions/create-github-app-token/v3@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+      - name: Check-out source code
+        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+      - name: Fast-forward or merge release commit into dev branch
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TAG: ${{ needs.create-release.outputs.tag_name }}
+        run: python3 .github/scripts/flow.py sync-dev --branch "$GITHUB_REF_NAME" --sha "$GITHUB_SHA" --tag "$TAG"
 
   build:
     name: Build
@@ -68,8 +129,8 @@ jobs:
       contents: read
     steps:
       - name: Check-out source code
-        uses: actions/checkout@v6
-      - uses: actions/setup-java@v5
+        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+      - uses: fortify/shared-github/actions/3rdparty/actions/setup-java/v5@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           distribution: 'temurin'
           java-version: '17'
@@ -124,7 +185,7 @@ jobs:
         
       - name: Archive test results
         if: env.DO_BUILD && (success() || failure())
-        uses: actions/upload-artifact@v7
+        uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           name: test-results
           path: |
@@ -137,17 +198,17 @@ jobs:
         run: java -jar build/libs/fcli.jar --version | tee /dev/stderr | grep -E '[0-9]+\.[0-9]+\.[0-9]+' >/dev/null || (echo "fcli --version doesn't output proper version number"; exit 1)
         
       - name: Publish build artifacts
-        uses: actions/upload-artifact@v7
+        uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           name: build-output
           path: build/dist/**/*
 
-      - uses: actions/upload-artifact@v7
+      - uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           name: fcli-jar
           path: build/dist/release-assets/fcli.jar
 
-      - uses: actions/upload-artifact@v7
+      - uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           name: fcli-ftest-jar
           path: build/dist/fcli-ftest.jar
@@ -163,154 +224,138 @@ jobs:
       version_patch: ${{ env.VERSION_PATCH }}
       branch: ${{ env.BRANCH }}
 
-  native_linux:
-    name: native-image-linux
+  native:
+    name: native-image-${{ matrix.name }}
     needs: build
-    runs-on: ubuntu-22.04
-#    env:
-#      TOOLCHAIN_BASE: /opt/musl_cc
-#      TOOLCHAIN_DIR: /opt/musl_cc/x86_64-linux-musl-native
-#      CC: /opt/musl_cc/x86_64-linux-musl-native/bin/gcc
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # For Linux x64, we build a statically linked native image, to allow for building a 'FROM scratch'
+          # Docker image, and to avoid libc version issues. Since Jansi is not supported on statically
+          # linked images (see https://github.com/fusesource/jansi/issues/246), we set a system property
+          # to indicate that FortifyCLI shouldn't try to invoke AnsiConsole::systemInstall/Uninstall. In
+          # order for FortifyCLI to be able to see this system property, we need to initialize this class
+          # at build time (see https://www.graalvm.org/22.1/reference-manual/native-image/Properties/).
+          # We also exclude the native Jansi library resources, as these are now no longer needed.
+          - name: linux
+            runner: ubuntu-22.04
+            asset: fcli-linux.tgz
+            musl: true
+            upx: true
+            native_image_opts: >-
+              --static --libc=musl -Djansi.disable=true
+              --initialize-at-build-time=com.fortify.cli.common.util.JAnsiConfig
+              -H:ExcludeResources="org/fusesource/jansi/internal/native/.*"
+          # GraalVM doesn't support fully static (musl) native images on aarch64, so for Linux arm64
+          # we build a mostly-static image that statically links everything except glibc. As this
+          # requires glibc on the target system, the resulting binary can't be used on musl-based
+          # distributions like Alpine, nor in 'FROM scratch' Docker images. The build host glibc
+          # version (ubuntu-22.04) determines the minimum glibc version required on target systems.
+          # For consistency with the Linux x64 image, we disable Jansi and exclude Jansi native libraries.
+          - name: linux-arm64
+            runner: ubuntu-22.04-arm
+            asset: fcli-linux-arm64.tgz
+            upx: true
+            native_image_opts: >-
+              --static-nolibc -Djansi.disable=true
+              --initialize-at-build-time=com.fortify.cli.common.util.JAnsiConfig
+              -H:ExcludeResources="org/fusesource/jansi/internal/native/.*"
+          # For MacOS, we build a dynamically linked image. Jansi by default provides a resource-config.json
+          # file to include native libraries for all platforms; we override this to include only the MacOS
+          # libraries. We don't compress the MacOS binary, as compressed binaries crash on macOS Ventura or above.
+          - name: mac
+            runner: macos-latest
+            asset: fcli-mac.tgz
+            native_image_opts: >-
+              -H:ExcludeResources="org/fusesource/jansi/internal/native/Windows/.*"
+              -H:ExcludeResources="org/fusesource/jansi/internal/native/Linux/.*"
+              -H:ExcludeResources="org/fusesource/jansi/internal/native/FreeBSD/.*"
+          # For Windows, we build a dynamically linked image. Jansi by default provides a resource-config.json
+          # file to include native libraries for all platforms; we override this to include only the 64-bit
+          # Windows library. We don't compress the Windows binary for now as this is incompatible with current
+          # Graal version; see https://github.com/fortify/fcli/issues/148. Native image is run from cmd, as
+          # native-image.cmd can't be invoked from bash; native-image automatically sets up the Visual Studio
+          # build environment.
+          - name: windows
+            runner: windows-2022
+            asset: fcli-windows.zip
+            shell: cmd
+            native_image_opts: >-
+              -H:ExcludeResources="org/fusesource/jansi/internal/native/Mac/.*"
+              -H:ExcludeResources="org/fusesource/jansi/internal/native/Linux/.*"
+              -H:ExcludeResources="org/fusesource/jansi/internal/native/FreeBSD/.*"
+    defaults:
+      run:
+        shell: ${{ matrix.shell || 'bash' }}
     steps:
       - name: Check-out source code
-        uses: actions/checkout@v6
+        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
 
-      - uses: fortify/3rdparty-actions/actions/graalvm/setup-graalvm/v1@main
+      - uses: fortify/shared-github/actions/3rdparty/graalvm/setup-graalvm/v1@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           distribution: ${{ env.graal_distribution }}
+          version: ${{ env.graal_version }}
           java-version: ${{ env.graal_java_version }}
-          native-image-musl: true
+          native-image-musl: ${{ matrix.musl == true }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      
-      - uses: actions/download-artifact@v8
+
+      - name: Remove distrusted certificates from native-image trust store
+        shell: bash
+        run: |
+          "$JAVA_HOME/bin/java" \
+            fcli-core/fcli-common-core/src/main/java/com/fortify/cli/common/http/ssl/trust/CertificateDistrustPolicy.java \
+            fcli-core/fcli-common-core/src/main/resources/com/fortify/cli/common/http/ssl/trust/distrusted-keys.txt \
+            "$JAVA_HOME/lib/security/cacerts"
+
+      - uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           path: ./artifacts
           name: build-output
-      
-      # For Linux, we build a statically linked native image, to allow for building a 'FROM scratch'
-      # Docker image, and to avoid libc version issues. Since Jansi is not supported on statically 
-      # linked images (see https://github.com/fusesource/jansi/issues/246), we set a system property 
-      # to indicate that FortifyCLI shouldn't try to invoke AnsiConsole::systemInstall/Uninstall. In 
-      # order for FortifyCLI to be able to see this system property, we need to initialize this class
-      # at build time (see https://www.graalvm.org/22.1/reference-manual/native-image/Properties/). 
-      # We also exclude the native Jansi library resources, as these are now no longer needed.
+
       - name: Create native fcli
-        run: native-image ${{ env.native_image_opts }} --static --libc=musl -Djansi.disable=true --initialize-at-build-time=com.fortify.cli.common.util.JAnsiConfig -H:ExcludeResources="org/fusesource/jansi/internal/native/.*" -jar ./artifacts/release-assets/fcli.jar fcli
+        run: native-image ${{ env.native_image_opts }} ${{ matrix.native_image_opts }} -jar artifacts/release-assets/fcli.jar fcli
 
       - name: Compress native fcli
-        uses: fortify/3rdparty-actions/actions/crazy-max/ghaction-upx/v4@main
+        if: matrix.upx
+        uses: fortify/shared-github/actions/3rdparty/crazy-max/ghaction-upx/v4@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
-          files: fcli
+          files: ${{ runner.os == 'Windows' && 'fcli.exe' || 'fcli' }}
 
       - name: Basic test of native fcli
+        shell: bash
         run: ./fcli --help && ./fcli get --help && ./fcli action help ci
-        
+
       - name: Check fcli version
-        run: ./fcli --version | tee /dev/stderr | grep -E '[0-9]+\.[0-9]+\.[0-9]+' >/dev/null || (echo "fcli --version doesn't output proper version number"; exit 1)
-
-      - name: Package native fcli
-        run: tar -zcvf artifacts/release-assets/fcli-linux.tgz fcli -C ./artifacts fcli_completion
-
-      - uses: actions/upload-artifact@v7
-        with:
-          path: ./artifacts/**/fcli-linux.tgz
-          name: fcli-linux
-
-  native_mac:
-    name: native-image-mac
-    needs: build
-    runs-on: macos-latest
-    steps:
-      - name: Check-out source code
-        uses: actions/checkout@v6
-
-      - uses: fortify/3rdparty-actions/actions/graalvm/setup-graalvm/v1@main
-        with:
-          distribution: ${{ env.graal_distribution }}
-          java-version: ${{ env.graal_java_version }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: actions/download-artifact@v8
-        with:
-          path: ./artifacts
-          name: build-output
-
-      # For MacOS, we build a dynamically linked image. Jansi by default provides a resource-config.json
-      # file to include native libraries for all platforms; we override this to include only the MacOS 
-      # libraries
-      - name: Create native fcli
-        run: native-image ${{ env.native_image_opts }} -march=compatibility -H:ExcludeResources="org/fusesource/jansi/internal/native/Windows/.*" -H:ExcludeResources="org/fusesource/jansi/internal/native/Linux/.*" -H:ExcludeResources="org/fusesource/jansi/internal/native/FreeBSD/.*" -jar ./artifacts/release-assets/fcli.jar fcli
-
-      # Disabled for now, as compressed binaries crash on macOS Ventura or above
-      #- name: Compress native fcli
-        #- name: Compress native fcli
-        #  uses: fortify/3rdparty-actions/actions/svenstaro/upx-action/v2@main
-        #  with:
-        #    files: fcli
-
-      - name: Basic test of native fcli
-        run: ./fcli --help && ./fcli get --help && ./fcli action help ci
-
-      - name: Package native fcli
-        run: tar -zcvf ./artifacts/release-assets/fcli-mac.tgz fcli -C ./artifacts fcli_completion
-
-      - uses: actions/upload-artifact@v7
-        with:
-          path: ./artifacts/**/fcli-mac.tgz
-          name: fcli-mac
-
-  native_win:
-    name: native-image-win
-    needs: build
-    runs-on: windows-2022
-    steps:
-      - uses: fortify/3rdparty-actions/actions/graalvm/setup-graalvm/v1@main
-        with:
-          distribution: ${{ env.graal_distribution }}
-          java-version: ${{ env.graal_java_version }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: actions/download-artifact@v8
-        with:
-          path: ./artifacts
-          name: build-output
-    
-    # For Windows, we build a dynamically linked image. Jansi by default provides a resource-config.json
-    # file to include native libraries for all platforms; we override this to include only the 64-bit
-    # Windows library
-      - name: Create native fcli
-        run: >-
-          "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" &&
-          ${{ env.JAVA_HOME }}\bin\native-image.cmd ${{ env.native_image_opts }} -H:ExcludeResources="org/fusesource/jansi/internal/native/Mac/.*" -H:ExcludeResources="org/fusesource/jansi/internal/native/Linux/.*" -H:ExcludeResources="org/fusesource/jansi/internal/native/FreeBSD/.*" -jar .\artifacts\release-assets\fcli.jar fcli
-        shell: cmd
-
-# We don't compress the Windows binary for now as this is incompatible with current Graal version.
-# See https://github.com/fortify/fcli/issues/148
-##      - name: Compress native fcli
-##        uses: fortify/3rdparty-actions/actions/svenstaro/upx-action/v2@main
-##        with:
-##          files: fcli.exe
-
-      - name: Basic test of native fcli
+        shell: bash
+        # Avoid /dev/stderr, which isn't available in Git Bash on Windows runners
         run: |
-          .\fcli.exe --help 
-          .\fcli.exe get --help
-          .\fcli.exe action help ci
+          version_output="$(./fcli --version)"
+          echo "${version_output}"
+          grep -Eq '[0-9]+\.[0-9]+\.[0-9]+' <<< "${version_output}" || { echo "fcli --version doesn't output proper version number"; exit 1; }
 
       - name: Package native fcli
-        run: 7z a artifacts\release-assets\fcli-windows.zip fcli*.exe
+        shell: bash
+        run: |
+          case "${ASSET}" in
+            *.zip ) 7z a "artifacts/release-assets/${ASSET}" fcli.exe ;;
+            *.tgz ) tar -zcvf "artifacts/release-assets/${ASSET}" fcli -C ./artifacts fcli_completion ;;
+          esac
+        env:
+          ASSET: ${{ matrix.asset }}
 
-      - uses: actions/upload-artifact@v7
+      - uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
-          path: ./artifacts/**/fcli-windows.zip
-          name: fcli-windows
-        
+          path: ./artifacts/**/${{ matrix.asset }}
+          name: fcli-${{ matrix.name }}
+
   combine-artifacts:
-    needs: [build, native_linux, native_mac, native_win]
+    needs: [build, native]
     runs-on: ubuntu-latest
     steps:
       - name: Download artifacts
-        uses: actions/download-artifact@v8
+        uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           path: ./artifacts
           merge-multiple: true
@@ -329,14 +374,16 @@ jobs:
         env:
           SIGN_PASSPHRASE: ${{ secrets.SIGN_PASSPHRASE }}
           SIGN_KEY: ${{ secrets.SIGN_KEY }}
-      - uses: actions/upload-artifact@v7
+      - uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           path: ./artifacts
           name: combined-artifacts
   
   ftest:
     name: Trigger functional tests
-    needs: [build, native_linux, native_mac, native_win, combine-artifacts]
+    needs: [build, native, combine-artifacts]
+    # GITHUB_TOKEN is read-only for PRs from forks, so we can't trigger functional tests for those
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -346,7 +393,7 @@ jobs:
       #  - The workflow_run trigger executes the workflow file from the default branch, whereas this approach
       #    allows for running the workflow file from the same branch as the ci workflow.
       - name: Check-out source code
-        uses: actions/checkout@v6
+        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
       - run: | 
           # Use branch output from build job if available, otherwise fall back to GITHUB_REF
           if [ -n "${BUILD_BRANCH}" ]; then
@@ -362,7 +409,7 @@ jobs:
   release:
     name: release
     if: needs.build.outputs.do_release
-    needs: [build, native_linux, native_mac, native_win, combine-artifacts]
+    needs: [build, native, combine-artifacts]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -372,21 +419,13 @@ jobs:
       id-token: write
     steps:
       - name: Check-out source code
-        uses: actions/checkout@v6
+        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         
       - name: Download artifacts
-        uses: actions/download-artifact@v8
+        uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           path: ./artifacts
           name: combined-artifacts
-          
-      - name: PROD - Prepare release PR
-        if: contains(github.ref, 'refs/heads/rel/')
-        uses: fortify/3rdparty-actions/actions/googleapis/release-please-action/v5@main
-        with:
-          skip-github-release: true
-          target-branch: ${{ github.ref_name }}
-          release-type: simple
           
       - name: DEV - Prepare GitHub release 
         if: needs.build.outputs.do_dev_release
@@ -399,7 +438,7 @@ jobs:
           RELEASE_BRANCH: ${{ needs.build.outputs.branch }}
           
       - name: DEV - Update ${{ needs.build.outputs.release_tag }} tag
-        uses: fortify/.github/.github/actions/update-tag@main
+        uses: fortify/shared-github/actions/fortify/update-tag@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         if: needs.build.outputs.do_dev_release
         with:
           tag_name: ${{ needs.build.outputs.release_tag }}
@@ -413,11 +452,20 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+
+      # Release-please creates production releases as drafts (see release-please-config.json), so
+      # users never see a release without assets
+      - name: PROD - Publish draft release
+        if: needs.build.outputs.do_prod_release
+        run: gh release edit "${RELEASE_TAG}" --draft=false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
           
   semantic_versions:
     name: Publish semantic versions
     if: needs.build.outputs.do_prod_release
-    needs: [build, native_linux, native_mac, native_win, combine-artifacts, release]
+    needs: [build, native, combine-artifacts, release]
     strategy:
       matrix: 
         semantic_version: 
@@ -432,16 +480,16 @@ jobs:
       contents: write
     steps:
       - name: Check-out source code
-        uses: actions/checkout@v6
+        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
             
       - name: Download artifacts
-        uses: actions/download-artifact@v8
+        uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           path: ./artifacts
           name: combined-artifacts
     
       - name: PROD - Publish ${{ matrix.semantic_version }} tag
-        uses: fortify/.github/.github/actions/update-tag@main
+        uses: fortify/shared-github/actions/fortify/update-tag@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           tag_name: ${{ matrix.semantic_version }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -484,16 +532,20 @@ jobs:
     if: needs.build.outputs.do_release
     needs: [build]
     runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.workflow }}-gh-pages
+      cancel-in-progress: false
     permissions:
       contents: write
+      pages: write
     steps:
       - name: Check-out existing docs from gh-pages branch
-        uses: actions/checkout@v6
+        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           ref: gh-pages
         
       - name: Download artifacts
-        uses: actions/download-artifact@v8
+        uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           path: ./tmp
           name: build-output
@@ -543,4 +595,27 @@ jobs:
           git add .
           git commit -m "Update documentation for ${RELEASE_TAG}"
           git push
+
+      # Legacy Pages builds fail silently (e.g., if GitHub-owned actions are disallowed), so verify explicitly.
+      - name: Build and verify GitHub Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/pages/builds" > /dev/null
+          for i in $(seq 1 120); do
+            sleep 15
+            read -r status commit < <(gh api "repos/${GITHUB_REPOSITORY}/pages/builds/latest" --jq '"\(.status) \(.commit)"')
+            echo "Latest Pages build: ${status} (${commit})"
+            if [[ "${commit}" == "${sha}" ]]; then
+              case "${status}" in
+                built) exit 0 ;;
+                errored)
+                  echo "::error::GitHub Pages build failed: $(gh api "repos/${GITHUB_REPOSITORY}/pages/builds/latest" --jq '.error.message')"
+                  exit 1 ;;
+              esac
+            fi
+          done
+          echo "::error::Timed out waiting for GitHub Pages build of ${sha}"
+          exit 1
           

@@ -12,6 +12,7 @@
  */
 package com.fortify.cli.aviator.ssc.helper;
 
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,7 +24,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.XMLConstants;
 import javax.xml.transform.OutputKeys;
 import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
@@ -36,7 +37,8 @@ import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
 import com.fortify.cli.aviator.grpc.CorrelatedPair;
-import com.fortify.cli.aviator.util.FprHandle;
+import com.fortify.cli.common.fpr.util.FprHandle;
+import com.fortify.cli.common.util.SecureXmlParserFactory;
 
 import lombok.SneakyThrows;
 
@@ -106,7 +108,7 @@ public final class SastFprCorrelationRecorder {
                     keys.add(instanceId + "::" + dastId));
             }
         } catch (Exception e) {
-            LOG.warn("Could not read DAST_CORRELATION_STATUS tags from SAST FPR — pairs will be retried: {}", e.getMessage());
+            LOG.warn("WARN: Could not read DAST_CORRELATION_STATUS tags from SAST FPR — pairs will be retried: {}", e.getMessage());
         }
         LOG.debug("Read {} already-tried pair keys from SAST FPR audit.xml", keys.size());
         return keys;
@@ -140,7 +142,7 @@ public final class SastFprCorrelationRecorder {
         try (FprHandle fprHandle = new FprHandle(sastFprPath)) {
             Path auditPath = fprHandle.getPath("/audit.xml");
             if (!Files.exists(auditPath)) {
-                LOG.warn("audit.xml not found in SAST FPR; cannot write DAST_CORRELATION_STATUS tags.");
+                LOG.warn("WARN: audit.xml not found in SAST FPR; cannot write DAST_CORRELATION_STATUS tags.");
                 return;
             }
 
@@ -195,7 +197,8 @@ public final class SastFprCorrelationRecorder {
             String instanceId = entry.getKey();
             if (existingInstanceIds.contains(instanceId)) continue;
             if (issueList == null) {
-                LOG.warn("writeCorrelationTags: <IssueList> not found in audit.xml; cannot create entry for instanceId='{}'", instanceId);
+                LOG.warn("WARN: writeCorrelationTags: <IssueList> not found in audit.xml; cannot create entry for instanceId='{}'",
+                    instanceId);
                 continue;
             }
 
@@ -214,7 +217,7 @@ public final class SastFprCorrelationRecorder {
         mergeEntries(merged, newEntries);
         String value = buildTagValue(merged);
         if (value.length() > MAX_TAG_VALUE_LENGTH) {
-            LOG.warn("DAST_CORRELATION_STATUS tag value for SAST {} exceeds {} chars; truncating.", instanceId, MAX_TAG_VALUE_LENGTH);
+            LOG.warn("WARN: DAST_CORRELATION_STATUS tag value for SAST {} exceeds {} chars; truncating.", instanceId, MAX_TAG_VALUE_LENGTH);
             value = truncateTagValue(merged);
         }
         return value;
@@ -369,14 +372,19 @@ public final class SastFprCorrelationRecorder {
 
     @SneakyThrows
     private static Document parseXml(Path path) {
-        var factory = DocumentBuilderFactory.newInstance();
-        factory.setNamespaceAware(true);   // must be true to find ns0:Issue / ns0:Tag by local name
-        return factory.newDocumentBuilder().parse(Files.newInputStream(path));
+        var factory = SecureXmlParserFactory.newDocumentBuilderFactory(true);
+        try (InputStream input = Files.newInputStream(path)) {
+            return factory.newDocumentBuilder().parse(input);
+        }
     }
 
     @SneakyThrows
     private static void writeXml(Document doc, Path path) {
-        var transformer = TransformerFactory.newInstance().newTransformer();
+        var factory = TransformerFactory.newInstance();
+        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "");
+        var transformer = factory.newTransformer();
         transformer.setOutputProperty(OutputKeys.INDENT, "yes");
         transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
         transformer.setOutputProperty("{http://xml.apache.org/xslt}indent-amount", "2");

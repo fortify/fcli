@@ -174,7 +174,9 @@ public final class SSCActionSpelFunctions {
         
         private final void processAuditFvdl(InputStream is, Function<JsonNode, Boolean> consumer) throws XMLStreamException {
             var factory = XMLInputFactory.newInstance();
-            factory.setXMLResolver(null); // Prevent XML External Entity Injection
+            // Disable DTD and external entities to prevent XXE while staying compatible with StAX implementations.
+            factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
+            factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
             var reader = factory.createXMLStreamReader(is);
             while(reader.hasNext()) {
                 int eventType = reader.next();

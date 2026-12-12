@@ -1,0 +1,53 @@
+# Merges a PR with a commit message generated from the PR's ```changelog block (or, for PRs into
+# branches other than dev/**, the PR description), after verifying review, mergeability, PR
+# workflow results and, for dev/**, that no release is in progress. PRs are squash-merged, except
+# for PRs that bring dev/** commits into another branch, like feature branch back-merges.
+# Trigger by commenting '/merge' (write access) or '/merge force' (admins only) on the PR, or run
+# manually. Uses a GitHub App token, so the merge triggers push workflows. See dev-info.adoc, "Release Process".
+name: PR merge
+run-name: 'PR merge #${{ inputs.pr || github.event.issue.number }}'
+on:
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: PR number
+        required: true
+      force:
+        description: Skip review and workflow requirements (admins only)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  merge:
+    if: github.event_name == 'workflow_dispatch' || (github.event.issue.pull_request && startsWith(github.event.comment.body, '/merge'))
+    # Per PR, and only for eligible merge jobs; other PR comments must not occupy the pending slot.
+    concurrency:
+      group: pr-merge-${{ inputs.pr || github.event.issue.number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - id: app-token
+        uses: fortify/shared-github/actions/3rdparty/actions/create-github-app-token/v3@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+      # Never check out PR code here; this job has access to the App token
+      - name: Check-out source code
+        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+      - name: Merge
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_NUMBER: ${{ inputs.pr || github.event.issue.number }}
+          ACTOR: ${{ github.actor }}
+          COMMAND: ${{ github.event.comment.body }}
+          FORCE: ${{ inputs.force && '--force' || '' }}
+        # All workflows triggered by pull_request events must pass; add --ignore '<regex>' for
+        # workflow files that may temporarily fail
+        run: >-
+          python3 .github/scripts/flow.py merge-pr --pr "$PR_NUMBER" --actor "$ACTOR" --command "$COMMAND" $FORCE
+          --require pr-changelog-check.yml --timeout 3600
