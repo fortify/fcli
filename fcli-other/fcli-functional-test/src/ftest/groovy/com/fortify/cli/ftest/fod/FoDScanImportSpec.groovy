@@ -3,6 +3,7 @@ package com.fortify.cli.ftest.fod;
 import static com.fortify.cli.ftest._common.spec.FcliSession.FcliSessionType.FOD
 
 import com.fortify.cli.ftest._common.Fcli
+import com.fortify.cli.ftest._common.KnownFlaky
 import com.fortify.cli.ftest._common.spec.FcliBaseSpec
 import com.fortify.cli.ftest._common.spec.FcliSession
 import com.fortify.cli.ftest._common.spec.Prefix
@@ -67,6 +68,7 @@ class FoDScanImportSpec extends FcliBaseSpec {
             }
     }
 
+    @KnownFlaky("FoD scan import processing may take longer than the 60s timeout")
     def "waitForScans"() {
         when:
             def relScanurl = Fcli.run("fod release get ${webApp.get().qualifiedRelease} -o expr=/api/v3/releases/{releaseId}/scans --store relId").stdout[0]

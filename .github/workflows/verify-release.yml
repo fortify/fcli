@@ -12,12 +12,21 @@ permissions:
   contents: read
   actions: read
 
+# The 'functional-tests' commit status on the tested commit records the outcome of these tests;
+# the 'Release: promote' workflow requires it to be successful. Tests annotated with @KnownFlaky
+# that still fail after retries are reported as warnings and don't fail the tests.
 jobs:
   check-run-id:
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      statuses: write
+    outputs:
+      head_sha: ${{ steps.check.outputs.head_sha }}
 
     steps:
       - name: Validate run-id belongs to this repo
+        id: check
         shell: bash
         run: |
           run_info=$(curl -s -H "Authorization: Bearer ${GITHUB_TOKEN}" -H "Accept: application/vnd.github+json" \
@@ -27,38 +36,57 @@ jobs:
             echo "Provided run id does not belong to this repository; aborting." >&2
             exit 1
           fi
+          echo "head_sha=$(echo "$run_info" | jq -r .head_sha)" >> "$GITHUB_OUTPUT"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN_ID: ${{ inputs.runId }}
+
+      - name: Set pending functional-tests status
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/statuses/${SHA}" -f state=pending -f context=functional-tests \
+            -f description="Running" -f target_url="${URL}" > /dev/null
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.check.outputs.head_sha }}
+          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
   ft-core:
     needs: check-run-id
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]
         type: [jar, native]
+        include:
+          - os: ubuntu-latest
+            native_artifact: fcli-linux
+          - os: ubuntu-24.04-arm
+            native_artifact: fcli-linux-arm64
+          - os: windows-latest
+            native_artifact: fcli-windows
+          - os: macos-latest
+            native_artifact: fcli-mac
     
     runs-on: ${{ matrix.os }}
 
     steps:
       # Java is required for running the functional tests
       - name: Setup Java
-        uses: fortify/shared-github/actions/3rdparty/actions/setup-java/v5@5ad1afec0f56a21b03f0887eea35505cb6a66554
+        uses: fortify/shared-github/actions/3rdparty/actions/setup-java/v5@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           distribution: 'temurin'
           java-version: '17'
 
       - name: Download release artifact
-        uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@5ad1afec0f56a21b03f0887eea35505cb6a66554
+        uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           run-id: ${{ inputs.runId }}
-          name: ${{ matrix.type == 'jar' && 'fcli-jar' || matrix.os == 'ubuntu-latest' && 'fcli-linux' || matrix.os == 'windows-latest' && 'fcli-windows' || 'fcli-mac' }}
+          name: ${{ matrix.type == 'jar' && 'fcli-jar' || matrix.native_artifact }}
           path: ./artifacts
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download fcli-ftest.jar
-        uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@5ad1afec0f56a21b03f0887eea35505cb6a66554
+        uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           run-id: ${{ inputs.runId }}
           name: fcli-ftest-jar
@@ -69,31 +97,36 @@ jobs:
         shell: bash
         run: |
           find ./artifacts -type f -exec mv {} . \;
-          case "${{ matrix.type }}" in
-            "jar" )
-              java -jar fcli-ftest.jar -Dft.fcli=fcli.jar -Dft.run=core,config,tool ;;
-            "native" )
-              case "${{ matrix.os }}" in
-                "ubuntu-latest" ) 
-                  tar -zxvf fcli-linux.tgz
-                  java -jar fcli-ftest.jar -Dft.fcli=./fcli -Dft.run=core,config,tool ;;
-                "windows-latest" )
-                  7z e fcli-windows.zip
-                  java -jar fcli-ftest.jar -Dft.fcli=fcli.exe -Dft.run=core,config,tool ;;
-                "macos-latest" )
-                  tar -zxvf fcli-mac.tgz
-                  java -jar fcli-ftest.jar -Dft.fcli=./fcli -Dft.run=core,config,tool ;;
-              esac ;;
-          esac 
+          if [ "${TYPE}" == "jar" ]; then
+            fcli=fcli.jar
+          elif [ -f "${NATIVE_ARTIFACT}.zip" ]; then
+            7z e "${NATIVE_ARTIFACT}.zip"
+            fcli=fcli.exe
+          else
+            tar -zxvf "${NATIVE_ARTIFACT}.tgz"
+            fcli=./fcli
+          fi
+          java -jar fcli-ftest.jar -Dft.fcli="${fcli}" -Dft.run=core,config,tool
+        env:
+          TYPE: ${{ matrix.type }}
+          NATIVE_ARTIFACT: ${{ matrix.native_artifact }}
             
       - name: Rename test log
         if: always()
         shell: bash
         run: mv test.log "test-${{ matrix.os }}-${{ matrix.type }}.log"
+
+      - name: Publish known-flaky test failures
+        if: always() && hashFiles('known-flaky.txt') != ''
+        uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          name: known-flaky-${{ matrix.os }}-${{ matrix.type }}
+          path: known-flaky.txt
+          retention-days: 7
         
       - name: Publish test logs
         if: failure()
-        uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@5ad1afec0f56a21b03f0887eea35505cb6a66554
+        uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           name: test-log-${{ matrix.os }}-${{ matrix.type }}
           path: test-*.log
@@ -111,13 +144,13 @@ jobs:
     steps:
       # Java is required for running the functional tests
       - name: Setup Java
-        uses: fortify/shared-github/actions/3rdparty/actions/setup-java/v5@5ad1afec0f56a21b03f0887eea35505cb6a66554
+        uses: fortify/shared-github/actions/3rdparty/actions/setup-java/v5@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           distribution: 'temurin'
           java-version: '17'
 
       - name: Download fcli-linux.tgz
-        uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@5ad1afec0f56a21b03f0887eea35505cb6a66554
+        uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           run-id: ${{ inputs.runId }}
           name: fcli-linux
@@ -125,7 +158,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download fcli-ftest.jar
-        uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@5ad1afec0f56a21b03f0887eea35505cb6a66554
+        uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           run-id: ${{ inputs.runId }}
           name: fcli-ftest-jar
@@ -161,13 +194,53 @@ jobs:
         if: always()
         shell: bash
         run: mv test.log "test-${{ matrix.type }}.log"
+
+      - name: Publish known-flaky test failures
+        if: always() && hashFiles('known-flaky.txt') != ''
+        uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          name: known-flaky-${{ matrix.type }}
+          path: known-flaky.txt
+          retention-days: 7
         
       - name: Publish test logs
         if: always()
-        uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@5ad1afec0f56a21b03f0887eea35505cb6a66554
+        uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           name: test-log-${{ matrix.type }}
           path: test-*.log
           retention-days: 2
           
                    
+
+  report-status:
+    name: Report functional test status
+    needs: [check-run-id, ft-core, ft-product]
+    if: always() && needs.check-run-id.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      statuses: write
+    steps:
+      - name: Set functional-tests status
+        shell: bash
+        run: |
+          flaky=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" --paginate \
+            --jq '.artifacts[] | select(.name | startswith("known-flaky-")) | .name' | wc -l)
+          if [ "${CORE_RESULT}" != success ] || [ "${PRODUCT_RESULT}" != success ]; then
+            state=failure; desc="Failed (core: ${CORE_RESULT}, product: ${PRODUCT_RESULT})"
+          elif [ "${flaky}" -gt 0 ]; then
+            state=success; desc="Passed; known-flaky tests failed in ${flaky} job(s), see run"
+            echo "::warning::Known-flaky tests failed in ${flaky} job(s); see known-flaky-* artifacts"
+          else
+            state=success; desc="Passed"
+          fi
+          echo "${desc}"
+          gh api "repos/${GITHUB_REPOSITORY}/statuses/${SHA}" -f state="${state}" -f context=functional-tests \
+            -f description="${desc}" -f target_url="${URL}" > /dev/null
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.check-run-id.outputs.head_sha }}
+          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          CORE_RESULT: ${{ needs.ft-core.result }}
+          PRODUCT_RESULT: ${{ needs.ft-product.result }}

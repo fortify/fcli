@@ -17,7 +17,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CompletionException;
-import java.util.concurrent.TimeUnit;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,17 +32,24 @@ import com.fortify.cli.aviator.audit.DastAuditFprStatus;
 import com.fortify.cli.aviator.config.AviatorLoggerImpl;
 import com.fortify.cli.aviator.config.IAviatorLogger;
 import com.fortify.cli.aviator.config.TagMappingConfig;
+import com.fortify.cli.aviator.grpc.AviatorGrpcClient;
 import com.fortify.cli.aviator.grpc.AviatorGrpcClientHelper;
+import com.fortify.cli.aviator.grpc.AviatorRequestPolicy;
 import com.fortify.cli.aviator.grpc.DastAuditStreamConfig;
 import com.fortify.cli.aviator.grpc.DastAuditStreamProcessor;
+import com.fortify.cli.aviator.ssc.cli.mixin.AviatorTimeoutMixin;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCAttributeHelper;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCAuditHelper;
+import com.fortify.cli.aviator.ssc.helper.AviatorSSCFprFilterHelper;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCFprTransferHelper;
+import com.fortify.cli.aviator.ssc.helper.AviatorSSCFprTransferHelper.UploadResult;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCRefreshHelper;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCTagValidator;
-import com.fortify.cli.aviator.util.FprHandle;
 import com.fortify.cli.aviator.util.ResourceUtil;
 import com.fortify.cli.common.exception.FcliTechnicalException;
+import com.fortify.cli.common.fpr.util.FprHandle;
+import com.fortify.cli.common.json.producer.IObjectNodeProducer;
+import com.fortify.cli.common.json.producer.ObjectNodeProducerApplyFrom;
 import com.fortify.cli.common.output.cli.mixin.OutputHelperMixins;
 import com.fortify.cli.common.output.transform.IActionCommandResultSupplier;
 import com.fortify.cli.common.progress.cli.mixin.ProgressWriterFactoryMixin;
@@ -68,10 +74,18 @@ public class AviatorSSCDastAuditCommand extends AbstractSSCJsonNodeOutputCommand
     @Mixin private SSCAppVersionResolverMixin.RequiredOption appVersionResolver;
     @Mixin private AviatorUserSessionDescriptorSupplier sessionDescriptorSupplier;
     @Mixin private SSCAppVersionRefreshOptions refreshOptions;
+    @Mixin private AviatorTimeoutMixin aviatorTimeout;
     @Option(names = {"--app"}) private String appName;
     @Option(names = {"--tag-mapping"}) private String tagMapping;
 
     private String actionResult = "SKIPPED";
+
+    @Override
+    protected IObjectNodeProducer getObjectNodeProducer(UnirestInstance unirest) {
+        JsonNode result = getJsonNode(unirest);
+        return simpleObjectNodeProducerBuilder(ObjectNodeProducerApplyFrom.SPEC)
+            .source(result).exitCode(AviatorSSCAuditHelper.getAuditExitCode(result)).build();
+    }
 
     @Override
     public JsonNode getJsonNode(UnirestInstance unirest) {
@@ -88,21 +102,7 @@ public class AviatorSSCDastAuditCommand extends AbstractSSCJsonNodeOutputCommand
             downloadedFpr = AviatorSSCFprTransferHelper.downloadCurrentStateFpr(
                 unirest, appVersion, logger, progressWriter);
 
-            DastAuditFprResult result = auditFpr(downloadedFpr, appVersion, session, logger, tagMappingConfig);
-            actionResult = result.status().name();
-            String artifactId = null;
-            if (result.updatedFile() != null && result.succeeded() > 0) {
-                validateSSCTagsBeforeUpload(unirest, appVersion, logger, tagMappingConfig);
-                logger.progress("Status: Uploading audited DAST FPR to SSC");
-                artifactId = AviatorSSCFprTransferHelper.uploadFpr(
-                    unirest, appVersion, downloadedFpr, progressWriter);
-            }
-            if (result.status() == DastAuditFprStatus.AUDITED
-                    || result.status() == DastAuditFprStatus.SKIPPED) {
-                AviatorSSCAttributeHelper.writeLastDastAuditTimestamp(
-                    unirest, appVersion.getVersionId());
-            }
-            return buildOutput(appVersion, result, artifactId);
+            return processFpr(unirest, appVersion, downloadedFpr, session, logger, tagMappingConfig, progressWriter);
         } catch (RuntimeException e) {
             actionResult = "FAILED";
             throw e;
@@ -114,13 +114,62 @@ public class AviatorSSCDastAuditCommand extends AbstractSSCJsonNodeOutputCommand
                 try {
                     Files.deleteIfExists(downloadedFpr);
                 } catch (Exception e) {
-                    LOG.warn("Failed to delete temporary DAST FPR {}", downloadedFpr, e);
+                    LOG.warn("WARN: Failed to delete temporary DAST FPR {}", downloadedFpr, e);
                 }
             }
         }
     }
 
-    private DastAuditFprResult auditFpr(
+    JsonNode processFpr(
+            UnirestInstance unirest,
+            SSCAppVersionDescriptor appVersion,
+            Path downloadedFpr,
+            AviatorUserSessionDescriptor session,
+            IAviatorLogger logger,
+            TagMappingConfig tagMappingConfig,
+            IProgressWriter progressWriter) throws Exception {
+        DastAuditFprResult result = auditFpr(downloadedFpr, appVersion, session, logger, tagMappingConfig);
+        actionResult = result.status().name();
+        boolean uploadRequired = result.updatedFile() != null && result.succeeded() > 0;
+        ObjectNode output = buildOutput(appVersion, result, null);
+        String artifactId = null;
+        if (uploadRequired) {
+            UploadResult upload;
+            try {
+                upload = uploadAuditedDastFprToSSC(
+                    unirest, appVersion, downloadedFpr, logger, tagMappingConfig, progressWriter);
+            } catch (RuntimeException e) {
+                if (result.status() != DastAuditFprStatus.TIMEOUT) throw e;
+                upload = new UploadResult(null, "Partial-result upload failed: " + e.getMessage());
+            }
+            AviatorSSCAuditHelper.setUploadResult(output, upload);
+            artifactId = upload.artifactId();
+            if (artifactId == null && result.status() != DastAuditFprStatus.TIMEOUT) {
+                actionResult = AviatorSSCAuditHelper.AUDITED_NOT_UPLOADED;
+            }
+        }
+        if ((!uploadRequired || artifactId != null)
+                && (result.status() == DastAuditFprStatus.AUDITED
+                    || result.status() == DastAuditFprStatus.SKIPPED)) {
+            AviatorSSCAttributeHelper.writeLastDastAuditTimestamp(unirest, appVersion.getVersionId());
+        }
+        return output;
+    }
+
+    private UploadResult uploadAuditedDastFprToSSC(
+            UnirestInstance unirest,
+            SSCAppVersionDescriptor appVersion,
+            Path downloadedFpr,
+            IAviatorLogger logger,
+            TagMappingConfig tagMappingConfig,
+            IProgressWriter progressWriter) {
+        validateSSCTagsBeforeUpload(unirest, appVersion, logger, tagMappingConfig);
+        logger.progress("Status: Uploading audited DAST FPR to SSC");
+        return AviatorSSCFprTransferHelper.uploadEngineSpecificFprBestEffort(
+            unirest, appVersion, downloadedFpr, AviatorSSCFprFilterHelper.Engine.DAST, progressWriter, logger);
+    }
+
+    DastAuditFprResult auditFpr(
             Path fprPath,
             SSCAppVersionDescriptor appVersion,
             AviatorUserSessionDescriptor session,
@@ -133,21 +182,22 @@ public class AviatorSSCDastAuditCommand extends AbstractSSCJsonNodeOutputCommand
             .sscApplicationName(appVersion.getApplicationName())
             .sscApplicationVersion(appVersion.getVersionName())
             .build();
-        try (var grpcClient = AviatorGrpcClientHelper.createClient(session.getAviatorUrl(), logger, 30);
-             var streamProcessor = new DastAuditStreamProcessor(
-                 logger, grpcClient.getDastAuditAsyncStub(), grpcClient.getPingScheduler(),
-                 grpcClient.getPingIntervalSeconds());
+        try (var grpcClient = AviatorGrpcClientHelper.createClient(session.getAviatorUrl(), logger, 30, AviatorRequestPolicy.WAIT_FOR_READY);
+             var streamProcessor = createStreamProcessor(grpcClient, logger);
              var fprHandle = new FprHandle(fprPath)) {
-            long timeout = Math.max(grpcClient.getDefaultTimeoutSeconds(), 300);
             return DastAuditFPR.audit(fprHandle, config, tagMappingConfig, (streamConfig, workItems, totalReported) ->
-                streamProcessor.process(streamConfig, workItems, totalReported)
-                    .orTimeout(timeout, TimeUnit.SECONDS));
+                streamProcessor.process(streamConfig, workItems, totalReported));
         } catch (CompletionException e) {
             throw e.getCause() instanceof Exception exception ? exception : e;
         }
     }
 
-    private ObjectNode buildOutput(
+    DastAuditStreamProcessor createStreamProcessor(AviatorGrpcClient grpcClient, IAviatorLogger logger) {
+        return new DastAuditStreamProcessor(logger, grpcClient.getDastAuditAsyncStub(), grpcClient.getPingScheduler(),
+            grpcClient.getPingIntervalSeconds(), aviatorTimeout.getTimeout());
+    }
+
+    ObjectNode buildOutput(
             SSCAppVersionDescriptor appVersion,
             DastAuditFprResult audit,
             String artifactId) {

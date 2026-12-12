@@ -40,7 +40,7 @@ import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
 import com.fortify.cli.aviator.grpc.CorrelatedPair;
-import com.fortify.cli.aviator.util.FprHandle;
+import com.fortify.cli.common.fpr.util.FprHandle;
 import com.fortify.cli.common.util.SecureXmlParserFactory;
 
 import lombok.SneakyThrows;
@@ -81,7 +81,7 @@ public class DastFprCorrelationEnricher {
         try (FprHandle fprHandle = new FprHandle(dastFprPath)) {
             Path webinspectPath = fprHandle.getPath("/webinspect.xml");
             if (!Files.exists(webinspectPath)) {
-                LOG.warn("DAST FPR does not contain webinspect.xml; skipping injection.");
+                LOG.warn("WARN: DAST FPR does not contain webinspect.xml; skipping injection.");
                 return dastFprPath;
             }
 

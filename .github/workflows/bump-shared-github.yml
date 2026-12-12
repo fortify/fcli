@@ -5,6 +5,8 @@ on:
     - cron: '0 6 * * *'   # daily
   workflow_dispatch:
   push:
+    branches-ignore:
+      - 'release-please--**'
   repository_dispatch:
     types:
       - shared-github-updated
@@ -14,4 +16,4 @@ permissions:
 
 jobs:
   bump:
-    uses: fortify/shared-github/.github/workflows/reusable-bump-shared-pin.yml@5ad1afec0f56a21b03f0887eea35505cb6a66554
+    uses: fortify/shared-github/.github/workflows/reusable-bump-shared-pin.yml@90fe3e2f613a5ed8f030e5ab117ba58ce847e133

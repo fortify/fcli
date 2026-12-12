@@ -13,7 +13,6 @@
 package com.fortify.cli.aviator.ssc.cli.cmd;
 
 import static com.fortify.cli.ssc.artifact.helper.SSCArtifactHelper.getLatestDASTArtifact;
-import static com.fortify.cli.ssc.artifact.helper.SSCArtifactHelper.getLatestSASTArtifact;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -22,25 +21,25 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fortify.cli.aviator._common.exception.AviatorStreamTimeoutException;
 import com.fortify.cli.aviator._common.session.user.cli.mixin.AviatorUserSessionDescriptorSupplier;
 import com.fortify.cli.aviator._common.session.user.helper.AviatorUserSessionDescriptor;
 import com.fortify.cli.aviator.config.AviatorLoggerImpl;
-import com.fortify.cli.aviator.dast.DastIssue;
-import com.fortify.cli.aviator.fpr.Vulnerability;
 import com.fortify.cli.aviator.grpc.AviatorGrpcClient;
 import com.fortify.cli.aviator.grpc.AviatorGrpcClientHelper;
+import com.fortify.cli.aviator.grpc.AviatorRequestPolicy;
 import com.fortify.cli.aviator.grpc.CorrelationResult;
 import com.fortify.cli.aviator.grpc.CorrelationStreamConfig;
 import com.fortify.cli.aviator.grpc.CorrelationStreamProcessor;
+import com.fortify.cli.aviator.ssc.cli.mixin.AviatorTimeoutMixin;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCAttributeHelper;
+import com.fortify.cli.aviator.ssc.helper.AviatorSSCAuditHelper;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCCorrelateFprParser;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCCorrelateFprParser.ParseResult;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCCorrelateHelper;
@@ -52,6 +51,10 @@ import com.fortify.cli.aviator.ssc.helper.CategoryGrouper;
 import com.fortify.cli.aviator.ssc.helper.DastFprCorrelationEnricher;
 import com.fortify.cli.aviator.ssc.helper.SastFprCorrelationRecorder;
 import com.fortify.cli.common.exception.FcliSimpleException;
+import com.fortify.cli.common.fpr.Vulnerability;
+import com.fortify.cli.common.fpr.dast.DastIssue;
+import com.fortify.cli.common.json.producer.IObjectNodeProducer;
+import com.fortify.cli.common.json.producer.ObjectNodeProducerApplyFrom;
 import com.fortify.cli.common.output.cli.mixin.OutputHelperMixins;
 import com.fortify.cli.common.output.transform.IActionCommandResultSupplier;
 import com.fortify.cli.common.progress.cli.mixin.ProgressWriterFactoryMixin;
@@ -75,11 +78,19 @@ public class AviatorSSCCorrelateSastDastCommand extends AbstractSSCJsonNodeOutpu
     @Mixin private SSCAppVersionResolverMixin.RequiredOption appVersionResolver;
     @Mixin private AviatorUserSessionDescriptorSupplier sessionDescriptorSupplier;
     @Mixin private SSCAppVersionRefreshOptions refreshOptions;
+    @Mixin private AviatorTimeoutMixin aviatorTimeout;
     @Option(names = {"--app"}) private String appName;
 
     private static final Logger LOG = LoggerFactory.getLogger(AviatorSSCCorrelateSastDastCommand.class);
     private String actionResult = "CORRELATED";
     private String actionMessage;
+
+    @Override
+    protected IObjectNodeProducer getObjectNodeProducer(UnirestInstance unirest) {
+        JsonNode result = getJsonNode(unirest);
+        return simpleObjectNodeProducerBuilder(ObjectNodeProducerApplyFrom.SPEC)
+            .source(result).exitCode(AviatorSSCAuditHelper.getAuditExitCode(result)).build();
+    }
 
     @Override
     public JsonNode getJsonNode(UnirestInstance unirest) {
@@ -111,14 +122,14 @@ public class AviatorSSCCorrelateSastDastCommand extends AbstractSSCJsonNodeOutpu
      * in a focused helper method and avoiding long parameter chains.
      */
     @RequiredArgsConstructor
-    private class CorrelationProcessor {
+    class CorrelationProcessor {
         private final UnirestInstance unirest;
         private final AviatorLoggerImpl logger;
         private final IProgressWriter progressWriter;
         private final SSCAppVersionDescriptor av;
         private final AviatorUserSessionDescriptor sessionDescriptor;
 
-        private record CorrelationFiles(Path statePath, Path historyPath, boolean unchangedSinceCorrelation)
+        private record CorrelationFiles(Path statePath, Path historyPath)
                 implements AutoCloseable {
             @Override
             public void close() {
@@ -146,17 +157,22 @@ public class AviatorSSCCorrelateSastDastCommand extends AbstractSSCJsonNodeOutpu
             var alreadyTriedKeys = buildAlreadyTriedKeys(
                 unsuppressedDast, files.statePath(), files.historyPath(), sastResult, dastResult);
 
-            if (files.unchangedSinceCorrelation() && !alreadyTriedKeys.isEmpty()) {
-                actionResult = "SKIPPED";
-                actionMessage = "No newer SAST or DAST scan found";
-                logger.progress("Status: No newer SAST or DAST scan found — skipping correlation and FPR upload.");
-                return buildOutputJson(null, CorrelationResult.empty());
-            }
-
             var mixedBuckets = groupByCategory(unsuppressedSast, unsuppressedDast);
 
             var grpcResult = correlateViaGrpc(mixedBuckets, alreadyTriedKeys, sastResult);
-            String uploadedArtifactId = uploadCorrelationResults(files.statePath(), grpcResult);
+            return finishCorrelation(files.statePath(), grpcResult);
+        }
+
+        JsonNode finishCorrelation(Path statePath, CorrelationResult grpcResult) {
+            String uploadedArtifactId;
+            try {
+                uploadedArtifactId = uploadCorrelationResults(statePath, grpcResult);
+            } catch (RuntimeException e) {
+                if (!"TIMEOUT".equals(actionResult)) throw e;
+                actionMessage += "; partial-result write/upload to SSC failed: " + e.getMessage();
+                logger.error("%s", actionMessage);
+                uploadedArtifactId = null;
+            }
 
             logger.progress("Status: Correlation process complete for %s:%s — result: %s",
                 av.getApplicationName(), av.getVersionName(), actionResult);
@@ -180,15 +196,12 @@ public class AviatorSSCCorrelateSastDastCommand extends AbstractSSCJsonNodeOutpu
             try {
                 statePath = AviatorSSCFprTransferHelper.downloadCurrentStateFpr(
                     unirest, av, logger, progressWriter);
-                var sastArtifact = getLatestSASTArtifact(unirest, av.getVersionId());
                 var historyArtifact = getLatestDASTArtifact(unirest, av.getVersionId());
                 historyPath = AviatorSSCFprTransferHelper.downloadArtifactFpr(
                     unirest, historyArtifact, logger, progressWriter);
                 AviatorSSCCorrelateHelper.validateDownloadedFpr(statePath, "merged");
                 AviatorSSCCorrelateHelper.validateDownloadedFpr(historyPath, "correlation history");
-                boolean unchangedSinceCorrelation = AviatorSSCCorrelateHelper.isUnchangedSinceCorrelation(
-                    sastArtifact, historyArtifact);
-                return new CorrelationFiles(statePath, historyPath, unchangedSinceCorrelation);
+                return new CorrelationFiles(statePath, historyPath);
             } catch (IOException e) {
                 deleteTemporaryFile(statePath);
                 deleteTemporaryFile(historyPath);
@@ -205,7 +218,7 @@ public class AviatorSSCCorrelateSastDastCommand extends AbstractSSCJsonNodeOutpu
             try {
                 Files.deleteIfExists(path);
             } catch (IOException e) {
-                LOG.warn("Failed to delete temporary correlation FPR {}", path, e);
+                LOG.warn("WARN: Failed to delete temporary correlation FPR {}", path, e);
             }
         }
 
@@ -278,13 +291,13 @@ public class AviatorSSCCorrelateSastDastCommand extends AbstractSSCJsonNodeOutpu
                 av.getApplicationName(), av.getVersionName(), sastResult.buildId);
 
             CorrelationResult result;
-            try (var grpcClient = AviatorGrpcClientHelper.createClient(sessionDescriptor.getAviatorUrl(), logger, 30)) {
+            try (var grpcClient = AviatorGrpcClientHelper.createClient(sessionDescriptor.getAviatorUrl(), logger, 30, AviatorRequestPolicy.WAIT_FOR_READY)) {
                 result = performCorrelation(grpcClient, config, bucketData, sastResult.scanGuid, alreadyTriedKeys);
             }
 
             logger.progress("Status: Correlation complete — %d pairs confirmed from %d submitted SAST findings",
                 result.confirmedPairs().size(), result.submittedCorrelationRequests());
-            actionResult = getActionResult(result);
+            if (!"TIMEOUT".equals(actionResult)) actionResult = getActionResult(result);
             if ("SKIPPED".equals(actionResult)) {
                 actionMessage = "No issues present for correlation";
             }
@@ -296,10 +309,11 @@ public class AviatorSSCCorrelateSastDastCommand extends AbstractSSCJsonNodeOutpu
             int succeeded = result.successfulCorrelationResponses();
             int skipped = result.skippedCorrelationResponses();
             int failed = result.failedCorrelationResponses();
+            int failedValidations = result.failedValidationResponses();
             return submitted == 0 ? "SKIPPED"
                 : failed == submitted ? "FAILED"
                 : succeeded == 0 ? "SKIPPED"
-                : failed > 0 || skipped > 0 ? "PARTIALLY_CORRELATED" : "CORRELATED";
+                : failed > 0 || skipped > 0 || failedValidations > 0 ? "PARTIALLY_CORRELATED" : "CORRELATED";
         }
 
         private String uploadCorrelationResults(Path statePath, CorrelationResult result) {
@@ -322,7 +336,7 @@ public class AviatorSSCCorrelateSastDastCommand extends AbstractSSCJsonNodeOutpu
             String artifactId = AviatorSSCFprTransferHelper.uploadFpr(
                 unirest, av, statePath, progressWriter);
             logger.progress("Status: Correlated merged FPR uploaded (artifact id=%s)", artifactId);
-            writeLastCorrelationTimestamp();
+            if (!"TIMEOUT".equals(actionResult)) writeLastCorrelationTimestamp();
             return artifactId;
         }
 
@@ -335,22 +349,34 @@ public class AviatorSSCCorrelateSastDastCommand extends AbstractSSCJsonNodeOutpu
         private CorrelationResult performCorrelation(AviatorGrpcClient grpcClient, CorrelationStreamConfig config,
                 List<CorrelationStreamProcessor.CorrelationBucketData> bucketData, String scanGuid,
                 Set<String> alreadyTriedKeys) {
-            try {
-                var processor = new CorrelationStreamProcessor(
-                    grpcClient, logger, grpcClient.getCorrelationAsyncStub(),
-                    grpcClient.getPingScheduler(), grpcClient.getPingIntervalSeconds(),
-                    grpcClient.getDefaultTimeoutSeconds());
-                long timeoutSeconds = Math.max(grpcClient.getDefaultTimeoutSeconds(), 300);
+            try (var processor = createStreamProcessor(grpcClient, logger)) {
                 return processor.processCorrelation(config, bucketData, scanGuid, alreadyTriedKeys)
-                    .get(timeoutSeconds, TimeUnit.SECONDS);
-            } catch (TimeoutException e) {
-                throw new FcliSimpleException("Correlation stream timed out waiting for server responses", e);
+                    .get();
             } catch (ExecutionException e) {
+                if (e.getCause() instanceof AviatorStreamTimeoutException timeout) {
+                    return handleTimeout(timeout);
+                }
                 throw toCorrelationException(e);
             } catch (Exception e) {
                 throw new FcliSimpleException("Correlation stream failed: " + e.getMessage(), e);
             }
         }
+
+        CorrelationResult handleTimeout(AviatorStreamTimeoutException timeout) {
+            actionResult = "TIMEOUT";
+            var partial = timeout.getPartialResult(CorrelationResult.class);
+            actionMessage = "TIMEOUT: " + timeout.getMessage() + "; "
+                + partial.confirmedPairs().size() + " confirmed and " + partial.rejectedPairs().size()
+                + " rejected pairs preserved; unfinished pairs can be retried";
+            logger.error("%s", actionMessage);
+            return partial;
+        }
+    }
+
+    CorrelationStreamProcessor createStreamProcessor(AviatorGrpcClient grpcClient, AviatorLoggerImpl logger) {
+        return new CorrelationStreamProcessor(grpcClient, logger, grpcClient.getCorrelationAsyncStub(),
+            grpcClient.getPingScheduler(), grpcClient.getPingIntervalSeconds(),
+            grpcClient.getDefaultTimeoutSeconds(), aviatorTimeout.getTimeout());
     }
 
     private Set<String> buildPreviouslyCorrelatedPairKeys(List<DastIssue> dastIssues) {
