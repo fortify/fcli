@@ -17,7 +17,7 @@ fcli_version:
 </head>
 <body class="manpage toc2 toc-left">
 
-{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261211.121058-dev_v3.x" %}
+{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261212.144826-dev_v3.x" %}
 
 
 <div id="header">
@@ -66,7 +66,28 @@ fcli_version:
 <h2 id="_description"><a class="anchor" href="#_description"></a>Description</h2>
 <div class="sectionbody">
 <div class="paragraph">
-<p>Downloads the latest SAST and DAST FPR artifacts from an SSC application version, groups findings by category, streams mixed-category SAST findings to the Fortify Aviator server for correlation via gRPC, injects correlation results into the DAST FPR as ExternalFindings, and uploads it back to SSC. Requires an active SSC session and Fortify Aviator user session.</p>
+<p>Downloads the latest SAST and DAST FPR artifacts from an SSC application version, groups findings by category, streams mixed-category SAST findings to the Fortify Aviator server for correlation via gRPC, injects correlation results into the DAST FPR as ExternalFindings, and uploads it back to SSC. Required option: --av.</p>
+</div>
+<div class="paragraph">
+<p>Examples:</p>
+</div>
+<div class="literalblock">
+<div class="content">
+<pre>Correlate the latest SAST and DAST results of an application version:
+  fcli aviator ssc correlate-sast-dast --av "MyApp:1.0"</pre>
+</div>
+</div>
+<div class="literalblock">
+<div class="content">
+<pre>Correlate using a specific Fortify Aviator application:
+  fcli aviator ssc correlate-sast-dast --av "MyApp:1.0" --app MyAviatorApp</pre>
+</div>
+</div>
+<div class="literalblock">
+<div class="content">
+<pre>Correlate without refreshing application version metrics first:
+  fcli aviator ssc correlate-sast-dast --av "MyApp:1.0" --no-refresh</pre>
+</div>
 </div>
 </div>
 </div>
@@ -196,7 +217,7 @@ fcli_version:
 <div id="footer">
 <div id="footer-text">
 Version <br>
-Last updated 2026-12-11 12:14:16 UTC
+Last updated 2026-12-12 14:51:39 UTC
 </div>
 </div>
 </body>

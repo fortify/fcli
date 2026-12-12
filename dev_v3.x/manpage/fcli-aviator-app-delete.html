@@ -17,7 +17,7 @@ fcli_version:
 </head>
 <body class="manpage toc2 toc-left">
 
-{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261211.121058-dev_v3.x" %}
+{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261212.144826-dev_v3.x" %}
 
 
 <div id="header">
@@ -27,6 +27,7 @@ fcli_version:
 <ul class="sectlevel1">
 <li><a href="#_synopsis">Synopsis</a></li>
 <li><a href="#_description">Description</a></li>
+<li><a href="#_options">Options</a></li>
 <li><a href="#_fortify_aviator_administrator_configuration_name_options">Fortify Aviator administrator configuration name options</a></li>
 <li><a href="#_output_options_also_see_documentation_link_below">Output options (also see documentation link below)</a></li>
 <li><a href="#_generic_fcli_options_also_see_documentation_link_below">Generic fcli options (also see documentation link below)</a></li>
@@ -44,12 +45,12 @@ fcli_version:
 <h2 id="_synopsis"><a class="anchor" href="#_synopsis"></a>Synopsis</h2>
 <div class="sectionbody">
 <div class="paragraph">
-<p><strong>fcli aviator app delete</strong> [[<strong>-h</strong>] [<strong>--env-prefix</strong>=<em>&lt;prefix&gt;</em>] [<strong>--log-file</strong>=<em>&lt;logFile&gt;</em>]
-                        [<strong>--log-level</strong>=<em>&lt;logLevel&gt;</em>] [<strong>--log-mask</strong>=<em>&lt;level&gt;</em>]
-                        [<strong>--debug</strong>]] [[<strong>--admin-config</strong>=<em>&lt;configName&gt;</em>]]
-                        [[<strong>-o</strong>=<em>&lt;type+args&gt;</em>] [<strong>--style*<em>=&lt;style&gt;,&#8230;&#8203;</em>]&#8230;&#8203;
-                        <em class="</strong>--store*=_&lt;var&gt;[:&lt;prop&gt;">] [<strong>--to-file</strong>=</em>&lt;outputFile&gt;_]]
-                        <em>&lt;applicationId&gt;</em></p>
+<p><strong>fcli aviator app delete</strong> [<strong>--operation-id</strong>=<em>&lt;id&gt;</em>] [[<strong>-h</strong>] [<strong>--env-prefix</strong>=<em>&lt;prefix&gt;</em>]
+                        [<strong>--log-file</strong>=<em>&lt;logFile&gt;</em>] [<strong>--log-level</strong>=<em>&lt;logLevel&gt;</em>]
+                        [<strong>--log-mask</strong>=<em>&lt;level&gt;</em>] [<strong>--debug</strong>]]
+                        [[<strong>--admin-config</strong>=<em>&lt;configName&gt;</em>]] [[<strong>-o</strong>=<em>&lt;type+args&gt;</em>]
+                        [<strong>--style*<em>=&lt;style&gt;,&#8230;&#8203;</em>]&#8230;&#8203; <em class="</strong>--store*=_&lt;var&gt;[:&lt;prop&gt;">]
+                        [<strong>--to-file</strong>=</em>&lt;outputFile&gt;_]] <em>&lt;app-name-or-id&gt;</em></p>
 </div>
 </div>
 </div>
@@ -57,7 +58,35 @@ fcli_version:
 <h2 id="_description"><a class="anchor" href="#_description"></a>Description</h2>
 <div class="sectionbody">
 <div class="paragraph">
-<p>Deletes a Fortify Aviator application by its ID from the tenant specified in the admin configuration.</p>
+<p>Deletes a Fortify Aviator application, specified by name or id, from the tenant specified in the admin configuration. Required parameter: the application name or id.</p>
+</div>
+<div class="paragraph">
+<p>Examples:</p>
+</div>
+<div class="literalblock">
+<div class="content">
+<pre>Delete an application, specified by name:
+  fcli aviator app delete MyApp</pre>
+</div>
+</div>
+<div class="literalblock">
+<div class="content">
+<pre>Delete an application, specified by id:
+  fcli aviator app delete 123</pre>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_options"><a class="anchor" href="#_options"></a>Options</h2>
+<div class="sectionbody">
+<div class="dlist">
+<dl>
+<dt class="hdlist1"><strong>--operation-id</strong>=<em>&lt;id&gt;</em></dt>
+<dd>
+<p>Operation ID of an earlier run of this exact command whose outcome was unknown (for example after a timeout). The failed run prints its operation ID. Reusing it makes the server apply the change at most once; if it was already applied the server reports the original outcome (for 'token create' the token itself cannot be shown again, so list the tokens, revoke the affected one and create a new one). IDs are honored for 24 hours; check the current state before retrying after that. Omit to start a new operation.</p>
+</dd>
+</dl>
 </div>
 </div>
 </div>
@@ -137,9 +166,9 @@ fcli_version:
 <div class="sectionbody">
 <div class="dlist">
 <dl>
-<dt class="hdlist1"><em>&lt;applicationId&gt;</em></dt>
+<dt class="hdlist1"><em>&lt;app-name-or-id&gt;</em></dt>
 <dd>
-<p>Application ID</p>
+<p>Application id or name. Numeric values without leading zeros are interpreted as an application id, all other values (including numeric values with leading zeros, like 000144) as an application name, which is matched against the application name case-insensitively. An application whose name is a numeric value without leading zeros can only be specified by its id.</p>
 </dd>
 </dl>
 </div>
@@ -150,7 +179,7 @@ fcli_version:
 <div id="footer">
 <div id="footer-text">
 Version <br>
-Last updated 2026-12-11 12:14:16 UTC
+Last updated 2026-12-12 14:51:38 UTC
 </div>
 </div>
 </body>

@@ -17,7 +17,7 @@ fcli_version:
 </head>
 <body class="manpage toc2 toc-left">
 
-{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261211.121058-dev_v3.x" %}
+{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261212.144826-dev_v3.x" %}
 
 
 <div id="header">
@@ -48,7 +48,7 @@ fcli_version:
                      [<strong>--log-level</strong>=<em>&lt;logLevel&gt;</em>] [<strong>--log-mask</strong>=<em>&lt;level&gt;</em>] [<strong>--debug</strong>]]
                      [[<strong>--admin-config</strong>=<em>&lt;configName&gt;</em>]] [[<strong>-o</strong>=<em>&lt;type+args&gt;</em>]
                      [<strong>--style*<em>=&lt;style&gt;,&#8230;&#8203;</em>]&#8230;&#8203; <em class="</strong>--store*=_&lt;var&gt;[:&lt;prop&gt;">]
-                     [<strong>--to-file</strong>=</em>&lt;outputFile&gt;_]] <em>&lt;applicationId&gt;</em></p>
+                     [<strong>--to-file</strong>=</em>&lt;outputFile&gt;_]] <em>&lt;app-name-or-id&gt;</em></p>
 </div>
 </div>
 </div>
@@ -56,7 +56,28 @@ fcli_version:
 <h2 id="_description"><a class="anchor" href="#_description"></a>Description</h2>
 <div class="sectionbody">
 <div class="paragraph">
-<p>Retrieves details for a specific Fortify Aviator application by its ID.</p>
+<p>Retrieves details for a specific Fortify Aviator application, specified by name or id. Required parameter: the application name or id.</p>
+</div>
+<div class="paragraph">
+<p>Examples:</p>
+</div>
+<div class="literalblock">
+<div class="content">
+<pre>Get an application, specified by name:
+  fcli aviator app get MyApp</pre>
+</div>
+</div>
+<div class="literalblock">
+<div class="content">
+<pre>Get an application, specified by id:
+  fcli aviator app get 123</pre>
+</div>
+</div>
+<div class="literalblock">
+<div class="content">
+<pre>Get an application as JSON:
+  fcli aviator app get MyApp -o json</pre>
+</div>
 </div>
 </div>
 </div>
@@ -136,9 +157,9 @@ fcli_version:
 <div class="sectionbody">
 <div class="dlist">
 <dl>
-<dt class="hdlist1"><em>&lt;applicationId&gt;</em></dt>
+<dt class="hdlist1"><em>&lt;app-name-or-id&gt;</em></dt>
 <dd>
-<p>Application ID</p>
+<p>Application id or name. Numeric values without leading zeros are interpreted as an application id, all other values (including numeric values with leading zeros, like 000144) as an application name, which is matched against the application name case-insensitively. An application whose name is a numeric value without leading zeros can only be specified by its id.</p>
 </dd>
 </dl>
 </div>
@@ -149,7 +170,7 @@ fcli_version:
 <div id="footer">
 <div id="footer-text">
 Version <br>
-Last updated 2026-12-11 12:14:16 UTC
+Last updated 2026-12-12 14:51:38 UTC
 </div>
 </div>
 </body>

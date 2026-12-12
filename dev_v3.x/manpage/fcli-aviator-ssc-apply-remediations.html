@@ -17,7 +17,7 @@ fcli_version:
 </head>
 <body class="manpage toc2 toc-left">
 
-{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261211.121058-dev_v3.x" %}
+{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261212.144826-dev_v3.x" %}
 
 
 <div id="header">
@@ -44,7 +44,7 @@ fcli_version:
 <h2 id="_synopsis"><a class="anchor" href="#_synopsis"></a>Synopsis</h2>
 <div class="sectionbody">
 <div class="paragraph">
-<p><strong>fcli aviator ssc apply-remediations</strong> [<strong>--preview</strong>] [<strong>--progress</strong>=<em>&lt;type&gt;</em>]
+<p><strong>fcli aviator ssc apply-remediations</strong> [<strong>-y</strong>] [<strong>--preview</strong>] [<strong>--progress</strong>=<em>&lt;type&gt;</em>]
                                     [<strong>--source-dir</strong>=<em>&lt;sourceCodeDirectory&gt;</em>]
                                     [<strong>--issue-ids</strong>=<em>&lt;issueIds&gt;</em>[,<em>&lt;issueIds&gt;</em>&#8230;&#8203;]]&#8230;&#8203;
                                     [<strong>--source-encodings</strong>=<em>encoding</em>[,
@@ -82,7 +82,8 @@ fcli_version:
 <div class="literalblock">
 <div class="content">
 <pre>Apply selected issue IDs from a cache zip:
-  fcli aviator ssc apply-remediations --from-cache ./remediations.zip --issue-ids id1,id2</pre>
+  fcli aviator ssc apply-remediations --from-cache ./remediations.zip
+    --issue-ids id1,id2</pre>
 </div>
 </div>
 <div class="literalblock">
@@ -93,19 +94,19 @@ fcli_version:
 </div>
 <div class="literalblock">
 <div class="content">
-<pre>Apply remediations from the latest Fortify Remediation Aviator-processed artifact for an application version:
+<pre>Apply remediations from the latest artifact of an application version:
   fcli aviator ssc apply-remediations --av "MyApp:1.0" --latest</pre>
 </div>
 </div>
 <div class="literalblock">
 <div class="content">
-<pre>Apply remediations from the latest artifact, restricting to those uploaded in the last 7 days:
+<pre>Apply remediations from the latest artifact uploaded in the last 7 days:
   fcli aviator ssc apply-remediations --av "MyApp:1.0" --latest --since 7d</pre>
 </div>
 </div>
 <div class="literalblock">
 <div class="content">
-<pre>Apply remediations across all Fortify Remediation Aviator-processed artifacts for an application version:
+<pre>Apply remediations across all artifacts of an application version:
   fcli aviator ssc apply-remediations --av "MyApp:1.0" --all</pre>
 </div>
 </div>
@@ -117,8 +118,9 @@ fcli_version:
 </div>
 <div class="literalblock">
 <div class="content">
-<pre>Apply remediations from the latest artifact using a custom source directory:
-  fcli aviator ssc apply-remediations --av "MyApp:1.0" --latest --source-dir /path/to/src</pre>
+<pre>Apply remediations from the latest artifact to a custom source directory:
+  fcli aviator ssc apply-remediations --av "MyApp:1.0" --latest
+    --source-dir /path/to/src</pre>
 </div>
 </div>
 </div>
@@ -175,6 +177,10 @@ fcli_version:
 <dt class="hdlist1"><strong>--source-encodings</strong>=<em>encoding</em>[,<em>encoding</em>&#8230;&#8203;]</dt>
 <dd>
 <p>Comma-separated source encoding candidates to try in order when decoding source files. Use FPR to try the source encoding recorded in audit.fvdl. When writing remediated files, the accepted encoding is used. Default value: FPR,UTF-8,ISO-8859-1.</p>
+</dd>
+<dt class="hdlist1"><strong>-y</strong>, <strong>--confirm</strong></dt>
+<dd>
+<p>Apply, without asking, fixes that were not requested but are needed to resolve requested issues. For example, an issue that is superseded by a wider fix can only be resolved by applying that fix. Without this option, fcli asks interactively and does not apply such fixes in non-interactive mode.</p>
 </dd>
 </dl>
 </div>
@@ -256,7 +262,7 @@ fcli_version:
 <div id="footer">
 <div id="footer-text">
 Version <br>
-Last updated 2026-12-11 12:14:16 UTC
+Last updated 2026-12-12 14:51:39 UTC
 </div>
 </div>
 </body>

@@ -1,6 +1,6 @@
 ---
 title: 'Action Documentation: <a href="manpage/fcli-ssc-action.html"><code>fcli ssc action</code></a>'
-fcli_version: 0.20261211.121058-dev_v3.x
+fcli_version: 0.20261212.144826-dev_v3.x
 ---
 
 <!DOCTYPE html>
@@ -17,13 +17,13 @@ fcli_version: 0.20261211.121058-dev_v3.x
 </head>
 <body class="article toc2 toc-left">
 
-{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261211.121058-dev_v3.x" %}
+{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261212.144826-dev_v3.x" %}
 
 
 <div id="header">
 <h1>Action Documentation: <a href="manpage/fcli-ssc-action.html"><code>fcli ssc action</code></a></h1>
 <div class="details">
-<span id="revnumber">version 0.20261211.121058-dev_v3.x</span>
+<span id="revnumber">version 0.20261212.144826-dev_v3.x</span>
 </div>
 <div id="toc" class="toc2">
 <div id="toctitle">Table of Contents</div>
@@ -566,10 +566,22 @@ attempts are suppressed and versions with existing applications continue.</p>
 <div class="sect2">
 <h3 id="_description_6"><a class="anchor" href="#_description_6"></a>Description</h3>
 <div class="paragraph">
-<p>This action identifies SSC application versions with pending SAST audit issues and
-automatically submits them for auditing by Fortify Remediation Aviator. The action
-intelligently filters to only process versions with actual pending audit issues,
-while ignoring versions for which audit information needs to be refreshed.</p>
+<p>This action identifies SSC application versions that need a SAST audit and
+automatically submits them for auditing by Fortify Remediation Aviator. A version is
+selected when it has pending audit issues, or when it has no pending issues but its
+newest SAST scan is later than the SSC <code>last_sast_audit</code> attribute written by
+'fcli aviator ssc audit-sast' (or that attribute has not been written yet). The latter
+lets Fortify Remediation Aviator re-audit already-audited issues whose source code
+changed in the new scan. Issues last audited by someone other than Fortify Remediation
+Aviator are only re-audited if --all-issues is specified. Use --pending-issues-only to
+select only versions with pending issues, as in earlier releases. Versions for which
+audit information needs to be refreshed are ignored.</p>
+</div>
+<div class="paragraph">
+<p>The <code>last_sast_audit</code> attribute is only updated after an audit that completely evaluated
+the version. If the Fortify Remediation Aviator quota runs out part-way through a version,
+the attribute is left unchanged and the version is selected again by the next run. Run
+'fcli aviator ssc prepare' once to create the attribute definition.</p>
 </div>
 <div class="paragraph">
 <p>For application versions that don&#8217;t already exist in Fortify Aviator, the action will
@@ -621,6 +633,14 @@ been consumed; retrying the audit may consume more quota.</p>
 <dt class="hdlist1">--exclude-filter, -e</dt>
 <dd>
 <p>Optional inverse filter to exclude projects from audit. Projects matching this filter will be skipped. Example: 'Languages:c#' to exclude .NET projects. Can be combined with --filter. Default: no exclusion</p>
+</dd>
+<dt class="hdlist1">--pending-issues-only</dt>
+<dd>
+<p>Only select application versions with pending audit issues, as in earlier releases. By default, versions without pending issues are also selected if their newest SAST scan is later than the SSC 'last_sast_audit' attribute, so already-audited issues whose source code changed can be re-audited. Default: false</p>
+</dd>
+<dt class="hdlist1">--all-issues</dt>
+<dd>
+<p>Also re-audit issues last audited by someone other than Fortify Remediation Aviator when their source code changed since they were audited, passed to 'fcli aviator ssc audit-sast --all-issues' for every audited version. Without this option only issues last audited by Fortify Remediation Aviator are re-audited. Re-audits use Fortify Remediation Aviator quota, and the number of issues to re-audit is only known after the FPR has been analyzed, so this option cannot be combined with --skip-if-exceeding-quota or --test-exceeding-quota. Default: false</p>
 </dd>
 <dt class="hdlist1">--dry-run, -n</dt>
 <dd>
@@ -2056,8 +2076,8 @@ appropriate option values and setup commands to run.</p>
 </div>
 <div id="footer">
 <div id="footer-text">
-Version 0.20261211.121058-dev_v3.x<br>
-Last updated 2026-12-11 12:14:27 UTC
+Version 0.20261212.144826-dev_v3.x<br>
+Last updated 2026-12-12 14:51:49 UTC
 </div>
 </div>
 </body>

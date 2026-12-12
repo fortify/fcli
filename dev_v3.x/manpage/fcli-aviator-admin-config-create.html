@@ -17,7 +17,7 @@ fcli_version:
 </head>
 <body class="manpage toc2 toc-left">
 
-{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261211.121058-dev_v3.x" %}
+{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261212.144826-dev_v3.x" %}
 
 
 <div id="header">
@@ -57,7 +57,27 @@ fcli_version:
 <div class="sect1">
 <h2 id="_description"><a class="anchor" href="#_description"></a>Description</h2>
 <div class="sectionbody">
-
+<div class="paragraph">
+<p>Stores the Fortify Aviator URL, tenant and RSA private key that are used by administrator commands like 'fcli aviator app' and 'fcli aviator token'. Required options: --url, --tenant, --private-key.</p>
+</div>
+<div class="paragraph">
+<p>Examples:</p>
+</div>
+<div class="literalblock">
+<div class="content">
+<pre>Create the default administrator configuration:
+  fcli aviator admin-config create --url https://av.example.com
+    --tenant MyTenant --private-key private.pem</pre>
+</div>
+</div>
+<div class="literalblock">
+<div class="content">
+<pre>Create a named configuration, reading the private key from an env var:
+  fcli aviator admin-config create --admin-config prod
+    --url https://av.example.com --tenant MyTenant
+    --private-key env:AVIATOR_PRIVATE_KEY</pre>
+</div>
+</div>
 </div>
 </div>
 <div class="sect1">
@@ -182,7 +202,7 @@ fcli_version:
 <div id="footer">
 <div id="footer-text">
 Version <br>
-Last updated 2026-12-11 12:14:16 UTC
+Last updated 2026-12-12 14:51:38 UTC
 </div>
 </div>
 </body>

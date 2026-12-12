@@ -17,7 +17,7 @@ fcli_version:
 </head>
 <body class="manpage toc2 toc-left">
 
-{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261211.121058-dev_v3.x" %}
+{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261212.144826-dev_v3.x" %}
 
 
 <div id="header">
@@ -45,8 +45,8 @@ fcli_version:
 <h2 id="_synopsis"><a class="anchor" href="#_synopsis"></a>Synopsis</h2>
 <div class="sectionbody">
 <div class="paragraph">
-<p><strong>fcli aviator ssc audit-sast</strong> [<strong>--default-quota-fallback</strong>] [<strong>--force-reaudit</strong>]
-                            [<strong>--no-filterset</strong>] [<strong>--[no-]refresh</strong>]
+<p><strong>fcli aviator ssc audit-sast</strong> [<strong>--all-issues</strong>] [<strong>--default-quota-fallback</strong>]
+                            [<strong>--force-reaudit</strong>] [<strong>--no-filterset</strong>] [<strong>--[no-]refresh</strong>]
                             [<strong>--test-exceeding-quota</strong>] [<strong>--app</strong>=<em>&lt;appName&gt;</em>]
                             <strong>--av</strong>=<em>&lt;appVersionNameOrId&gt;</em>
                             [<strong>--aviator-timeout</strong>=<em>&lt;timeout&gt;</em>] [<strong>--delim</strong>=<em>&lt;delimiter&gt;</em>]
@@ -73,7 +73,41 @@ fcli_version:
 <h2 id="_description"><a class="anchor" href="#_description"></a>Description</h2>
 <div class="sectionbody">
 <div class="paragraph">
-<p>Downloads the FPR from an SSC application version, audits it with Fortify Remediation Aviator, and uploads the result back to SSC. If upload is not confirmed, reports AUDITED_NOT_UPLOADED with the audit statistics and exits nonzero. Aviator quota may have been consumed; retrying the audit may consume more quota. This command requires an active user session. Use 'fcli aviator session login' to create a session. This command doesn&#8217;t wait for SSC to finish processing the audited FPR file; please use the 'fcli ssc artifact wait-for' command to wait until the audited FPR file has been processed by SSC.</p>
+<p>Downloads the FPR from an SSC application version, audits it with Fortify Remediation Aviator, and uploads the result back to SSC. If upload is not confirmed, reports AUDITED_NOT_UPLOADED with the audit statistics and exits nonzero. Aviator quota may have been consumed; retrying the audit may consume more quota. This command requires an active user session. Use 'fcli aviator session login' to create a session. This command doesn&#8217;t wait for SSC to finish processing the audited FPR file; please use the 'fcli ssc artifact wait-for' command to wait until the audited FPR file has been processed by SSC. Issues that Aviator audited before are audited again when the source code behind them changed since their last audit; the first run on an already-audited version only records a baseline of the source code and doesn&#8217;t re-audit. After a run that completely evaluated the version, the 'last_sast_audit' application version attribute is set to the current time, for use by the 'bulkaudit-sast' action; it is left unchanged if the run was incomplete, for example because the quota ran out, or was limited by --folder or a non-default --filterset. Required option: --av.</p>
+</div>
+<div class="paragraph">
+<p>Examples:</p>
+</div>
+<div class="literalblock">
+<div class="content">
+<pre>Audit an application version:
+  fcli aviator ssc audit-sast --av "MyApp:1.0"</pre>
+</div>
+</div>
+<div class="literalblock">
+<div class="content">
+<pre>Audit using a specific Fortify Aviator application:
+  fcli aviator ssc audit-sast --av "MyApp:1.0" --app MyAviatorApp</pre>
+</div>
+</div>
+<div class="literalblock">
+<div class="content">
+<pre>Check whether the open issues exceed the available quota:
+  fcli aviator ssc audit-sast --av "MyApp:1.0" --test-exceeding-quota</pre>
+</div>
+</div>
+<div class="literalblock">
+<div class="content">
+<pre>Skip the audit if the open issues exceed the available quota:
+  fcli aviator ssc audit-sast --av "MyApp:1.0" --skip-if-exceeding-quota</pre>
+</div>
+</div>
+<div class="literalblock">
+<div class="content">
+<pre>Audit only issues in specific folders of a filter set:
+  fcli aviator ssc audit-sast --av "MyApp:1.0"
+    --fs "Security Auditor View" --folder Critical,High</pre>
+</div>
 </div>
 </div>
 </div>
@@ -82,6 +116,10 @@ fcli_version:
 <div class="sectionbody">
 <div class="dlist">
 <dl>
+<dt class="hdlist1"><strong>--all-issues</strong></dt>
+<dd>
+<p>Also re-audit issues last audited by someone other than Aviator when their source code changed since they were audited. Without this option only issues last audited by Aviator are re-audited. The number of issues this re-audits is only known after the FPR has been analyzed, so --skip-if-exceeding-quota skips the audit and --test-exceeding-quota cannot check the quota when this option is used.</p>
+</dd>
 <dt class="hdlist1"><strong>--app</strong>=<em>&lt;appName&gt;</em></dt>
 <dd>
 <p>Fortify Aviator application name to associate with the audit. If not provided, the SAST/FPR Build ID of the SSC application is used.</p>
@@ -112,7 +150,7 @@ fcli_version:
 </dd>
 <dt class="hdlist1"><strong>--force-reaudit</strong></dt>
 <dd>
-<p>Re-audit issues previously processed by Aviator, while preserving suppressed and manually triaged issues.</p>
+<p>Re-audit issues previously processed by Aviator, whether or not their source code changed, while preserving manually triaged issues and issues suppressed by a person.</p>
 </dd>
 <dt class="hdlist1"><strong>--fs, --filterset</strong>=<em>&lt;filterSetTitleOrId&gt;</em></dt>
 <dd>
@@ -243,7 +281,7 @@ fcli_version:
 <div id="footer">
 <div id="footer-text">
 Version <br>
-Last updated 2026-12-11 12:14:16 UTC
+Last updated 2026-12-12 14:51:39 UTC
 </div>
 </div>
 </body>

@@ -17,7 +17,7 @@ fcli_version:
 </head>
 <body class="manpage toc2 toc-left">
 
-{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261211.121058-dev_v3.x" %}
+{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261212.144826-dev_v3.x" %}
 
 
 <div id="header">
@@ -44,12 +44,12 @@ fcli_version:
 <h2 id="_synopsis"><a class="anchor" href="#_synopsis"></a>Synopsis</h2>
 <div class="sectionbody">
 <div class="paragraph">
-<p><strong>fcli aviator token delete</strong> [<strong>-e</strong>=<em>&lt;email&gt;</em>] <strong>-t</strong>=<em>source</em> [[<strong>-h</strong>] [<strong>--env-prefix</strong>=<em>&lt;prefix&gt;</em>]
-                          [<strong>--log-file</strong>=<em>&lt;logFile&gt;</em>] [<strong>--log-level</strong>=<em>&lt;logLevel&gt;</em>]
-                          [<strong>--log-mask</strong>=<em>&lt;level&gt;</em>] [<strong>--debug</strong>]]
-                          [[<strong>--admin-config</strong>=<em>&lt;configName&gt;</em>]] [[<strong>-o</strong>=<em>&lt;type+args&gt;</em>]
-                          [<strong>--style*<em>=&lt;style&gt;,&#8230;&#8203;</em>]&#8230;&#8203; <em class="</strong>--store*=_&lt;var&gt;[:&lt;prop&gt;">]
-                          [<strong>--to-file</strong>=</em>&lt;outputFile&gt;_]]</p>
+<p><strong>fcli aviator token delete</strong> [<strong>-e</strong>=<em>&lt;email&gt;</em>] [<strong>--operation-id</strong>=<em>&lt;id&gt;</em>] <strong>-t</strong>=<em>source</em> [[<strong>-h</strong>]
+                          [<strong>--env-prefix</strong>=<em>&lt;prefix&gt;</em>] [<strong>--log-file</strong>=<em>&lt;logFile&gt;</em>]
+                          [<strong>--log-level</strong>=<em>&lt;logLevel&gt;</em>] [<strong>--log-mask</strong>=<em>&lt;level&gt;</em>]
+                          [<strong>--debug</strong>]] [[<strong>--admin-config</strong>=<em>&lt;configName&gt;</em>]]
+                          [[<strong>-o</strong>=<em>&lt;type+args&gt;</em>] [<strong>--style*<em>=&lt;style&gt;,&#8230;&#8203;</em>]&#8230;&#8203;
+                          <em class="</strong>--store*=_&lt;var&gt;[:&lt;prop&gt;">] [<strong>--to-file</strong>=</em>&lt;outputFile&gt;_]]</p>
 </div>
 </div>
 </div>
@@ -57,7 +57,22 @@ fcli_version:
 <h2 id="_description"><a class="anchor" href="#_description"></a>Description</h2>
 <div class="sectionbody">
 <div class="paragraph">
-<p>Deletes a user&#8217;s access token. Requires the token to be deleted.</p>
+<p>Deletes a user&#8217;s access token. Requires the token to be deleted. Required option: --token.</p>
+</div>
+<div class="paragraph">
+<p>Examples:</p>
+</div>
+<div class="literalblock">
+<div class="content">
+<pre>Delete a token stored in a file:
+  fcli aviator token delete --token token.txt</pre>
+</div>
+</div>
+<div class="literalblock">
+<div class="content">
+<pre>Delete a token stored in an environment variable:
+  fcli aviator token delete --token env:AVIATOR_TOKEN</pre>
+</div>
 </div>
 </div>
 </div>
@@ -69,6 +84,10 @@ fcli_version:
 <dt class="hdlist1"><strong>-e</strong>, <strong>--email</strong>=<em>&lt;email&gt;</em></dt>
 <dd>
 <p>Deprecated option no longer used.</p>
+</dd>
+<dt class="hdlist1"><strong>--operation-id</strong>=<em>&lt;id&gt;</em></dt>
+<dd>
+<p>Operation ID of an earlier run of this exact command whose outcome was unknown (for example after a timeout). The failed run prints its operation ID. Reusing it makes the server apply the change at most once; if it was already applied the server reports the original outcome (for 'token create' the token itself cannot be shown again, so list the tokens, revoke the affected one and create a new one). IDs are honored for 24 hours; check the current state before retrying after that. Omit to start a new operation.</p>
 </dd>
 <dt class="hdlist1"><strong>-t</strong>, <strong>--token</strong>=<em>source</em></dt>
 <dd>
@@ -184,7 +203,7 @@ fcli_version:
 <div id="footer">
 <div id="footer-text">
 Version <br>
-Last updated 2026-12-11 12:14:16 UTC
+Last updated 2026-12-12 14:51:39 UTC
 </div>
 </div>
 </body>

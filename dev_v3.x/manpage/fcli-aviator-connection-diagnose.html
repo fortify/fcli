@@ -17,7 +17,7 @@ fcli_version:
 </head>
 <body class="manpage toc2 toc-left">
 
-{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261211.121058-dev_v3.x" %}
+{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261212.144826-dev_v3.x" %}
 
 
 <div id="header">
@@ -60,7 +60,35 @@ fcli_version:
 <h2 id="_description"><a class="anchor" href="#_description"></a>Description</h2>
 <div class="sectionbody">
 <div class="paragraph">
-<p>Runs ordered connectivity checks for Fortify Aviator endpoint configuration, DNS, TCP, optional HTTP proxy CONNECT (when a proxy is configured), TLS, gRPC reachability, and optional credential validation. Use --url with optional --token, or a saved --aviator-session / --admin-config.</p>
+<p>Runs ordered connectivity checks for Fortify Aviator endpoint configuration, DNS, TCP, optional HTTP proxy CONNECT (when a proxy is configured), TLS, gRPC reachability, and optional credential validation. Use --url with optional --token, or a saved --av-session / --admin-config.</p>
+</div>
+<div class="paragraph">
+<p>Examples:</p>
+</div>
+<div class="literalblock">
+<div class="content">
+<pre>Diagnose connectivity to a Fortify Aviator URL:
+  fcli aviator connection diagnose --url https://av.example.com</pre>
+</div>
+</div>
+<div class="literalblock">
+<div class="content">
+<pre>Diagnose connectivity and validate a user token:
+  fcli aviator connection diagnose --url https://av.example.com
+    --token env:AVIATOR_TOKEN</pre>
+</div>
+</div>
+<div class="literalblock">
+<div class="content">
+<pre>Diagnose connectivity using an existing user session:
+  fcli aviator connection diagnose --av-session default</pre>
+</div>
+</div>
+<div class="literalblock">
+<div class="content">
+<pre>Diagnose connectivity using an administrator configuration:
+  fcli aviator connection diagnose --admin-config default</pre>
+</div>
 </div>
 </div>
 </div>
@@ -200,7 +228,7 @@ fcli_version:
 <div id="footer">
 <div id="footer-text">
 Version <br>
-Last updated 2026-12-11 12:14:16 UTC
+Last updated 2026-12-12 14:51:39 UTC
 </div>
 </div>
 </body>
