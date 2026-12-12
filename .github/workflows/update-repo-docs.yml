@@ -6,8 +6,13 @@ on:
     - cron: '5 4 * * *'
   push:
     branches:
-      - develop
+      - dev/v3.x
+    paths:
+      - 'doc-resources/**'
       
 jobs:
   update-repo-docs:
-    uses: fortify/shared-doc-resources/.github/workflows/update-repo-docs.yml@main
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: fortify/shared-github/.github/workflows/reusable-update-repo-docs.yml@90fe3e2f613a5ed8f030e5ab117ba58ce847e133

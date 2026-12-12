@@ -1,0 +1,21 @@
+# Runs the unit tests for the PR merge and release scripts. This is a separate workflow rather
+# than a job in pr-changelog-check.yml, as flow.py only considers the latest run of each workflow;
+# a changelog check run triggered by editing the PR description would otherwise hide failed tests.
+name: Workflow script tests
+on:
+  pull_request:
+    paths:
+      - '.github/scripts/**'
+      - '.github/workflows/script-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check-out source code
+        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+      - name: Run release script unit tests
+        run: python3 -m unittest discover -s .github/scripts -v

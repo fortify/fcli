@@ -16,9 +16,14 @@
 
 author: Fortify
 usage:
-  header: Generate a GitHub Code Scanning report listing FoD SAST vulnerabilities. 
+  header: Integrate FoD SAST results with GitHub Code Scanning. 
   description: |
-    For information on how to import this report into GitHub, see  
+    This action generates and optionally publishes FoD SAST vulnerabilities to GitHub. 
+    With the --publish option, results are automatically uploaded as either SARIF reports 
+    (for GitHub Advanced Security) or Check Runs (for free-tier repositories). The optional 
+    --type option allows you to specify which format to use.
+    
+    For manual SARIF file uploads, see  
     https://docs.github.com/en/code-security/code-scanning/integrating-with-code-scanning/uploading-a-sarif-file-to-github
 
 config:
@@ -34,18 +39,36 @@ cli.options:
     description: "Publish report to GitHub Code Scanning (requires GITHUB_TOKEN environment variable with 'security-events: write' permission)"
     required: false
     type: boolean
+  type:
+    names: --type
+    description: "Report type to generate/publish: 'sarif' (GHAS Code Scanning) or 'check-run' (free-tier Check Run). If not specified, tries SARIF first, falls back to Check Run if GHAS unavailable. For best performance, specify the report type that matches your repository's GitHub plan (GHAS vs free tier)."
+    required: false
+  dryrun:
+    names: --dryrun
+    description: "Set to true to load and format all data but output to stdout instead of publishing"
+    type: boolean
+    required: false
+    default: false
   release:
     names: --release, --rel
     description: "Required release id or <appName>:[<microserviceName>:]<releaseName>"
+  workspaceDir:
+    names: --workspace-dir
+    required: false
+    description: "Workspace/repository root directory for resolving Fortify source file paths to workspace-relative paths in reports"
   sourceDir:
     names: --source-dir
     required: false
-    description: "(PREVIEW) Optional local repository directory to convert Fortify-reported source file paths to actual repository file paths"
+    description: "Source directory that was scanned - used for prioritizing path matches when multiple files have the same name (e.g., index.js in src/ vs node_modules/)"
 
 steps:
   - var.set:
       rel: ${#fod.release(cli.release)}
-      issueSourceFileResolver: ${#issueSourceFileResolver({sourceDir:cli.sourceDir})}
+      issueSourceFileResolver: ${#issueSourceFileResolver({workspaceDir:cli.workspaceDir,sourceDir:cli.sourceDir})}
+      doOutputSarif: ${cli.type==null || cli.type=='sarif'}
+      doOutputCheckRun: ${cli.type==null || cli.type=='check-run'}
+      dateFmt: YYYY-MM-dd HH:mm
+      issueCount: 0
   - log.progress: Loading static scan summary
   - rest.call:
       staticScanSummary:
@@ -58,6 +81,7 @@ steps:
       issues:
         uri: /api/v3/releases/${rel.releaseId}/vulnerabilities?limit=50
         query:
+          excludeFilters: true # fcli does not use the top-level 'filters' object; excluding it improves FoD-side performance
           filters: scantype:Static
         log.progress:
           page.post-process: Processed ${totalIssueCount?:0} of ${issues_raw.totalCount} issues
@@ -75,23 +99,71 @@ steps:
               uri: /api/v3/releases/${rel.releaseId}/vulnerabilities/${issue.vulnId}/traces 
           do:
             - var.set:
+                issueCount: ${issueCount+1}
+                issueCountBySeverity: {fmt: issueCountIncrement}
+            - if: ${doOutputSarif}
+              var.set:
                 rules..: {fmt: rules, if: "${ruleCache==null || ruleCache[issue.checkId]==null}"}
                 ruleCache.${issue.checkId}: true
                 results..: {fmt: results}
-  - var.set:
+            - if: ${doOutputCheckRun && issueSourceFileResolver.exists(issue.primaryLocationFull, issue.lineNumber==0?1:issue.lineNumber)}
+              var.set:
+                checkRunAnnotations..: {fmt: checkRunAnnotation}
+  - if: ${doOutputSarif}
+    var.set:
       reportContents: {fmt: github-sast-report}
+  - if: ${doOutputCheckRun}
+    var.set:
+      checkRunBody: {fmt: checkRunBody}
+  - var.set:
       reportFile: "${cli.file!=null ? cli.file : cli.publish==true ? null : 'gh-fortify-sast.sarif'}"
   - if: ${reportFile!=null}
-    steps:
+    do:
       - out.write:
           ${reportFile}: ${reportContents}
       - if: ${!{'stdout','stderr'}.contains(reportFile)}
         log.info: Output written to ${reportFile}
   - if: ${cli.publish==true}
-    steps:
-      - var.set:
-          githubUpload: ${#github.uploadSarif(reportContents)}
-      - log.info: Report published to GitHub Code Scanning
+    do:
+      - if: ${cli.dryrun}
+        do:
+          - if: ${doOutputSarif}
+            do:
+              - log.info: |
+                  
+                  ===== SARIF contents =====
+                  ${reportContents}
+          - if: ${doOutputCheckRun}
+            do:
+              - log.info: |
+                  
+                  ===== Check Run Body =====
+                  ${checkRunBody}
+      - if: ${!cli.dryrun && doOutputSarif}
+        do:
+          - var.set:
+              sarifUploadResponse: ${#github.repo().uploadSarif(reportContents)}
+              sarifUploaded: true
+            on.fail:
+              - if: ${!doOutputCheckRun}
+                throw:
+                  msg: 'Failed to publish SARIF report'
+                  cause: ${lastException}
+              - if: ${lastException.type=='GhasUnavailableException'}
+                log.info: GitHub Advanced Security not available, will try Check Run fallback
+              - if: ${lastException.type!='GhasUnavailableException'}
+                log.warn:
+                  msg: 'SARIF upload failed, will try Check Run fallback'
+                  cause: ${lastException}
+              - var.set:
+                  sarifUploaded: false
+            on.success:
+              - log.info: Report published to GitHub Code Scanning
+      - if: ${!cli.dryrun && doOutputCheckRun && (!doOutputSarif || !sarifUploaded)}
+        do:
+          - var.set:
+              checkRun: ${#github.repo().createCheckRun(checkRunBody)}
+          - log.info: Published as GitHub Check Run
 
 formatters:
   github-sast-report:
@@ -181,4 +253,43 @@ formatters:
                 }] 
             }} 
         }
+        
+  # Check Run formatters for free-tier GitHub reporting
+  checkRunBody:
+    name: fortify-sast
+    status: completed
+    conclusion: ${issueCount==0?'success':'neutral'}
+    details_url: ${#fod.releaseBrowserUrl(rel)}
+    output:
+      title: Fortify SAST Scan Results
+      summary: |
+        ## [${rel.applicationName} - ${rel.releaseName}](${#fod.releaseBrowserUrl(rel)})
+
+        **Summary generated on:** ${#formatDateTime(dateFmt)}
+        **Total Issues in FoD:** ${issueCount}  
+
+        ### Issues by Severity
+        
+        | Critical | High | Medium | Low |
+        |----------|------|--------|-----|
+        | ${issueCountBySeverity?.Critical?:0} | ${issueCountBySeverity?.High?:0} | ${issueCountBySeverity?.Medium?:0} | ${issueCountBySeverity?.Low?:0} |
+        
+        **Note:** Only a subset of issues may be included in the annotations below; for more details and to view all issues, please check the [results in FoD](${#fod.releaseBrowserUrl(rel)}).
+      annotations: ${checkRunAnnotations?:{}}
+      
+  checkRunAnnotation:
+    path: ${issueSourceFileResolver.resolve(issue.primaryLocationFull)}
+    start_line: ${issue.lineNumber==0?1:issue.lineNumber}
+    end_line: ${issue.lineNumber==0?1:issue.lineNumber}
+    annotation_level: notice # GitHub only allows for 10 warn/fail annotations per check run, so we set all annotations to notice and use severity info in the title instead
+    title: ${issue.category} (${issue.severityString})
+    message: |
+      ${#cleanIssueDescription(issue.details?.summary)?.trim()?:''}
+      For more details, see: ${#fod.issueBrowserUrl(issue)}
+      
+  issueCountIncrement:
+    Critical: "${issue.severityString=='Critical' ? (issueCountBySeverity?.Critical?:0)+1 : (issueCountBySeverity?.Critical?:0)}"
+    High: "${issue.severityString=='High' ? (issueCountBySeverity?.High?:0)+1 : (issueCountBySeverity?.High?:0)}"
+    Medium: "${issue.severityString=='Medium' ? (issueCountBySeverity?.Medium?:0)+1 : (issueCountBySeverity?.Medium?:0)}"
+    Low: "${issue.severityString=='Low' ? (issueCountBySeverity?.Low?:0)+1 : (issueCountBySeverity?.Low?:0)}"
       

@@ -8,20 +8,7 @@ import com.fortify.cli.ftest._common.spec.Prefix
 class DetectEnvSpec extends FcliBaseSpec {
     
     def setup() {
-        // Clear global action variables before each test to ensure clean state, as otherwise
-        // no detection logic will be run after the first test due to global.isCiInitialized
-        // already being true.
-        // Use reflection since ActionRunnerVars is not in functional test classpath.
-        try {
-            def actionRunnerVarsClass = Class.forName("com.fortify.cli.common.action.runner.ActionRunnerVars")
-            def globalValuesField = actionRunnerVarsClass.getDeclaredField("globalValues")
-            globalValuesField.setAccessible(true)
-            def globalValues = globalValuesField.get(null)
-            globalValues.removeAll()
-        } catch (ClassNotFoundException e) {
-            // If class not found, we're probably running with ExternalRunner (not ReflectiveRunner)
-            // In that case, each fcli invocation is a separate process with clean state anyway
-        }
+        // Execution context isolation is handled by the global extension
     }
     
     def "detect-env-github"() {
@@ -43,12 +30,15 @@ class DetectEnvSpec extends FcliBaseSpec {
                 it.any { it.contains("id: github") }
                 it.any { it.contains("qualifiedRepoName: owner/test-repo") }
                 it.any { it.contains("sourceBranch: main") }
-                it.any { it.contains("commitSHA: abc123def456abc123def456abc123def456abc1") }
+                it.any { it.contains("commitHeadSHA: abc123def456abc123def456abc123def456abc1") }
                 it.any { it.contains("sourceDir: /workspace") }
                 it.any { it.contains("jobSummaryFile: /tmp/summary.md") }
                 // Verify non-PR properties
                 it.any { it.contains("prActive: false") }
                 it.any { it.contains("prNotActiveSkipReason: Not a Pull Request") }
+                it.any { it.contains("fod_prCommentAction: github-pr-comment") }
+                it.any { it.contains("fod_aviatorRemediationsAction: github-remediations-pr") }
+                it.any { it.contains("ssc_aviatorRemediationsAction: github-remediations-pr") }
             }
     }
     
@@ -72,11 +62,14 @@ class DetectEnvSpec extends FcliBaseSpec {
                 it.any { it.contains("id: gitlab") }
                 it.any { it.contains("qualifiedRepoName: group/myproject") }
                 it.any { it.contains("sourceBranch: develop") }
-                it.any { it.contains("commitSHA: fedcba0987654321fedcba0987654321fedcba09") }
+                it.any { it.contains("commitHeadSHA: fedcba0987654321fedcba0987654321fedcba09") }
                 it.any { it.contains("sourceDir: /builds/project") }
                 // Verify non-PR properties (uses "Merge Request" terminology for GitLab)
                 it.any { it.contains("prActive: false") }
                 it.any { it.contains("prNotActiveSkipReason: Not a Merge Request") }
+                it.any { it.contains("fod_prCommentAction: gitlab-mr-comment") }
+                it.any { it.contains("fod_aviatorRemediationsAction: push-remediations") }
+                it.any { it.contains("ssc_aviatorRemediationsAction: push-remediations") }
             }
     }
     
@@ -99,7 +92,7 @@ class DetectEnvSpec extends FcliBaseSpec {
                 it.any { it.contains("id: ado") }
                 it.any { it.contains("qualifiedRepoName: MyRepo") }
                 it.any { it.contains("sourceBranch: main") }
-                it.any { it.contains("commitSHA: 9876543210abcdef9876543210abcdef98765432") }
+                it.any { it.contains("commitHeadSHA: 9876543210abcdef9876543210abcdef98765432") }
                 it.any { it.contains("sourceDir: /home/vsts/work/1/s") }
             }
     }
@@ -121,7 +114,7 @@ class DetectEnvSpec extends FcliBaseSpec {
                 it.any { it.contains("id: bitbucket") }
                 it.any { it.contains("qualifiedRepoName: acme/awesome-repo") }
                 it.any { it.contains("sourceBranch: main") }
-                it.any { it.contains("commitSHA: 11223344556677889900aabbccddeeff00112233") }
+                it.any { it.contains("commitHeadSHA: 11223344556677889900aabbccddeeff00112233") }
                 it.any { it.contains("sourceDir: /opt/build/source") }
             }
     }
@@ -163,6 +156,9 @@ class DetectEnvSpec extends FcliBaseSpec {
                 it.any { it.contains("prId: 123") }
                 it.any { it.contains("prTarget: main") }
                 it.any { it.contains("prTerminology: Pull Request") }
+                it.any { it.contains("fod_prCommentAction: github-pr-comment") }
+                it.any { it.contains("fod_aviatorRemediationsAction: github-remediations-pr") }
+                it.any { it.contains("ssc_aviatorRemediationsAction: github-remediations-pr") }
             }
     }
     
@@ -190,6 +186,9 @@ class DetectEnvSpec extends FcliBaseSpec {
                 it.any { it.contains("prId: 42") }
                 it.any { it.contains("prTarget: main") }
                 it.any { it.contains("prTerminology: Merge Request") }
+                it.any { it.contains("fod_prCommentAction: gitlab-mr-comment") }
+                it.any { it.contains("fod_aviatorRemediationsAction: push-remediations") }
+                it.any { it.contains("ssc_aviatorRemediationsAction: push-remediations") }
             }
     }
     

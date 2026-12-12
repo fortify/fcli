@@ -25,18 +25,17 @@ import com.fortify.cli.common.crypto.helper.SignatureHelper;
 import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.output.cli.mixin.OutputHelperMixins;
 import com.fortify.cli.common.rest.unirest.UnirestHelper;
+import com.fortify.cli.common.tool.definitions.helper.ToolDefinitionArtifactDescriptor;
+import com.fortify.cli.common.tool.definitions.helper.ToolDefinitionsHelper;
 import com.fortify.cli.common.util.FileUtils;
 import com.fortify.cli.common.util.PlatformHelper;
 import com.fortify.cli.tool._common.cli.cmd.AbstractToolInstallCommand;
 import com.fortify.cli.tool._common.helper.Tool;
-import com.fortify.cli.tool._common.helper.ToolDependency;
 import com.fortify.cli.tool._common.helper.ToolInstaller;
 import com.fortify.cli.tool._common.helper.ToolInstaller.BinScriptType;
 import com.fortify.cli.tool._common.helper.ToolInstaller.DigestMismatchAction;
 import com.fortify.cli.tool._common.helper.ToolInstaller.ToolInstallationResult;
 import com.fortify.cli.tool._common.helper.ToolJreInstallHelper;
-import com.fortify.cli.tool.definitions.helper.ToolDefinitionArtifactDescriptor;
-import com.fortify.cli.tool.definitions.helper.ToolDefinitionsHelper;
 
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -88,18 +87,25 @@ public class ToolSCClientInstallCommand extends AbstractToolInstallCommand {
         
         var jreResult = ToolJreInstallHelper.determineJreConfig(jreConfig);
         
-        // Update installation descriptor with JRE info
         var descriptor = installationResult.getInstallationDescriptor();
+
+        // Install embedded JRE if needed. Perform installation before persisting the descriptor
+        // so we don't save a descriptor that points to a non-existing embedded JRE directory.
+        if (jreResult.isRequiresEmbeddedJreInstall()) {
+            try {
+                installJre(installer);
+            } catch (Exception e) {
+                throw new FcliSimpleException("Failed to install embedded JRE: " + e.getMessage(), e);
+            }
+        }
+
+        // Update installation descriptor with JRE info and persist
         descriptor.setJreHome(jreResult.getJrePath());
         descriptor.setJreSource(jreResult.getJreSource());
         if (jreResult.getJreEnvVarName() != null) {
             descriptor.setJreEnvVar(jreResult.getJreEnvVarName());
         }
-        
-        // Install embedded JRE if needed
-        if (jreResult.isRequiresEmbeddedJreInstall()) {
-            installJre(installer);
-        }
+        descriptor.save(getTool().getToolName(), installer.getVersionDescriptor());
         
         installer.installGlobalBinScript(BinScriptType.bash, "scancentral", "bin/scancentral");
         installer.installGlobalBinScript(BinScriptType.bat, "scancentral.bat", "bin/scancentral.bat");
@@ -119,7 +125,7 @@ public class ToolSCClientInstallCommand extends AbstractToolInstallCommand {
     }
     
     private void installJre(ToolInstaller scClientInstaller) throws IOException {
-        var platform = StringUtils.isNotBlank(jrePlatform) ? jrePlatform : PlatformHelper.getPlatform();
+        var platform = StringUtils.isNotBlank(jrePlatform) ? jrePlatform : PlatformHelper.getPlatform(true);
         new SCClientJREInstaller(scClientInstaller).installJre(platform);
     }
     
@@ -180,7 +186,7 @@ public class ToolSCClientInstallCommand extends AbstractToolInstallCommand {
         }
 
         private ToolDefinitionArtifactDescriptor getJreArtifactDescriptor(String jreVersion, String platform) {
-            var toolDefinitions = ToolDefinitionsHelper.getToolDefinitionRootDescriptor(ToolDependency.JRE.getToolName());
+            var toolDefinitions = ToolDefinitionsHelper.getToolDefinitionRootDescriptor("jre");
             var jreVersionDescriptor = toolDefinitions.getVersion(jreVersion);
             var jreBinaryDescriptor = jreVersionDescriptor.getBinaries().get(platform);
             if ( jreBinaryDescriptor==null ) { throw new FcliSimpleException("No JRE found for platform "+platform); }

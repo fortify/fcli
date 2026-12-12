@@ -37,7 +37,7 @@ class ConfigTrustStoreSpec extends FcliBaseSpec {
     }
     
     def "set"() {
-        def args = "config truststore set -f ${dummyStore}"
+        def args = "config truststore set -f ${dummyStore} --no-os-truststore"
         when:
             def result = Fcli.run(args)
         then:
@@ -52,7 +52,7 @@ class ConfigTrustStoreSpec extends FcliBaseSpec {
             def result = Fcli.run(args)
         then:
             verifyAll(result.stdout) {
-                // TODO
+                it.any { it == "useOsTrustStore: false" }
             }
     }
     
@@ -61,8 +61,9 @@ class ConfigTrustStoreSpec extends FcliBaseSpec {
         when:
             def result = Fcli.run(args, {it.expectSuccess(false)})
         then:
+            result.nonZeroExitCode
             verifyAll(result.stderr) {
-                it.any { it.contains("javax.net.ssl.SSLException") }
+                it.any { it.contains("PKIX SSL certificate validation failed") }
             }
     }
     

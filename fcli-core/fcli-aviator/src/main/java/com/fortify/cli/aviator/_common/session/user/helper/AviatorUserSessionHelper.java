@@ -12,7 +12,11 @@
  */
 package com.fortify.cli.aviator._common.session.user.helper;
 
+import com.fortify.cli.aviator._common.util.AviatorJwtUtils;
+import com.fortify.cli.aviator.grpc.AviatorGrpcClientHelper;
+import com.fortify.cli.aviator.grpc.AviatorRequestPolicy;
 import com.fortify.cli.common.session.helper.AbstractSessionHelper;
+import com.fortify.grpc.token.TokenValidationResponse;
 
 public class AviatorUserSessionHelper extends AbstractSessionHelper<AviatorUserSessionDescriptor> {
     private static final AviatorUserSessionHelper INSTANCE = new AviatorUserSessionHelper();
@@ -33,8 +37,18 @@ public class AviatorUserSessionHelper extends AbstractSessionHelper<AviatorUserS
     protected Class<AviatorUserSessionDescriptor> getSessionDescriptorType() {
         return AviatorUserSessionDescriptor.class;
     }
+
+    public AviatorUserTokenValidationResult validateToken(String aviatorUrl, String token, AviatorRequestPolicy policy) {
+        var tenantName = AviatorJwtUtils.extractTenantNameFromToken(token);
+        try (var client = AviatorGrpcClientHelper.createClient(aviatorUrl, policy)) {
+            var response = client.validateUserToken(token, tenantName);
+            return new AviatorUserTokenValidationResult(tenantName, response);
+        }
+    }
     
     public static final AviatorUserSessionHelper instance() {
         return INSTANCE;
     }
+
+    public record AviatorUserTokenValidationResult(String tenantName, TokenValidationResponse response) {}
 }
