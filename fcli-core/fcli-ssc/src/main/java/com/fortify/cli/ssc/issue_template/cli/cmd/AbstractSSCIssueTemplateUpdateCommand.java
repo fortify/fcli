@@ -16,14 +16,14 @@ import org.apache.commons.lang3.StringUtils;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.IntNode;
+import com.fasterxml.jackson.databind.node.LongNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fortify.cli.common.json.JsonHelper;
 import com.fortify.cli.common.output.transform.IActionCommandResultSupplier;
 import com.fortify.cli.ssc._common.output.cli.cmd.AbstractSSCJsonNodeOutputCommand;
 import com.fortify.cli.ssc._common.rest.ssc.SSCUrls;
 import com.fortify.cli.ssc.custom_tag.cli.mixin.SSCCustomTagAddRemoveMixin;
-import com.fortify.cli.ssc.custom_tag.helper.SSCCustomTagUpdateHelper;
+import com.fortify.cli.ssc.custom_tag.helper.SSCCustomTagAssignmentHelper;
 import com.fortify.cli.ssc.issue_template.cli.mixin.SSCIssueTemplateResolverMixin;
 import com.fortify.cli.ssc.issue_template.helper.SSCIssueTemplateDescriptor;
 import com.fortify.cli.ssc.issue_template.helper.SSCIssueTemplateHelper;
@@ -57,13 +57,13 @@ public abstract class AbstractSSCIssueTemplateUpdateCommand extends AbstractSSCJ
     }
 
     protected ArrayNode getCustomTagIds(UnirestInstance unirest, SSCIssueTemplateDescriptor descriptor) {
-        SSCCustomTagUpdateHelper tagUpdateHelper = new SSCCustomTagUpdateHelper(unirest);
+        SSCCustomTagAssignmentHelper tagUpdateHelper = new SSCCustomTagAssignmentHelper(unirest);
         var currentTags = SSCIssueTemplateHelper.getCustomTagsRequest(unirest, descriptor.getId()).asObject(JsonNode.class).getBody();
         return tagUpdateHelper.computeUpdatedTagDescriptors(
                 currentTags,
                 addTagsMixin.getTagSpecs(),
                 rmTagsMixin.getTagSpecs()
-        ).map(tag -> new IntNode(Integer.valueOf(tag.getId()))).collect(JsonHelper.arrayNodeCollector());
+        ).map(tag -> new LongNode(Long.valueOf(tag.getId()))).collect(JsonHelper.arrayNodeCollector());
     }
     
     @Override

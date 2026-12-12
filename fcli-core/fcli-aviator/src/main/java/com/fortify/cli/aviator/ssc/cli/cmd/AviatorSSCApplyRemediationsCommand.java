@@ -12,103 +12,73 @@
  */
 package com.fortify.cli.aviator.ssc.cli.cmd;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import java.time.OffsetDateTime;
+import java.util.Set;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fortify.cli.aviator.applyRemediation.ApplyAutoRemediationOnSource;
+import com.fortify.cli.aviator._common.output.cli.cmd.AbstractAviatorApplyRemediationsCommand;
+import com.fortify.cli.aviator._common.remediations_cache.CacheRemediationsFprSource;
+import com.fortify.cli.aviator._common.remediations_cache.IRemediationsFprSource;
+import com.fortify.cli.aviator._common.remediations_cache.RemediationsApplyHelper.ApplyResult;
+import com.fortify.cli.aviator._common.remediations_cache.RemediationsCacheConstants;
 import com.fortify.cli.aviator.config.AviatorLoggerImpl;
+import com.fortify.cli.aviator.ssc.cli.mixin.AviatorSSCApplyRemediationsOptionsMixin;
+import com.fortify.cli.aviator.ssc.cli.mixin.AviatorSSCRemediationsSelectorArgGroups.OnlineSelectionArgGroup.ResolvedOnlineArtifacts;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCApplyRemediationsHelper;
-import com.fortify.cli.aviator.util.FprHandle;
-import com.fortify.cli.common.exception.FcliSimpleException;
-import com.fortify.cli.common.output.cli.mixin.OutputHelperMixins;
-import com.fortify.cli.common.output.transform.IActionCommandResultSupplier;
-import com.fortify.cli.common.output.transform.IRecordTransformer;
-import com.fortify.cli.common.progress.cli.mixin.ProgressWriterFactoryMixin;
+import com.fortify.cli.aviator.ssc.helper.SSCOnlineRemediationsFprSource;
+import com.fortify.cli.aviator.ssc.helper.SinceOptionHelper;
 import com.fortify.cli.common.progress.helper.IProgressWriter;
-import com.fortify.cli.ssc._common.output.cli.cmd.AbstractSSCJsonNodeOutputCommand;
-import com.fortify.cli.ssc._common.rest.ssc.SSCUrls;
-import com.fortify.cli.ssc._common.rest.ssc.transfer.SSCFileTransferHelper;
-import com.fortify.cli.ssc.artifact.cli.mixin.SSCArtifactResolverMixin;
-import com.fortify.cli.ssc.artifact.helper.SSCArtifactDescriptor;
+import com.fortify.cli.ssc._common.rest.ssc.cli.mixin.SSCUnirestInstanceSupplierMixin;
 
 import kong.unirest.UnirestInstance;
+import lombok.AccessLevel;
 import lombok.Getter;
-import lombok.SneakyThrows;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Mixin;
-import picocli.CommandLine.Option;
 
 @Command(name = "apply-remediations")
-public class AviatorSSCApplyRemediationsCommand extends AbstractSSCJsonNodeOutputCommand  implements IRecordTransformer, IActionCommandResultSupplier {
-    @Getter @Mixin private OutputHelperMixins.TableNoQuery outputHelper;
-    @Mixin private ProgressWriterFactoryMixin progressWriterFactoryMixin;
-    //Downloading of the FPR will be based on artifact and not app version
-    @Mixin private SSCArtifactResolverMixin.RequiredOption artifactResolver;
-    private static final Logger LOG = LoggerFactory.getLogger(AviatorSSCApplyRemediationsCommand.class);
-    @Option(names = {"--source-dir"}) private String sourceCodeDirectory = System.getProperty("user.dir");
+public class AviatorSSCApplyRemediationsCommand extends AbstractAviatorApplyRemediationsCommand {
+    @Getter(AccessLevel.PROTECTED) @Mixin private AviatorSSCApplyRemediationsOptionsMixin applyOptions;
+    @Mixin private SSCUnirestInstanceSupplierMixin unirestInstanceSupplier;
 
     @Override
-    @SneakyThrows
-    public JsonNode getJsonNode(UnirestInstance unirest) {
-        validateSourceCodeDirectory();
-        try (IProgressWriter progressWriter = progressWriterFactoryMixin.create()) {
-            AviatorLoggerImpl logger = new AviatorLoggerImpl(progressWriter);
-            SSCArtifactDescriptor ad = artifactResolver.getArtifactDescriptor(unirest);
-            return processFprRemediations(unirest, ad, logger);
-        }
-    }
-    
-    private void validateSourceCodeDirectory() {
-        if (sourceCodeDirectory == null || sourceCodeDirectory.isBlank()) {
-            throw new FcliSimpleException("--source-dir must specify a valid directory path");
-        }
-    }
-
-    @SneakyThrows
-    private JsonNode processFprRemediations(UnirestInstance unirest, SSCArtifactDescriptor ad, AviatorLoggerImpl logger) {
-        Path fprPath = Files.createTempFile("aviator_" + ad.getId() + "_", ".fpr");
-        try (IProgressWriter progressWriter = progressWriterFactoryMixin.create()){
-            logger.progress("Status: Downloading Audited FPR from SSC");
-            SSCFileTransferHelper.download(
-                    unirest,
-                    SSCUrls.DOWNLOAD_ARTIFACT(ad.getId(), true),
-                    fprPath.toFile(),
-                    SSCFileTransferHelper.ISSCAddDownloadTokenFunction.ROUTEPARAM_DOWNLOADTOKEN,
-                    progressWriter);
-
-            logger.progress("Status: Processing FPR with Aviator for Applying Auto Remediations");
-
-            try (FprHandle fprHandle = new FprHandle(fprPath)) {
-                var remediationMetric = ApplyAutoRemediationOnSource.applyRemediations(fprHandle, sourceCodeDirectory, logger);
-                String status = remediationMetric.appliedRemediations() > 0 ? "Remediation-Applied" : "No-Remediation-Applied";
-
-                return AviatorSSCApplyRemediationsHelper.buildResultNode(ad, remediationMetric.totalRemediations(), remediationMetric.appliedRemediations(), remediationMetric.skippedRemediations(), status);
-            }
-
-        } finally {
-            try {
-                Files.deleteIfExists(fprPath);
-            } catch (IOException e) {
-                LOG.warn("Failed to delete temporary downloaded FPR file: {}", fprPath, e);
-            }
-        }
+    protected IRemediationsFprSource openFprSource(AviatorLoggerImpl logger, IProgressWriter progressWriter) {
+        return applyOptions.isFromCacheSelected()
+                ? openCacheFprSource()
+                : openOnlineFprSource(logger, progressWriter);
     }
 
     @Override
-    public boolean isSingular() {return true;}
-
-    @Override
-    public String getActionCommandResult() {
-        return "Remediations Applied";
+    protected JsonNode buildResultNode(IRemediationsFprSource fprSource, ApplyResult result, Set<String> issueIdFilter) {
+        return applyOptions.isFromCacheSelected()
+                ? buildCacheResultNode(fprSource, result, issueIdFilter)
+                : buildOnlineResultNode(fprSource, result, issueIdFilter);
     }
 
-    @Override
-    public JsonNode transformRecord(JsonNode record) {
-        return record;
+    private IRemediationsFprSource openCacheFprSource() {
+        return CacheRemediationsFprSource.open(
+                applyOptions.getFromCache(),
+                RemediationsCacheConstants.PRODUCT_SSC);
+    }
+
+    private IRemediationsFprSource openOnlineFprSource(AviatorLoggerImpl logger, IProgressWriter progressWriter) {
+        UnirestInstance unirest = unirestInstanceSupplier.getUnirestInstance();
+        OffsetDateTime sinceDate = SinceOptionHelper.parse(applyOptions.getOnline().getSince());
+        ResolvedOnlineArtifacts resolvedOnline = applyOptions.getOnline().resolveArtifacts(unirest, sinceDate);
+        return new SSCOnlineRemediationsFprSource(unirest, logger, progressWriter, resolvedOnline);
+    }
+
+    private JsonNode buildCacheResultNode(IRemediationsFprSource fprSource, ApplyResult result, Set<String> issueIdFilter) {
+        return AviatorSSCApplyRemediationsHelper.buildCacheResultNode(
+                applyOptions.getFromCache(), result, issueIdFilter,
+                ((CacheRemediationsFprSource) fprSource).reader().getManifest().getSelection(),
+                applyOptions.executionMode());
+    }
+
+    private JsonNode buildOnlineResultNode(IRemediationsFprSource fprSource, ApplyResult result, Set<String> issueIdFilter) {
+        ResolvedOnlineArtifacts resolvedOnline = ((SSCOnlineRemediationsFprSource) fprSource).getResolvedOnline();
+        return AviatorSSCApplyRemediationsHelper.buildOnlineResultNode(
+                resolvedOnline.artifacts(), resolvedOnline.appVersionId(), result, issueIdFilter,
+                applyOptions.executionMode());
     }
 }

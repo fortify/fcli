@@ -13,56 +13,72 @@
 package com.fortify.cli.aviator.ssc.cli.cmd;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Field;
+import java.nio.file.Path;
 
 import org.junit.jupiter.api.Test;
 
+import com.fortify.cli.aviator.ssc.cli.mixin.AviatorSSCApplyRemediationsOptionsMixin;
 import com.fortify.cli.common.exception.FcliSimpleException;
 
+import picocli.CommandLine;
+
+/**
+ * CLI wiring and product rules for apply-remediations (not metric/util logic).
+ */
 class AviatorSSCApplyRemediationsCommandTest {
+
     @Test
-    void testSourceCodeDirectoryHasDefaultValue() throws Exception {
-        AviatorSSCApplyRemediationsCommand command = new AviatorSSCApplyRemediationsCommand();
-
-        Field field = AviatorSSCApplyRemediationsCommand.class.getDeclaredField("sourceCodeDirectory");
-        field.setAccessible(true);
-        String fieldValue = (String) field.get(command);
-
-        assertNotNull(fieldValue,
-            "sourceCodeDirectory must have default value to prevent NPE when --source-dir not specified");
-
-        assertEquals(System.getProperty("user.dir"), fieldValue,
-            "sourceCodeDirectory default should be current working directory");
+    void fromCacheParsesPath() throws Exception {
+        AviatorSSCApplyRemediationsCommand command = parse("--from-cache", "remediations.zip");
+        assertEquals(Path.of("remediations.zip"), getApplyOptions(command).getFromCache());
+        assertTrue(getApplyOptions(command).isFromCacheSelected());
     }
 
     @Test
-    void testSourceCodeDirectoryCanBeOverridden() throws Exception {
-        AviatorSSCApplyRemediationsCommand command = new AviatorSSCApplyRemediationsCommand();
-
-        Field field = AviatorSSCApplyRemediationsCommand.class.getDeclaredField("sourceCodeDirectory");
-        field.setAccessible(true);
-
-        String customPath = "/custom/source/directory";
-        field.set(command, customPath);
-
-        String fieldValue = (String) field.get(command);
-
-        assertEquals(customPath, fieldValue,
-            "sourceCodeDirectory should be overridable when --source-dir option is provided");
+    void fromCacheCannotBeCombinedWithArtifactId() {
+        assertThrows(CommandLine.ParameterException.class,
+                () -> parse("--artifact-id", "1", "--from-cache", "cache.zip"));
     }
 
     @Test
-    void testBlankSourceCodeDirectoryThrowsException() throws Exception {
+    void issueIdsRequireFromCache() {
+        AviatorSSCApplyRemediationsCommand command = parse("--artifact-id", "1", "--issue-ids", "ISSUE-1");
+        assertThrows(FcliSimpleException.class, command::getJsonNode);
+    }
+
+    @Test
+    void previewFlagParsedCorrectly() throws Exception {
+        AviatorSSCApplyRemediationsCommand command = parse("--from-cache", "remediations.zip", "--preview");
+        assertTrue(getApplyOptions(command).isPreviewMode());
+    }
+
+    @Test
+    void previewWorksWithIssueIds() throws Exception {
+        AviatorSSCApplyRemediationsCommand command = parse("--from-cache", "cache.zip", "--preview", "--issue-ids", "ISSUE-1,ISSUE-2");
+        assertTrue(getApplyOptions(command).isPreviewMode());
+        assertEquals(2, getApplyOptions(command).getIssueIds().size());
+    }
+
+    @Test
+    void previewWorksWithOnlineSelection() throws Exception {
+        AviatorSSCApplyRemediationsCommand command = parse("--artifact-id", "123", "--preview");
+        assertTrue(getApplyOptions(command).isPreviewMode());
+    }
+
+    private static AviatorSSCApplyRemediationsCommand parse(String... args) {
         AviatorSSCApplyRemediationsCommand command = new AviatorSSCApplyRemediationsCommand();
+        new CommandLine(command).parseArgs(args);
+        return command;
+    }
 
-        Field field = AviatorSSCApplyRemediationsCommand.class.getDeclaredField("sourceCodeDirectory");
+    private static AviatorSSCApplyRemediationsOptionsMixin getApplyOptions(AviatorSSCApplyRemediationsCommand command)
+            throws Exception {
+        Field field = AviatorSSCApplyRemediationsCommand.class.getDeclaredField("applyOptions");
         field.setAccessible(true);
-        field.set(command, "");
-
-        assertThrows(FcliSimpleException.class, () -> command.getJsonNode(null),
-            "Blank sourceCodeDirectory should throw FcliSimpleException");
+        return (AviatorSSCApplyRemediationsOptionsMixin) field.get(command);
     }
 }

@@ -1,40 +1,41 @@
-# GitHub Copilot Instructions
+# Fcli — Copilot Instructions
 
-## Project Overview
+Fcli is a modular Java 17 CLI (Picocli + Gradle) for Fortify products (FoD, SSC, ScanCentral SAST/DAST). Multi-module project: `fcli-core/*` (product modules), `fcli-other/*` (supporting modules).
 
-Fcli is a modular CLI tool for interacting with Fortify products (FoD, SSC, ScanCentral SAST/DAST).
+## Quick Reference
 
-**Key characteristics:**
-- Built with Java 17, Gradle, and Picocli for command structure
-- Multi-module Gradle project: `fcli-core/*` (product modules), `fcli-other/*` (supporting modules)
-- Module references defined in `gradle.properties` via `*Ref` properties
-- Unified output framework (JSON/CSV/XML/YAML/table), session management, and YAML-based action automation
+- **Build:** `./gradlew build` from project root (creates `build/libs/fcli.jar`)
+- **Unit tests:** `./gradlew test`
+- **Functional tests:** `./gradlew :fcli-other:fcli-functional-test:ftest`
+- **Validate:** Use `get_errors` tool first, then Gradle build
 
-## Development Workflow
+## Module Layout
 
-- **Build:** `cd` to project root, run `./gradlew build` (don't run from subdirectories)
-  - Creates shadow jar at `fcli-core/fcli-app/build/libs/fcli.jar` and copies to `build/libs/fcli.jar`
-  - Module-specific tasks (`shadowJar`, `dist`, `distAll`) do NOT create root `build/libs/fcli.jar`
-  - Always run `./gradlew build` before manual testing if local script depends on `build/libs/fcli.jar`
-- **Validation:** Use `get_errors` tool first, then full Gradle build to catch warnings
-- **Testing:**
-  - Unit tests: `src/test`; command structure validated in `FortifyCLITest`
-  - Functional tests: `fcli-core/fcli-functional-test` module; run with `./gradlew :fcli-core:fcli-functional-test:test`
+- `fcli-common-thirdparty` — Patched vendor code (**do not modify** unless explicitly requested)
+- `fcli-common-core` — Core framework (output, REST, SpEL, sessions, exceptions)
+- `fcli-common-ci` / `fcli-common-action` / `fcli-common-tool` — CI, action engine, tool definitions
+- `fcli-fod`, `fcli-ssc`, `fcli-sc-sast`, `fcli-sc-dast` — Product modules
+- `fcli-common-fpr` — Reusable, Aviator-independent SAST/DAST FPR parsing library (no `com.fortify.cli.aviator` imports allowed)
+- `fcli-aviator-common`, `fcli-aviator` — Aviator audit/remediation logic and CLI (builds on `fcli-common-fpr`)
+- `fcli-ai-assist` — MCP server (only module with MCP SDK dep)
+- `fcli-app` — Shadow jar assembly (only module with `picocli-codegen`)
+- `build-logic/` — `fcli.java-conventions` (all modules), `fcli.module-conventions` (product modules; auto-adds common-core + common-thirdparty)
 
-## Code Conventions
+## Key Rules
 
-- Target Java 17 features: records, text blocks, `var`, pattern matching for `instanceof`
-- Prefer explicit imports; avoid wildcards
-- **Always use imports, not fully qualified class names** (unless collision with same class name from multiple packages)
-- Short methods (~20 lines max); extract helpers or use Streams for clarity
-- No change-tracking comments (e.g., "New ...", "Updated ..."); only explanatory comments when code is complex
+- Focus on the repository containing the currently open file; other workspace folders are unrelated projects
+- When in doubt about intent, ask the user rather than guessing
+- Analyze existing code before implementing; trace callers of anything you change
+- Prefer existing abstractions over creating new ones
+- After edits: run `get_errors`, build with Gradle if appropriate
+- Work autonomously on an approved plan. Do not ask yes/no questions to read, search, run tests, switch to a worktree or edit within scope. Ask only for design or approach decisions, contract changes, scope growth, and irreversible or externally visible actions (push, PR, backlog writes). See the Autonomy section in .github/skills/fcli-story-to-code/SKILL.md.
 
-## Detailed Development Guides
+## Agent Routing
 
-**When working on specific areas, read the relevant detailed guide:**
-
-- **Java code (commands, utilities, exceptions, etc.):** Read [copilot/java-guide.md](.github/copilot/java-guide.md)
-- **Action YAML files:** Read [copilot/action-yaml-guide.md](.github/copilot/action-yaml-guide.md)
-- **Utility classes:** Reference [copilot/utilities-guide.md](.github/copilot/utilities-guide.md)
-- **Style conventions:** Follow [copilot/style-guide.md](.github/copilot/style-guide.md)
+- Use `fcli-dev` agent for implementation work, tests, and simple edits.
+- Use `/fcli-code-review` skill for local review (self) and PR review (peer).
+- Use `/fcli-release` skill to release a new fcli version. PRs to `dev/v3.x` need a ```` ```changelog ```` block and are merged through `/merge` comments; see the Release Process section in `fcli-other/fcli-doc/src/docs/asciidoc/static/dev-info.adoc`.
+- If the active agent is not a good fit for the task, switch to the matching agent before continuing.
+- Before handoff on non-trivial changes, do a quick self-review for: command/business logic split, long argument lists that need a builder or data object, package/type mismatches, dead code or unused APIs, and security/input validation gaps.
+- If the change is broad or security-sensitive, use `/fcli-code-review` skill before you finalize the response.
 

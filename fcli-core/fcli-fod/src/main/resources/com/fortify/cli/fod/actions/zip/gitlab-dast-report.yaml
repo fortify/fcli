@@ -2,9 +2,12 @@
 
 author: Fortify
 usage:
-  header: Generate a GitLab DAST report listing FoD DAST vulnerabilities.
+  header: Integrate FoD DAST results with GitLab.
   description: |
-    For information on how to import this report into GitLab, see 
+    This action generates and optionally publishes FoD DAST vulnerabilities to GitLab. 
+    With the --publish option, results are automatically uploaded to GitLab pipelines.
+    
+    For manual report uploads, see 
     https://docs.gitlab.com/ee/ci/yaml/artifacts_reports.html#artifactsreportsdast
 
 config:
@@ -36,12 +39,13 @@ steps:
         uri:    /api/v3/scans/${rel.currentDynamicScanId}/site-tree
         if:     ${rel.currentDynamicScanId!=null}
         on.fail: 
-          - log.debug: "Site tree unavailable: ${siteTree_exception.getMessage()}"
+          - log.debug: "Site tree unavailable: ${siteTree_exception.message}"
   - log.progress: Processing issue data
   - rest.call:
       issues:
         uri: /api/v3/releases/${rel.releaseId}/vulnerabilities?limit=50
         query:
+          excludeFilters: true # fcli does not use the top-level 'filters' object; excluding it improves FoD-side performance
           filters: scantype:Dynamic
         log.progress:
           page.post-process: Processed ${totalIssueCount?:0} of ${issues_raw.totalCount} issues
@@ -61,15 +65,15 @@ steps:
       reportContents: {fmt: gitlab-dast-report}
       reportFile: "${cli.file!=null ? cli.file : cli.publish==true ? null : 'gl-fortify-dast.json'}"
   - if: ${reportFile!=null}
-    steps:
+    do:
       - out.write:
           ${reportFile}: ${reportContents}
       - if: ${!{'stdout','stderr'}.contains(reportFile)}
         log.info: Output written to ${reportFile}
   - if: ${cli.publish==true}
-    steps:
+    do:
       - var.set:
-          gitlabUpload: ${#gitlab.uploadSecurityReport('dast', reportContents)}
+          gitlabUpload: ${#gitlab.project().uploadSecurityReport('dast', reportContents)}
       - log.info: Report published to GitLab Security Dashboard
 
 formatters:

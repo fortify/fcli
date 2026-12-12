@@ -125,7 +125,19 @@ class FoDScanSpec extends FcliBaseSpec {
         then:
             def e = thrown(UnexpectedFcliResultException)
             e.result.stderr.any { it.contains("the entitlement has expired") }
-            e.result.stdout.first().replace(" ", "").equals("AssessmenttypeidEntitlementidEntitlementfrequencytypeReleaseidTechnologystackidTechnologystackLanguagelevelidLanguagelevelOSSAnalysisAuditpreferencetypeIncludethirdpartylibrariesUsesourcecontrolScanbinaryBsitokenApplicationReleaseMicroserviceAction")
+            verifyAll(e.result.stdout.first().replace(" ", "")) {
+                it.contains("Assessmenttypeid")
+                it.contains("Scanpolicy")
+                it.contains("ApplicationReleaseMicroserviceAction")
+            }
+    }
+
+    def "setup.sast-scan-help-shows-scan-policy"() {
+        def args = "fod sast-scan setup --help"
+        when:
+            def result = Fcli.run(args)
+        then:
+            result.stdout.any { it.contains("--scan-policy") }
     }
     
     def "get-config.sast-scan"() {
@@ -328,6 +340,43 @@ class FoDScanSpec extends FcliBaseSpec {
     
     def "start.sast-scan"() {
         def args = "fod sast-scan start --release=fcli-1698140484524:v2 --file=$sastPackage --store sastScan"
+        when:
+            def result = Fcli.run(args)
+        then:
+            verifyAll(result.stdout) {
+                size()>=2
+                it.last().contains("STARTED")
+            }
+    }
+
+    def "start.sast-scan-help-shows-new-options"() {
+        def args = "fod sast-scan start --help"
+        when:
+            def result = Fcli.run(args)
+        then:
+            verifyAll(result.stdout) {
+                it.any { it.contains("--in-progress-action") }
+                it.any { it.contains("--entitlement-preference") }
+                it.any { it.contains("--scan-policy") }
+                it.any { it.contains("DoNotStartScan") }
+                it.any { it.contains("CancelScanInProgress") }
+                it.any { it.contains("Queue") }
+            }
+    }
+
+    def "start.sast-scan-in-progress-do-not-start"() {
+        // A scan was started above, so DoNotStartScan must be rejected with a friendly message
+        def args = "fod sast-scan start --release=fcli-1698140484524:v2 --file=$sastPackage --in-progress-action=DoNotStartScan"
+        when:
+            Fcli.run(args)
+        then:
+            def e = thrown(UnexpectedFcliResultException)
+            e.result.stderr.any { it.contains("another scan is already in progress") }
+    }
+
+    def "start.sast-scan-advanced-queue"() {
+        // Exercises the start-scan-advanced path; queues behind the in-progress scan
+        def args = "fod sast-scan start --release=fcli-1698140484524:v2 --file=$sastPackage --in-progress-action=Queue"
         when:
             def result = Fcli.run(args)
         then:

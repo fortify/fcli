@@ -12,13 +12,18 @@
  */
 package com.fortify.cli.aviator.grpc;
 
+import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Objects;
 import java.util.Queue;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -32,18 +37,32 @@ import com.fortify.aviator.application.ApplicationList;
 import com.fortify.aviator.application.ApplicationResponseMessage;
 import com.fortify.aviator.application.ApplicationServiceGrpc;
 import com.fortify.aviator.application.CreateApplicationRequest;
+import com.fortify.aviator.application.GetApplicationByTokenRequest;
+import com.fortify.aviator.application.GetDefaultQuotaRequest;
+import com.fortify.aviator.application.GetDefaultQuotaResponse;
 import com.fortify.aviator.application.UpdateApplicationRequest;
+import com.fortify.aviator.application.ValidateAdminSessionRequest;
+import com.fortify.aviator.dastaudit.DastAuditServiceGrpc;
+import com.fortify.aviator.dastentitlement.DastEntitlement;
+import com.fortify.aviator.dastentitlement.DastEntitlementServiceGrpc;
+import com.fortify.aviator.dastentitlement.ListDastEntitlementsByTenantRequest;
+import com.fortify.aviator.dastentitlement.ListDastEntitlementsByTenantResponse;
 import com.fortify.aviator.entitlement.Entitlement;
 import com.fortify.aviator.entitlement.EntitlementServiceGrpc;
 import com.fortify.aviator.entitlement.ListEntitlementsByTenantRequest;
 import com.fortify.aviator.entitlement.ListEntitlementsByTenantResponse;
 import com.fortify.aviator.grpc.AuditorServiceGrpc;
+import com.fortify.aviator.grpc.CorrelationServiceGrpc;
 import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 import com.fortify.cli.aviator._common.exception.AviatorTechnicalException;
-import com.fortify.cli.aviator.audit.model.AuditResponse;
 import com.fortify.cli.aviator.audit.model.UserPrompt;
+import com.fortify.cli.aviator.config.AviatorTimeout;
 import com.fortify.cli.aviator.config.IAviatorLogger;
 import com.fortify.cli.aviator.util.Constants;
+import com.fortify.cli.common.fpr.model.FVDLMetadata;
+import com.fortify.cli.common.fpr.util.FprHandle;
+import com.fortify.cli.common.fpr.util.StringUtil;
+import com.fortify.cli.common.fpr.utils.ISourceDecoder;
 import com.fortify.grpc.token.DeleteTokenRequest;
 import com.fortify.grpc.token.DeleteTokenResponse;
 import com.fortify.grpc.token.ListTokensByDeveloperRequest;
@@ -58,10 +77,7 @@ import com.fortify.grpc.token.TokenValidationRequest;
 import com.fortify.grpc.token.TokenValidationResponse;
 import com.fortify.grpc.token.ValidateUserTokenRequest;
 
-import io.grpc.CompressorRegistry;
-import io.grpc.DecompressorRegistry;
 import io.grpc.ManagedChannel;
-import io.grpc.ManagedChannelBuilder;
 
 public class AviatorGrpcClient implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(AviatorGrpcClient.class);
@@ -72,20 +88,49 @@ public class AviatorGrpcClient implements AutoCloseable {
     private final ApplicationServiceGrpc.ApplicationServiceBlockingStub blockingStub;
     private final TokenServiceGrpc.TokenServiceBlockingStub tokenServiceBlockingStub;
     private final EntitlementServiceGrpc.EntitlementServiceBlockingStub entitlementServiceBlockingStub;
+    private final DastEntitlementServiceGrpc.DastEntitlementServiceBlockingStub dastEntitlementServiceBlockingStub;
+    private final CorrelationServiceGrpc.CorrelationServiceStub correlationAsyncStub;
+    private final DastAuditServiceGrpc.DastAuditServiceStub dastAuditAsyncStub;
     private final long defaultTimeoutSeconds;
     private final java.util.concurrent.ExecutorService processingExecutor;
     private final long pingIntervalSeconds;
     private final java.util.concurrent.ScheduledExecutorService pingScheduler;
     final AtomicBoolean isShutdown = new AtomicBoolean(false);
+    private final Object streamProcessorsLock = new Object();
+    private final Set<AviatorStreamProcessor> activeStreamProcessors = new HashSet<>();
 
-    public AviatorGrpcClient(ManagedChannel channel, long defaultTimeoutSeconds, IAviatorLogger logger, long pingIntervalSeconds) {
-        LOG.info("Initializing AviatorGrpcClient with ManagedChannel");
+    /** Fail-fast clients require a connection context for error messages. */
+    AviatorGrpcClient(ManagedChannel channel, long defaultTimeoutSeconds, IAviatorLogger logger, long pingIntervalSeconds,
+            AviatorRequestPolicy requestPolicy, AviatorConnectionContext connectionContext) {
+        this(channel, defaultTimeoutSeconds, logger, pingIntervalSeconds, requestPolicy, connectionContext, createPingScheduler());
+    }
+
+    AviatorGrpcClient(ManagedChannel channel, long defaultTimeoutSeconds, IAviatorLogger logger, long pingIntervalSeconds,
+            AviatorRequestPolicy requestPolicy, AviatorConnectionContext connectionContext,
+            ScheduledExecutorService pingScheduler) {
+        LOG.debug("Initializing AviatorGrpcClient with ManagedChannel");
+        Objects.requireNonNull(requestPolicy, "requestPolicy");
         this.logger = logger;
         this.channel = channel;
         this.asyncStub = AuditorServiceGrpc.newStub(channel).withCompression("gzip").withMaxInboundMessageSize(Constants.MAX_MESSAGE_SIZE).withMaxOutboundMessageSize(Constants.MAX_MESSAGE_SIZE).withWaitForReady();
-        this.blockingStub = ApplicationServiceGrpc.newBlockingStub(channel).withCompression("gzip").withMaxInboundMessageSize(Constants.MAX_MESSAGE_SIZE).withMaxOutboundMessageSize(Constants.MAX_MESSAGE_SIZE).withWaitForReady();
-        this.tokenServiceBlockingStub = TokenServiceGrpc.newBlockingStub(channel).withCompression("gzip").withMaxInboundMessageSize(Constants.MAX_MESSAGE_SIZE).withMaxOutboundMessageSize(Constants.MAX_MESSAGE_SIZE).withWaitForReady();
-        this.entitlementServiceBlockingStub = EntitlementServiceGrpc.newBlockingStub(channel).withCompression("gzip").withMaxInboundMessageSize(Constants.MAX_MESSAGE_SIZE).withMaxOutboundMessageSize(Constants.MAX_MESSAGE_SIZE).withWaitForReady();
+        this.blockingStub = requestPolicy.configureNewStub(ApplicationServiceGrpc.newBlockingStub(channel)
+            .withCompression("gzip").withMaxInboundMessageSize(Constants.MAX_MESSAGE_SIZE)
+            .withMaxOutboundMessageSize(Constants.MAX_MESSAGE_SIZE), connectionContext);
+        this.tokenServiceBlockingStub = requestPolicy.configureNewStub(TokenServiceGrpc.newBlockingStub(channel)
+            .withCompression("gzip").withMaxInboundMessageSize(Constants.MAX_MESSAGE_SIZE)
+            .withMaxOutboundMessageSize(Constants.MAX_MESSAGE_SIZE), connectionContext);
+        this.entitlementServiceBlockingStub = requestPolicy.configureNewStub(EntitlementServiceGrpc.newBlockingStub(channel)
+            .withCompression("gzip").withMaxInboundMessageSize(Constants.MAX_MESSAGE_SIZE)
+            .withMaxOutboundMessageSize(Constants.MAX_MESSAGE_SIZE), connectionContext);
+        this.dastEntitlementServiceBlockingStub = requestPolicy.configureNewStub(DastEntitlementServiceGrpc.newBlockingStub(channel)
+            .withCompression("gzip").withMaxInboundMessageSize(Constants.MAX_MESSAGE_SIZE)
+            .withMaxOutboundMessageSize(Constants.MAX_MESSAGE_SIZE), connectionContext);
+        this.correlationAsyncStub = CorrelationServiceGrpc.newStub(channel).withCompression("gzip").withMaxInboundMessageSize(Constants.MAX_MESSAGE_SIZE).withMaxOutboundMessageSize(Constants.MAX_MESSAGE_SIZE).withWaitForReady();
+        this.dastAuditAsyncStub = DastAuditServiceGrpc.newStub(channel)
+            .withCompression("gzip")
+            .withMaxInboundMessageSize(Constants.MAX_MESSAGE_SIZE)
+            .withMaxOutboundMessageSize(Constants.MAX_MESSAGE_SIZE)
+            .withWaitForReady();
         this.defaultTimeoutSeconds = defaultTimeoutSeconds;
         this.processingExecutor = Executors.newFixedThreadPool(4, r -> {
             Thread t = new Thread(r, "aviator-client-processing-" + r.hashCode());
@@ -93,26 +138,63 @@ public class AviatorGrpcClient implements AutoCloseable {
             return t;
         });
         this.pingIntervalSeconds = pingIntervalSeconds;
-        this.pingScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+        this.pingScheduler = Objects.requireNonNull(pingScheduler, "pingScheduler");
+    }
+
+    private static ScheduledExecutorService createPingScheduler() {
+        return new ClientScheduler(r -> {
             Thread t = new Thread(r, "aviator-client-ping-" + r.hashCode());
             t.setDaemon(true);
             return t;
         });
     }
 
-    public AviatorGrpcClient(String host, int port, long defaultTimeoutSeconds, IAviatorLogger logger, long pingIntervalSeconds) {
-        this(ManagedChannelBuilder.forAddress(host, port).useTransportSecurity().maxInboundMessageSize(Constants.MAX_MESSAGE_SIZE).keepAliveTime(30, TimeUnit.SECONDS).keepAliveTimeout(10, TimeUnit.SECONDS).keepAliveWithoutCalls(true).enableRetry().compressorRegistry(CompressorRegistry.getDefaultInstance()).decompressorRegistry(DecompressorRegistry.getDefaultInstance()).build(), defaultTimeoutSeconds, logger, pingIntervalSeconds);
-        LOG.info("Initialized AviatorGrpcClient - Host: {}, Port: {}", host, port);
+    /**
+     * Processes SAST requests, returning received responses and explicit stream completion or failure.
+     * Quota filtering, interruption and unexpected local failures complete the future exceptionally.
+     *
+     * @return the stream outcome; normal stream completion does not imply every audit succeeded
+     */
+    public CompletableFuture<SastStreamOutcome> processBatchRequests(Queue<UserPrompt> requests, String projectName,
+            String FPRBuildId, String SSCApplicationName, String SSCApplicationVersion, String token, FprHandle fprHandle,
+            List<String> customPriorityOrder, ISourceDecoder sourceDecoder, FVDLMetadata fvdlMetadata) {
+        return processBatchRequests(requests, projectName, FPRBuildId, SSCApplicationName, SSCApplicationVersion,
+                token, fprHandle, customPriorityOrder, sourceDecoder, fvdlMetadata, AviatorTimeout.DEFAULT);
     }
 
-    public AviatorGrpcClient(ManagedChannel channel, long defaultTimeoutSeconds, IAviatorLogger logger) {
-        this(channel, defaultTimeoutSeconds, logger, 30);
-    }
-
-    public CompletableFuture<Map<String, AuditResponse>> processBatchRequests(Queue<UserPrompt> requests, String projectName, String FPRBuildId, String SSCApplicationName, String SSCApplicationVersion, String token) {
-        AviatorStreamProcessor processor = new AviatorStreamProcessor(this, logger, asyncStub, processingExecutor, pingScheduler, pingIntervalSeconds, defaultTimeoutSeconds);
-        CompletableFuture<Map<String, AuditResponse>> future = processor.processBatchRequests(requests, projectName, FPRBuildId, SSCApplicationName, SSCApplicationVersion, token);
-        future.whenComplete((res, th) -> processor.close());
+    /**
+     * Processes SAST requests with one overall deadline across initialization and recovery attempts.
+     * Timeout failures retain a detached snapshot of completed audits.
+     */
+    public CompletableFuture<SastStreamOutcome> processBatchRequests(Queue<UserPrompt> requests, String projectName,
+            String FPRBuildId, String SSCApplicationName, String SSCApplicationVersion, String token, FprHandle fprHandle,
+            List<String> customPriorityOrder, ISourceDecoder sourceDecoder, FVDLMetadata fvdlMetadata, Duration streamTimeout) {
+        AviatorStreamProcessor processor = new AviatorStreamProcessor(this, logger, asyncStub, processingExecutor, pingScheduler,
+                pingIntervalSeconds, defaultTimeoutSeconds, fprHandle, sourceDecoder, fvdlMetadata, streamTimeout);
+        synchronized (streamProcessorsLock) {
+            if (isShutdown.get()) {
+                processor.close();
+                return CompletableFuture.failedFuture(new AviatorTechnicalException("Audit stream closed"));
+            }
+            activeStreamProcessors.add(processor);
+        }
+        CompletableFuture<SastStreamOutcome> future;
+        try {
+            future = processor.processBatchRequests(requests, projectName, FPRBuildId,
+                    SSCApplicationName, SSCApplicationVersion, token, customPriorityOrder);
+        } catch (RuntimeException e) {
+            processor.close();
+            synchronized (streamProcessorsLock) {
+                activeStreamProcessors.remove(processor);
+            }
+            throw e;
+        }
+        future.whenComplete((res, th) -> {
+            processor.close();
+            synchronized (streamProcessorsLock) {
+                activeStreamProcessors.remove(processor);
+            }
+        });
         return future.exceptionally(ex -> {
             Throwable cause = (ex instanceof CompletionException || ex instanceof ExecutionException) && ex.getCause() != null ? ex.getCause() : ex;
             if (cause instanceof AviatorSimpleException) throw (AviatorSimpleException) cause;
@@ -124,7 +206,13 @@ public class AviatorGrpcClient implements AutoCloseable {
     @Override
     public void close() {
         LOG.debug("Closing client...");
-        isShutdown.set(true);
+        List<AviatorStreamProcessor> processorsToClose;
+        synchronized (streamProcessorsLock) {
+            isShutdown.set(true);
+            processorsToClose = List.copyOf(activeStreamProcessors);
+        }
+        processorsToClose.forEach(AviatorStreamProcessor::close);
+        if (pingScheduler instanceof ClientScheduler scheduler) scheduler.closeStreams();
         if (channel != null && !channel.isShutdown()) {
             try {
                 channel.shutdown().awaitTermination(5, TimeUnit.SECONDS);
@@ -158,7 +246,47 @@ public class AviatorGrpcClient implements AutoCloseable {
             }
         }
 
-        LOG.info("Client closed");
+        LOG.debug("Client closed");
+    }
+
+    static void registerStream(ScheduledExecutorService scheduler, Runnable close, CompletableFuture<?> result) {
+        if (!(scheduler instanceof ClientScheduler owner) || result.isDone()) return;
+        Runnable unregister = owner.register(close);
+        result.whenComplete((value, error) -> unregister.run());
+    }
+
+    private static final class ClientScheduler extends ScheduledThreadPoolExecutor {
+        private final Set<Runnable> streams = new HashSet<>();
+        private boolean closing;
+
+        private ClientScheduler(java.util.concurrent.ThreadFactory threads) {
+            super(1, threads);
+        }
+
+        private Runnable register(Runnable close) {
+            synchronized (this) {
+                if (!closing && !isShutdown()) {
+                    streams.add(close);
+                    return () -> {
+                        synchronized (this) {
+                            streams.remove(close);
+                        }
+                    };
+                }
+            }
+            close.run();
+            return () -> {};
+        }
+
+        private void closeStreams() {
+            Set<Runnable> snapshot;
+            synchronized (this) {
+                closing = true;
+                snapshot = Set.copyOf(streams);
+                streams.clear();
+            }
+            snapshot.forEach(Runnable::run);
+        }
     }
 
     public Application createApplication(String name, String tenantName, String signature, String message) {
@@ -171,6 +299,11 @@ public class AviatorGrpcClient implements AutoCloseable {
         return GrpcUtil.executeGrpcCall(blockingStub, ApplicationServiceGrpc.ApplicationServiceBlockingStub::updateApplication, request, Constants.OP_UPDATE_APP);
     }
 
+    public Application addEntitlement(String projectId, String signature, String message, String tenantName) {
+        ApplicationById request = ApplicationById.newBuilder().setId(Long.parseLong(projectId)).setSignature(signature).setMessage(message).setTenantName(tenantName).build();
+        return GrpcUtil.executeGrpcCall(blockingStub, ApplicationServiceGrpc.ApplicationServiceBlockingStub::addEntitlement, request, Constants.OP_ADD_APP_ENTITLEMENT);
+    }
+
     public ApplicationResponseMessage deleteApplication(String projectId, String signature, String message, String tenantName) {
         ApplicationById request = ApplicationById.newBuilder().setId(Long.parseLong(projectId)).setSignature(signature).setMessage(message).setTenantName(tenantName).build();
         return GrpcUtil.executeGrpcCall(blockingStub, ApplicationServiceGrpc.ApplicationServiceBlockingStub::deleteApplication, request, Constants.OP_DELETE_APP);
@@ -181,6 +314,42 @@ public class AviatorGrpcClient implements AutoCloseable {
         return GrpcUtil.executeGrpcCall(blockingStub, ApplicationServiceGrpc.ApplicationServiceBlockingStub::getApplication, request, Constants.OP_GET_APP);
     }
 
+    public Application getApplicationByToken(String token, String appName) {
+        GetApplicationByTokenRequest request = GetApplicationByTokenRequest.newBuilder()
+            .setToken(token)
+            .setAppName(appName)
+            .build();
+        return GrpcUtil.executeGrpcCall(blockingStub, ApplicationServiceGrpc.ApplicationServiceBlockingStub::getApplicationByToken, request, Constants.OP_GET_APP_BY_TOKEN);
+    }
+
+    public long getDefaultQuota(String token) {
+        GetDefaultQuotaRequest request = GetDefaultQuotaRequest.newBuilder()
+            .setToken(token)
+            .build();
+        GetDefaultQuotaResponse response = GrpcUtil.executeGrpcCall(blockingStub,
+            ApplicationServiceGrpc.ApplicationServiceBlockingStub::getDefaultQuota,
+            request, Constants.OP_GET_DEFAULT_QUOTA);
+        return response.getDefaultQuota();
+    }
+
+    public void probeGetDefaultQuota(long timeoutSeconds) {
+        blockingStub.withDeadlineAfter(timeoutSeconds, TimeUnit.SECONDS)
+            .getDefaultQuota(GetDefaultQuotaRequest.getDefaultInstance());
+    }
+
+    public void validateAdminSession(String tenantName, String signature, String message) {
+        ValidateAdminSessionRequest request = ValidateAdminSessionRequest.newBuilder()
+            .setTenantName(tenantName)
+            .setSignature(signature)
+            .setMessage(message)
+            .build();
+        GrpcUtil.executeGrpcCall(
+            blockingStub,
+            ApplicationServiceGrpc.ApplicationServiceBlockingStub::validateAdminSession,
+            request,
+            Constants.OP_VALIDATE_ADMIN_SESSION);
+    }
+
     public List<Application> listApplication(String tenantName, String signature, String message) {
         ApplicationByTenantName request = ApplicationByTenantName.newBuilder().setName(tenantName).setSignature(signature).setMessage(message).build();
         ApplicationList applicationList = GrpcUtil.executeGrpcCall(blockingStub, ApplicationServiceGrpc.ApplicationServiceBlockingStub::listApplications, request, Constants.OP_LIST_APPS);
@@ -188,7 +357,7 @@ public class AviatorGrpcClient implements AutoCloseable {
     }
 
     public TokenGenerationResponse generateToken(String email, String tokenName, String signature, String message, String tenantName, String endDate) {
-        TokenGenerationRequest request = TokenGenerationRequest.newBuilder().setEmail(email != null ? email : "").setCustomTokenName(tokenName != null ? tokenName : "").setRequestSignature(signature).setEndDate(com.fortify.cli.aviator.util.StringUtil.isEmpty(endDate) ? "" : endDate).setMessage(message).setTenantName(tenantName).build();
+        TokenGenerationRequest request = TokenGenerationRequest.newBuilder().setEmail(email != null ? email : "").setCustomTokenName(tokenName != null ? tokenName : "").setRequestSignature(signature).setEndDate(StringUtil.isEmpty(endDate) ? "" : endDate).setMessage(message).setTenantName(tenantName).build();
         return GrpcUtil.executeGrpcCall(tokenServiceBlockingStub, TokenServiceGrpc.TokenServiceBlockingStub::generateToken, request, Constants.OP_GENERATE_TOKEN);
     }
 
@@ -230,5 +399,31 @@ public class AviatorGrpcClient implements AutoCloseable {
         ListEntitlementsByTenantRequest request = ListEntitlementsByTenantRequest.newBuilder().setTenantName(tenantName).setSignature(signature).setMessage(message).build();
         ListEntitlementsByTenantResponse response = GrpcUtil.executeGrpcCall(entitlementServiceBlockingStub, EntitlementServiceGrpc.EntitlementServiceBlockingStub::listEntitlementsByTenant, request, Constants.OP_LIST_ENTITLEMENTS);
         return response.getEntitlementsList();
+    }
+
+    public List<DastEntitlement> listDastEntitlements(String tenantName, String signature, String message) {
+        ListDastEntitlementsByTenantRequest request = ListDastEntitlementsByTenantRequest.newBuilder().setTenantName(tenantName).setSignature(signature).setMessage(message).build();
+        ListDastEntitlementsByTenantResponse response = GrpcUtil.executeGrpcCall(dastEntitlementServiceBlockingStub, DastEntitlementServiceGrpc.DastEntitlementServiceBlockingStub::listDastEntitlementsByTenant, request, Constants.OP_LIST_DAST_ENTITLEMENTS);
+        return response.getEntitlementsList();
+    }
+
+    public CorrelationServiceGrpc.CorrelationServiceStub getCorrelationAsyncStub() {
+        return correlationAsyncStub;
+    }
+
+    public DastAuditServiceGrpc.DastAuditServiceStub getDastAuditAsyncStub() {
+        return dastAuditAsyncStub;
+    }
+
+    public java.util.concurrent.ScheduledExecutorService getPingScheduler() {
+        return pingScheduler;
+    }
+
+    public long getPingIntervalSeconds() {
+        return pingIntervalSeconds;
+    }
+
+    public long getDefaultTimeoutSeconds() {
+        return defaultTimeoutSeconds;
     }
 }

@@ -66,6 +66,7 @@ public class SSCUrls {
     public static final String BULK = ApiBase + "/bulk";
     public static final String CLOUD_JOBS = ApiBase + "/cloudjobs";
     public static final String CLOUD_JOBS_ACTION_CANCEL = ApiBase + "/cloudjobs/action/cancel";
+    public static final String CLOUD_JOBS_ACTION_PRIORITIZE_JOB = ApiBase + "/cloudjobs/action/prioritizeJob";
     public static String CLOUD_JOB(String cloudJobId) {
         return String.format(ApiBase + "/cloudjobs/%s", cloudJobId);
     }
@@ -438,6 +439,7 @@ public class SSCUrls {
     public static final String USER_SESSION_INFO = ApiBase + "/userSession/info";
     public static final String USER_SESSION_PREFS = ApiBase + "/userSession/prefs";
     public static final String USER_SESSION_STATE = ApiBase + "/userSession/state";
+    public static final String USER_SESSION_TOKEN_DATA = ApiBase + "/userSession/tokenData";
     public static final String VALIDATE_EQUATION = ApiBase + "/validateEquation";
     public static final String VALIDATE_SEARCH_STRING = ApiBase + "/validateSearchString";
     public static final String VARIABLES = ApiBase + "/variables";

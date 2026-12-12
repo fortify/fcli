@@ -92,7 +92,7 @@ public class AviatorSSCAppVersionUpdater {
     private List<SSCAppVersionDescriptor> getTargetAppVersions(AviatorSSCPrepareHelper.PrepareOptions options) {
         GetRequest request = unirest.get(SSCUrls.PROJECT_VERSIONS).queryString("limit", "-1").queryString("fields", "id,name,project");
         if (!options.isAllAppVersions()) {
-            request.queryString("q", String.format("id:%d", SSCAppVersionHelper.getRequiredAppVersion(unirest, options.getAppVersionNameOrId(), ":").getIntVersionId()));
+            request.queryString("q", String.format("id:%d", SSCAppVersionHelper.getRequiredAppVersion(unirest, options.getAppVersionNameOrId(), ":").getLongVersionId()));
         }
         ArrayNode avsNode = (ArrayNode) request.asObject(JsonNode.class).getBody().get("data");
         return JsonHelper.stream(avsNode).map(n -> JsonHelper.treeToValue(n, SSCAppVersionDescriptor.class)).collect(Collectors.toList());
@@ -118,7 +118,7 @@ public class AviatorSSCAppVersionUpdater {
                 } else {
                     counter.incrementFailed();
                     String failureMsg = "Failed to update " + entityType + " '" + nameExtractor.apply(item) + "': " + responseBody;
-                    LOG.warn(failureMsg);
+                    LOG.warn("WARN: {}", failureMsg);
                     result.addEntry(entityType + ": " + nameExtractor.apply(item), "FAILED", responseBody.toString());
                 }
             });

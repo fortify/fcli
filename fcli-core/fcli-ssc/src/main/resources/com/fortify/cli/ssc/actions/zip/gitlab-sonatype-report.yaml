@@ -2,9 +2,12 @@
 
 author: Fortify
 usage:
-  header: Generate a GitLab Dependency Scanning report listing SSC Sonatype vulnerabilities. 
+  header: Integrate SSC Sonatype results with GitLab Dependency Scanning. 
   description: |
-    For information on how to import this report into GitLab, see 
+    This action generates and optionally publishes SSC Sonatype vulnerabilities to GitLab. 
+    With the --publish option, results are automatically uploaded to GitLab pipelines.
+    
+    For manual report uploads, see 
     https://docs.gitlab.com/ee/ci/yaml/artifacts_reports.html#artifactsreportsdependency_scanning
 
 config:
@@ -72,15 +75,15 @@ steps:
       reportContents: {fmt: gitlab-sonatype-report}
       reportFile: "${cli.file!=null ? cli.file : cli.publish==true ? null : 'gl-fortify-sonatype-depscan.json'}"
   - if: ${reportFile!=null}
-    steps:
+    do:
       - out.write:
           ${reportFile}: ${reportContents}
       - if: ${!{'stdout','stderr'}.contains(reportFile)}
         log.info: Output written to ${reportFile}
   - if: ${cli.publish==true}
-    steps:
+    do:
       - var.set:
-          gitlabUpload: ${#gitlab.uploadSecurityReport('dependency_scanning', reportContents)}
+          gitlabUpload: ${#gitlab.project().uploadSecurityReport('dependency_scanning', reportContents)}
       - log.info: Report published to GitLab Security Dashboard
 
 formatters:

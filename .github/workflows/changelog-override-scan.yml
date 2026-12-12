@@ -1,0 +1,51 @@
+# Flags BEGIN_COMMIT_OVERRIDE blocks in merged PR descriptions since the previous production
+# release tag; release-please uses these instead of commit messages.
+# The release PR check is the actual gate; edit detection on merged PRs is informational.
+# pull_request_target isn't used as GitHub restricts it on public repositories by default.
+name: Changelog override scan
+on:
+  pull_request:
+    types: [edited, opened, synchronize, reopened]
+    branches: ['dev/**', 'rel/**']
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Release branch to scan for unreleased commits
+        default: rel/v3.x
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  merged-pr-edited:
+    if: github.event_name == 'pull_request' && github.event.action == 'edited' && github.event.pull_request.merged && startsWith(github.event.pull_request.base.ref, 'dev/')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check-out base branch
+        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+      - name: Compare override blocks
+        env:
+          OLD_BODY: ${{ github.event.changes.body.from }}
+          NEW_BODY: ${{ github.event.pull_request.body }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          ACTOR: ${{ github.actor }}
+        run: python3 .github/scripts/flow.py override-diff --pr "$PR_NUMBER" --actor "$ACTOR"
+
+  release-scan:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && startsWith(github.event.pull_request.base.ref, 'rel/'))
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check-out release branch
+        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          ref: ${{ inputs.branch || github.event.pull_request.base.sha }}
+          fetch-depth: 0
+      - name: Scan unreleased commits
+        run: python3 .github/scripts/flow.py scan-overrides
