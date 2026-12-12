@@ -19,6 +19,10 @@ message Application {
   string legalTermsOfService=7;
   string quota_last_updated=8;
   int64 quota=9;
+  int64 entitlement_multiplier = 10;
+  int64 entitlements_consumed = 11;
+  int64 effective_initial_quota = 12;
+  int64 effective_monthly_quota = 13;
 }
 
 message CreateApplicationRequest {
@@ -49,6 +53,12 @@ message ApplicationByTenantName {
   string message = 3;
 }
 
+message ValidateAdminSessionRequest {
+  string tenantName = 1;
+  string signature = 2;
+  string message = 3;
+}
+
 message ApplicationList {
   repeated Application applications = 1;
 }
@@ -57,11 +67,31 @@ message ApplicationResponseMessage {
   string responseMessage = 1;
 }
 
+message GetApplicationByTokenRequest {
+  string token = 1;
+  string app_name = 2;
+}
+
+message GetDefaultQuotaRequest {
+  optional string token = 1;
+  optional string tenant_name = 2;
+  optional string signature = 3;
+  optional string message = 4;
+}
+
+message GetDefaultQuotaResponse {
+  int64 default_quota = 1;
+}
+
 service ApplicationService {
   rpc CreateApplication(CreateApplicationRequest) returns (Application) {}
   rpc GetApplication(ApplicationById) returns (Application) {}
   rpc UpdateApplication(UpdateApplicationRequest) returns (Application) {}
+  rpc AddEntitlement(ApplicationById) returns (Application) {}
   rpc DeleteApplication(ApplicationById) returns (ApplicationResponseMessage) {}
+  rpc ValidateAdminSession(ValidateAdminSessionRequest) returns (google.protobuf.Empty) {}
   rpc ListApplications(ApplicationByTenantName) returns (ApplicationList) {}
   rpc ListApplicationsByEntitlement(ApplicationById) returns (ApplicationList) {}
+  rpc GetApplicationByToken(GetApplicationByTokenRequest) returns (Application) {}
+  rpc GetDefaultQuota(GetDefaultQuotaRequest) returns (GetDefaultQuotaResponse) {}
 }

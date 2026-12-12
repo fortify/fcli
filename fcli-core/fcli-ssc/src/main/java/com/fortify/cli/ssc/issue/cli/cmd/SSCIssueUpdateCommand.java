@@ -23,6 +23,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.json.JsonHelper;
+import com.fortify.cli.common.mcp.MCPInclude;
 import com.fortify.cli.common.output.cli.mixin.OutputHelperMixins;
 import com.fortify.cli.common.output.transform.IActionCommandResultSupplier;
 import com.fortify.cli.ssc._common.output.cli.cmd.AbstractSSCJsonNodeOutputCommand;
@@ -38,6 +39,7 @@ import picocli.CommandLine.Command;
 import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Option;
 
+@MCPInclude
 @Command(name = OutputHelperMixins.Update.CMD_NAME)
 //@Slf4j
 public class SSCIssueUpdateCommand extends AbstractSSCJsonNodeOutputCommand implements IActionCommandResultSupplier {
@@ -54,6 +56,8 @@ public class SSCIssueUpdateCommand extends AbstractSSCJsonNodeOutputCommand impl
     private String comment;
     @Option(names = {"--assign-user"})
     private String assignUser;
+    @Option(names = {"--extend"}, defaultValue = "false")
+    private boolean extend;
     
     @Override
     public JsonNode getJsonNode(UnirestInstance unirest) {
@@ -190,7 +194,9 @@ public class SSCIssueUpdateCommand extends AbstractSSCJsonNodeOutputCommand impl
         }
         if (hasCustomTags()) {
             var customTagHelper = new SSCIssueCustomTagHelper(unirest, appVersionId);
-            List<SSCIssueCustomTagAuditValue> processedTags = customTagHelper.processCustomTags(customTags);
+            List<SSCIssueCustomTagAuditValue> processedTags = customTagHelper.processCustomTags(customTags,
+                    extend ? SSCIssueCustomTagHelper.ExtendPolicy.enabled()
+                           : SSCIssueCustomTagHelper.ExtendPolicy.disabled("--extend"));
             request.put("customTagAudit", processedTags);
         }
         
@@ -247,9 +253,9 @@ public class SSCIssueUpdateCommand extends AbstractSSCJsonNodeOutputCommand impl
                 throw new FcliSimpleException("Invalid response from SSC issues API - missing 'data' field");
             }
             
-            Map<String, Integer> idToRevisionMap = new HashMap<>();
+            Map<String, Long> idToRevisionMap = new HashMap<>();
             for (JsonNode issueNode : dataArray) {
-                idToRevisionMap.put(issueNode.get("id").asText(), issueNode.get("revision").asInt());
+                idToRevisionMap.put(issueNode.get("id").asText(), issueNode.get("revision").asLong());
             }
             
             for (String issueId : issueIds) {

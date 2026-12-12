@@ -29,7 +29,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.json.JsonHelper;
 import com.fortify.cli.common.json.transform.fields.RenameFieldsTransformer;
-import com.fortify.cli.common.rest.unirest.UnexpectedHttpResponseException;
 import com.fortify.cli.fod._common.rest.FoDUrls;
 import com.fortify.cli.fod._common.scan.helper.dast.FoDScanDastAutomatedHelper;
 import com.fortify.cli.fod._common.util.FoDEnums;
@@ -134,19 +133,13 @@ public class FoDScanHelper {
 
     public static FoDScanAssessmentTypeDescriptor getEntitlementToUse(UnirestInstance unirest, String relId, FoDScanType scanType,
                                                                     String assessmentType, FoDEnums.EntitlementFrequencyType entitlementFrequencyType,
-                                                                    int entitlementId) {
-        FoDScanConfigDastAutomatedDescriptor currentSetup = null;
-        try {
-            currentSetup = FoDScanDastAutomatedHelper.getSetupDescriptor(unirest, relId);
-        } catch (UnexpectedHttpResponseException ex) {
-            // we have no current setup;
-            LOG.info("Unable to find current setup: " + ex);
-        }
-        Integer entitlementIdToUse = 0;
+                                                                    long entitlementId) {
+        FoDScanConfigDastAutomatedDescriptor currentSetup = FoDScanDastAutomatedHelper.getSetupDescriptor(unirest, relId);
+        Long entitlementIdToUse = 0L;
         Integer assessmentTypeId = 0;
         LOG.info("Finding/Validating entitlement to use.");
 
-        var atd = FoDReleaseAssessmentTypeHelper.getAssessmentTypeDescriptor(unirest, relId, scanType, 
+        var atd = FoDReleaseAssessmentTypeHelper.getAssessmentTypeDescriptor(unirest, relId, scanType,
             entitlementFrequencyType, assessmentType);
         assessmentTypeId = atd.getAssessmentTypeId();
         entitlementIdToUse = atd.getEntitlementId();
@@ -201,8 +194,16 @@ public class FoDScanHelper {
                 .routeParam("scanId", scanId)
                 .asObject(JsonNode.class).getBody();
         if (cancelResponse.has("success") && !cancelResponse.get("success").asBoolean()) {
-            throw new IllegalStateException("Error cancelling scan " + cancelResponse.get("message").asText());
+            throw new FcliSimpleException("Error cancelling scan " + cancelResponse.get("message").asText());
         }
+    }
+
+    public static FoDScanDescriptor updateScan(UnirestInstance unirest, String scanId, FoDScanPutRequest request) {
+        unirest.put(FoDUrls.V3_SCAN)
+                .routeParam("scanId", scanId)
+                .body(objectMapper.valueToTree(request))
+                .asObject(JsonNode.class).getBody();
+        return getScanDescriptor(unirest, scanId, null);
     }
 
 }

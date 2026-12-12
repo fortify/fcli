@@ -81,7 +81,7 @@ public class FoDScanDastAutomatedHelper extends FoDScanHelper {
                     .asObject(JsonNode.class).getBody();
             JsonNode itemsNode = response.path("items");
             if (!itemsNode.isArray() || itemsNode.isEmpty()) {
-                // No scans exist for this release yet; nothing to handle
+                // No scans exist for this release yet; nothing to handle.
                 progressWriter.writeProgress("Status: No previous scans found");
                 return null;
             }
@@ -114,7 +114,7 @@ public class FoDScanDastAutomatedHelper extends FoDScanHelper {
     public static final FoDScanDescriptor startScan(UnirestInstance unirest, String networkName, FoDReleaseDescriptor releaseDescriptor) {
         var request = unirest.post(FoDUrls.DAST_AUTOMATED_SCANS + "/start-scan")
                 .routeParam("relId", releaseDescriptor.getReleaseId());
-        if ( networkName != null && !networkName.isBlank() ) {
+        if (networkName != null && !networkName.isBlank()) {
             request = request.queryString("networkName", networkName);
         }
         JsonNode response = request.asObject(JsonNode.class).getBody();

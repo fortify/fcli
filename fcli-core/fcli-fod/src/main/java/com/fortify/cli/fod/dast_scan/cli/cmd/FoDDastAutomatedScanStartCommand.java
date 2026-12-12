@@ -38,7 +38,7 @@ public class FoDDastAutomatedScanStartCommand extends AbstractFoDScanStartComman
     private Integer waitInterval;
     @Option(names="--max-attempts", descriptionKey = "fcli.fod.scan.max-attempts", defaultValue = "30", required = false)
     private Integer maxAttempts;
-    @Option(names = {"--vpn"})
+    @Option(names = {"--vpn"}, descriptionKey = "fcli.fod.dast-scan.start.vpn")
     private String fodConnectNetwork;
 
     @Mixin private ProgressWriterFactoryMixin progressWriterFactory;
@@ -54,15 +54,17 @@ public class FoDDastAutomatedScanStartCommand extends AbstractFoDScanStartComman
             // get current setup to ensure the scan has been configured
             var setup = FoDScanDastAutomatedHelper.getSetupDescriptor(unirest, relId);
             if (setup == null) {
-                throw new FcliSimpleException("DAST Automated scan is not configured for release '" + releaseDescriptor.getReleaseName() + "'. Please run one of the 'fod dast-scan setup-xxx' commands to configure the scan before starting.");
+                throw new FcliSimpleException("DAST Automated scan is not configured for release '"
+                        + releaseDescriptor.getReleaseName()
+                        + "'. Please run one of the 'fod dast-scan setup-xxx' commands to configure the scan before starting.");
             }
 
-            // handle any in-progress or active scans according to the configured action
+            // Handle any in-progress or active scans according to configured action.
             FoDScanDescriptor scan = FoDScanDastAutomatedHelper.handleInProgressScan(unirest, releaseDescriptor,
                     inProgressScanActionType.getInProgressScanActionType(), progressWriter, maxAttempts,
                     waitInterval);
 
-            // if the action was to not start a new scan, return the in progress scan descriptor
+            // If the action was to not start a new scan, return current in-progress descriptor.
             if (scan != null && scan.getAnalysisStatusType().equals("In_Progress")) {
                 if (inProgressScanActionType.getInProgressScanActionType() == FoDEnums.InProgressScanActionType.DoNotStartScan) {
                     scanAction = "NOT_STARTED_SCAN_IN_PROGRESS";
@@ -73,8 +75,9 @@ public class FoDDastAutomatedScanStartCommand extends AbstractFoDScanStartComman
             try {
                 return FoDScanDastAutomatedHelper.startScan(unirest, fodConnectNetwork, releaseDescriptor);
             } catch (UnexpectedHttpResponseException e) {
-                // If FoD rejects start because a dynamic scan is in progress, try to fetch that scan and return it
-                if (e.getStatus() == 422 && (e.getMessage().contains("dynamic scan is currently in progress") || e.getMessage().contains("errorCode: -10"))) {
+                // If FoD reports active scan race, resolve and return that scan instead of failing.
+                if (e.getStatus() == 422 && (e.getMessage().contains("dynamic scan is currently in progress")
+                        || e.getMessage().contains("errorCode: -10"))) {
                     FoDScanDescriptor running = FoDScanDastAutomatedHelper.handleInProgressScan(unirest, releaseDescriptor,
                             FoDEnums.InProgressScanActionType.DoNotStartScan, progressWriter, maxAttempts,
                             waitInterval);
@@ -92,5 +95,4 @@ public class FoDDastAutomatedScanStartCommand extends AbstractFoDScanStartComman
     public final String getActionCommandResult() {
         return scanAction;
     }
-
 }

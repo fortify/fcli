@@ -1,9 +1,31 @@
 name: Fortify on Demand Scan
+run-name: "Fortify on Demand Scan (${{ github.event_name }})"
 
 on:
   workflow_dispatch:
+  # Release-please branches and PRs only update changelog and version metadata
   push:
+    branches-ignore:
+      - 'release-please--**'
+    paths-ignore:
+      - '**/*.md'
+      - 'doc-resources/**'
+      - '.github/copilot-instructions.md'
+      - '.github/instructions/**'
+      - '.github/prompts/**'
+      - '.github/skills/**'
+      - '.github/agents/**'
   pull_request:
+    branches-ignore:
+      - 'rel/**'
+    paths-ignore:
+      - '**/*.md'
+      - 'doc-resources/**'
+      - '.github/copilot-instructions.md'
+      - '.github/instructions/**'
+      - '.github/prompts/**'
+      - '.github/skills/**'
+      - '.github/agents/**'
   schedule:
     - cron: '16 0 * * 5'
 
@@ -13,8 +35,13 @@ permissions:
   security-events: write
 
 jobs:
+  check-duplicate-run:
+    uses: fortify/shared-github/.github/workflows/reusable-check-duplicate-run.yml@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+
   FoD-Scan:
-    uses: fortify/.github/.github/workflows/fortify-analysis.yml@main
+    needs: check-duplicate-run
+    if: needs.check-duplicate-run.outputs.should_skip != 'true'
+    uses: fortify/shared-github/.github/workflows/reusable-fortify-analysis.yml@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
     with:
       java-version: '17'
     secrets: inherit
