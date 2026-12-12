@@ -512,6 +512,15 @@ jobs:
     if: always() && needs.build.result == 'success' && needs.release.result == 'success'
     runs-on: ubuntu-latest
     steps:
+      # Token is scoped to actions:write on fortify/fcli-docker
+      - id: app-token
+        uses: fortify/shared-github/actions/3rdparty/actions/create-github-app-token/v3@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: fortify
+          repositories: fcli-docker
+          permission-actions: write
       - name: Trigger Docker image builds in fcli-docker repository
         run: | 
           gh workflow run docker.yml \
@@ -522,7 +531,7 @@ jobs:
             -f "isLatest=${DO_PROD_RELEASE}"
           echo "✓ Docker build triggered in fortify/fcli-docker repository"
         env:
-          GITHUB_TOKEN: ${{ secrets.FCLI_DOCKER_TRIGGER_TOKEN }}
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
           RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
           DO_RELEASE: ${{ needs.build.outputs.do_release }}
           DO_PROD_RELEASE: ${{ needs.build.outputs.do_prod_release }}
