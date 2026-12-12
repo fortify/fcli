@@ -17,9 +17,9 @@ import java.io.File;
 import lombok.Builder;
 
 /**
- * Summary of processing one DAST FPR.
+ * Summary of processing one DAST FPR. Quota metadata describes the latest accepted stream.
  */
-@Builder
+@Builder(toBuilder = true)
 public record DastAuditFprResult(
     File updatedFile,
     DastAuditFprStatus status,

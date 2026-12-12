@@ -12,20 +12,20 @@
  */
 package com.fortify.cli.aviator.ssc.cli.cmd;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fortify.cli.aviator._common.cli.mixin.SourceEncodingsMixin;
 import com.fortify.cli.aviator._common.config.AviatorConfigManager;
+import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 import com.fortify.cli.aviator._common.session.user.cli.mixin.AviatorUserSessionDescriptorSupplier;
 import com.fortify.cli.aviator._common.session.user.helper.AviatorUserSessionDescriptor;
 import com.fortify.cli.aviator.audit.AuditFPR;
@@ -33,11 +33,18 @@ import com.fortify.cli.aviator.audit.model.AuditFprOptions;
 import com.fortify.cli.aviator.audit.model.FPRAuditResult;
 import com.fortify.cli.aviator.config.AviatorLoggerImpl;
 import com.fortify.cli.aviator.config.TagMappingConfig;
+import com.fortify.cli.aviator.ssc.cli.mixin.AviatorTimeoutMixin;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCAuditHelper;
+import com.fortify.cli.aviator.ssc.helper.AviatorSSCAuditHelper.AuditableIssuePresence;
+import com.fortify.cli.aviator.ssc.helper.AviatorSSCFprFilterHelper;
+import com.fortify.cli.aviator.ssc.helper.AviatorSSCFprTransferHelper;
+import com.fortify.cli.aviator.ssc.helper.AviatorSSCFprTransferHelper.UploadResult;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCRefreshHelper;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCTagValidator;
-import com.fortify.cli.aviator.util.FprHandle;
 import com.fortify.cli.aviator.util.ResourceUtil;
+import com.fortify.cli.common.fpr.util.FprHandle;
+import com.fortify.cli.common.json.producer.IObjectNodeProducer;
+import com.fortify.cli.common.json.producer.ObjectNodeProducerApplyFrom;
 import com.fortify.cli.common.output.cli.mixin.OutputHelperMixins;
 import com.fortify.cli.common.output.transform.IActionCommandResultSupplier;
 import com.fortify.cli.common.progress.cli.mixin.ProgressWriterFactoryMixin;
@@ -67,6 +74,7 @@ abstract class AbstractAviatorSSCSastAuditCommand extends AbstractSSCJsonNodeOut
     @Mixin private AviatorUserSessionDescriptorSupplier sessionDescriptorSupplier;
     @Mixin private SSCAppVersionRefreshOptions refreshOptions;
     @Mixin private SSCIssueFilterSetOptionMixin filterSetOptions;
+    @Mixin private AviatorTimeoutMixin aviatorTimeout;
     @Option(names = {"--app"}) private String appName;
     @Option(names = {"--tag-mapping"}) private String tagMapping;
     @Option(names = {"--no-filterset"}) private boolean noFilterSet;
@@ -78,6 +86,14 @@ abstract class AbstractAviatorSSCSastAuditCommand extends AbstractSSCJsonNodeOut
     @Mixin private SourceEncodingsMixin sourceEncodingsMixin;
     private static final Logger LOG = LoggerFactory.getLogger(AbstractAviatorSSCSastAuditCommand.class);
     private Long checkedQuotaBefore;
+    private String sscPrimaryTagId;
+
+    @Override
+    protected IObjectNodeProducer getObjectNodeProducer(UnirestInstance unirest) {
+        JsonNode result = getJsonNode(unirest);
+        return simpleObjectNodeProducerBuilder(ObjectNodeProducerApplyFrom.SPEC)
+            .source(result).exitCode(AviatorSSCAuditHelper.getAuditExitCode(result)).build();
+    }
 
     private static final class QuotaHandlingArgGroup {
         @Option(names = {"--skip-if-exceeding-quota"}) private boolean skipIfExceedingQuota;
@@ -98,9 +114,9 @@ abstract class AbstractAviatorSSCSastAuditCommand extends AbstractSSCJsonNodeOut
             AviatorSSCRefreshHelper.refreshMetricsIfNeeded(
                 unirest, av, refreshOptions.isRefresh(), refreshOptions.getRefreshTimeout(), logger);
 
-                long auditableIssueCount = AviatorSSCAuditHelper.getAuditableIssueCount(
-                    unirest, av, logger, isNoFilterSet(), getFilterSetTitleOrId(), folderNames, forceReaudit);
+            long auditableIssueCount = getPreflightIssueCount(unirest, av, logger);
             if (auditableIssueCount == 0) {
+                AviatorSSCAuditHelper.failIfNoSastResults(unirest, av);
                 logger.progress("Audit skipped - no auditable issues found matching the specified filters.");
                 ObjectNode result = AviatorSSCAuditHelper.buildResultNode(av, null, "SKIPPED");
                 AviatorSSCAuditHelper.setOperationMessage(result, "No auditable issues found matching the specified filters");
@@ -137,6 +153,27 @@ abstract class AbstractAviatorSSCSastAuditCommand extends AbstractSSCJsonNodeOut
 
     boolean isNoFilterSet() {
         return noFilterSet;
+    }
+
+    /**
+     * Quota modes require the full count. Other audits only need a presence check:
+     * return an exact zero to skip, or -1 when the total is unknown, including when
+     * a candidate was found. This keeps a presence result out of quota comparisons.
+     */
+    long getPreflightIssueCount(UnirestInstance unirest, SSCAppVersionDescriptor av, AviatorLoggerImpl logger) {
+        TagMappingConfig mapping = loadTagMappingForValidation();
+        ArrayNode customTags = fetchCustomTagsForAudit(unirest, av.getVersionId());
+        sscPrimaryTagId = AviatorSSCTagValidator.requirePrimaryTag(unirest, av.getVersionId(), customTags);
+        AviatorSSCTagValidator.requireValidSastOutput(unirest, av.getVersionId(), mapping.getTag_id(), mapping.getMappedValues(), customTags);
+        if (isSkipIfExceedingQuota() || testExceedingQuota) {
+            return AviatorSSCAuditHelper.getAuditableIssueCount(
+                    unirest, av, logger, isNoFilterSet(), getFilterSetTitleOrId(), folderNames, forceReaudit,
+                    mapping.getTag_id(), sscPrimaryTagId);
+        }
+        AuditableIssuePresence presence = AviatorSSCAuditHelper.getAuditableIssuePresence(
+                unirest, av, logger, isNoFilterSet(), getFilterSetTitleOrId(), folderNames, forceReaudit,
+                mapping.getTag_id(), sscPrimaryTagId);
+        return presence == AuditableIssuePresence.NONE ? 0 : -1;
     }
 
     private boolean isSkipIfExceedingQuota() {
@@ -176,16 +213,21 @@ abstract class AbstractAviatorSSCSastAuditCommand extends AbstractSSCJsonNodeOut
         // If auditable issue count is unknown (-1), fail closed when quota protection was requested.
         if (auditableIssueCount < 0) {
             if (isSkipIfExceedingQuota()) {
-                LOG.warn("Auditable issue count unknown; cannot honor --skip-if-exceeding-quota for {}:{}. Audit skipped.",
+                logger.warn("WARN: Auditable issue count unknown; cannot honor --skip-if-exceeding-quota for %s:%s. Audit skipped.",
                     av.getApplicationName(), av.getVersionName());
                 ObjectNode result = AviatorSSCAuditHelper.buildResultNode(av, null, "SKIPPED");
                 AviatorSSCAuditHelper.setOperationMessage(result,
                     "Cannot determine issue count; audit skipped per --skip-if-exceeding-quota");
+                logger.progress("Audit skipped - issue count unavailable; cannot honor --skip-if-exceeding-quota.");
                 return result;
             }
-            LOG.info("Auditable issue count unknown; skipping quota evaluation for {}:{}.",
+            logger.warn("WARN: Auditable issue count unknown; cannot evaluate --test-exceeding-quota for %s:%s.",
                 av.getApplicationName(), av.getVersionName());
-            return null;
+            ObjectNode result = AviatorSSCAuditHelper.buildResultNode(av, null, "QUOTA_UNKNOWN");
+            AviatorSSCAuditHelper.setOperationMessage(result,
+                "Cannot determine issue count; quota check could not be completed");
+            logger.progress("Quota check unavailable - issue count unknown; returning QUOTA_UNKNOWN without auditing.");
+            return result;
         }
 
         return evaluateQuota(unirest, av, effectiveAppName, auditableIssueCount, availableQuota, logger);
@@ -207,10 +249,10 @@ abstract class AbstractAviatorSSCSastAuditCommand extends AbstractSSCJsonNodeOut
                     return AviatorSSCAuditHelper.QUOTA_UNKNOWN;
                 }
                 if (isSkipIfExceedingQuota()) {
-                    LOG.warn("Could not retrieve default quota; cannot honor --skip-if-exceeding-quota. Audit will be skipped.");
+                    logger.warn("WARN: Could not retrieve default quota; cannot honor --skip-if-exceeding-quota. Audit will be skipped.");
                     return AviatorSSCAuditHelper.QUOTA_APP_NOT_FOUND;
                 }
-                logger.progress("Warning: Could not retrieve default quota, proceeding with audit.");
+                logger.warn("WARN: Could not retrieve default quota, proceeding with audit.");
                 return AviatorSSCAuditHelper.QUOTA_UNKNOWN;
             }
             return defaultQuota;
@@ -234,14 +276,14 @@ abstract class AbstractAviatorSSCSastAuditCommand extends AbstractSSCJsonNodeOut
                 return result;
             }
             if (isSkipIfExceedingQuota()) {
-                LOG.warn("Could not retrieve quota; cannot honor --skip-if-exceeding-quota for {}:{}. Audit skipped.",
+                logger.warn("WARN: Could not retrieve quota; cannot honor --skip-if-exceeding-quota for %s:%s. Audit skipped.",
                     av.getApplicationName(), av.getVersionName());
                 ObjectNode result = AviatorSSCAuditHelper.buildResultNode(av, null, "SKIPPED");
                 AviatorSSCAuditHelper.setOperationMessage(result,
                     "Could not retrieve quota; audit skipped per --skip-if-exceeding-quota");
                 return result;
             }
-            logger.progress("Warning: Could not retrieve quota for '%s', proceeding with audit.", effectiveAppName);
+            logger.warn("WARN: Could not retrieve quota for '%s', proceeding with audit.", effectiveAppName);
         } else if (availableQuota >= 0 && auditableIssueCount > availableQuota) {
             checkedQuotaBefore = availableQuota;
             var topCategories = AviatorSSCAuditHelper.getTopUnauditedCategories(unirest, av, logger, 10, forceReaudit);
@@ -268,15 +310,26 @@ abstract class AbstractAviatorSSCSastAuditCommand extends AbstractSSCJsonNodeOut
     }
 
     @SneakyThrows
-    private JsonNode processFpr(UnirestInstance unirest, SSCAppVersionDescriptor av, String token, String url, AviatorLoggerImpl logger, Path downloadedFprPath) {
+    JsonNode processFpr(UnirestInstance unirest, SSCAppVersionDescriptor av, String token, String url,
+            AviatorLoggerImpl logger, Path downloadedFprPath) {
         FPRAuditResult auditResult;
+        ArrayNode customTags = fetchCustomTagsForAudit(unirest, av.getVersionId());
+        String currentPrimaryTagId = AviatorSSCTagValidator.requirePrimaryTag(unirest, av.getVersionId(), customTags);
+        if (sscPrimaryTagId != null && !sscPrimaryTagId.equalsIgnoreCase(currentPrimaryTagId)) {
+            throw new AviatorSimpleException(
+                    "SSC primary tag changed during preflight; no audit performed. Retry with current SSC metadata");
+        }
+        sscPrimaryTagId = currentPrimaryTagId;
+        TagMappingConfig mapping = loadTagMappingForValidation();
+        AviatorSSCTagValidator.requireValidSastOutput(unirest, av.getVersionId(), mapping.getTag_id(), mapping.getMappedValues(), customTags);
 
         try (FprHandle fprHandle = new FprHandle(downloadedFprPath)) {
-            auditResult = AuditFPR.auditFPR(AuditFprOptions.builder()
+            auditResult = auditFpr(AuditFprOptions.builder()
                     .fprHandle(fprHandle).token(token).url(url)
                     .appVersion(appName)
                     .sscAppName(av.getApplicationName())
                     .sscAppVersion(av.getVersionName())
+                    .sscPrimaryTagId(sscPrimaryTagId)
                     .logger(logger)
                     .tagMappingPath(tagMapping)
                     .filterSetNameOrId(getFilterSetTitleOrId())
@@ -284,32 +337,32 @@ abstract class AbstractAviatorSSCSastAuditCommand extends AbstractSSCJsonNodeOut
                     .folderNames(folderNames)
                     .folderPriorityOrder(getFolderPriorityOrder())
                     .forceReaudit(forceReaudit)
+                    .aviatorTimeout(aviatorTimeout.getTimeout())
                     .sourceDecoder(sourceEncodingsMixin.getSourceDecoder())
                     .build());
-        } catch (Exception e) {
-            LOG.error("FPR audit failed for {}:{}: {}", av.getApplicationName(), av.getVersionName(), e.getMessage(), e);
-            ObjectNode result = AviatorSSCAuditHelper.buildResultNode(av, null, "FAILED");
-            AviatorSSCAuditHelper.setOperationMessage(result, "Audit failed: " + e.getMessage());
-            return result;
         }
 
         String action = auditResult.getStatus();
         logger.progress(AviatorSSCAuditHelper.getProgressMessage(auditResult));
 
-        String artifactId = null;
+        ObjectNode result = AviatorSSCAuditHelper.buildResultNode(av, null, action);
+        AviatorSSCAuditHelper.setAuditStats(result, auditResult);
         if (auditResult.getUpdatedFile() != null && !"SKIPPED".equals(action) && !"FAILED".equals(action)) {
-            validateSSCTagsBeforeUpload(unirest, av, logger);
+            UploadResult upload;
             try {
-                artifactId = uploadAuditedFprToSSC(unirest, auditResult.getUpdatedFile(), av);
-            } catch (Exception e) {
-                LOG.error("Failed to upload audited FPR for {}:{}: {}", av.getApplicationName(), av.getVersionName(), e.getMessage(), e);
-                logger.progress("WARN: Upload of audited FPR to SSC failed: %s", e.getMessage());
+                upload = uploadAuditedFprToSSC(unirest, downloadedFprPath, av, logger);
+            } catch (RuntimeException e) {
+                if (!"TIMEOUT".equals(action)) throw e;
+                upload = new UploadResult(null, "Partial-result upload failed: " + e.getMessage());
             }
+            AviatorSSCAuditHelper.setUploadResult(result, upload);
         }
 
-        ObjectNode result = AviatorSSCAuditHelper.buildResultNode(av, artifactId, action);
-        AviatorSSCAuditHelper.setAuditStats(result, auditResult);
         return result;
+    }
+
+    FPRAuditResult auditFpr(AuditFprOptions options) {
+        return AuditFPR.auditFPR(options);
     }
 
     /**
@@ -321,12 +374,26 @@ abstract class AbstractAviatorSSCSastAuditCommand extends AbstractSSCJsonNodeOut
             AviatorLoggerImpl logger) {
         LOG.info("Starting SSC tag validation before FPR upload for app version id={}.", av.getVersionId());
         TagMappingConfig tagMappingConfig = loadTagMappingForValidation();
-        LOG.debug("Tag mapping config loaded: tag_id='{}', mapping={}", tagMappingConfig.getTag_id(), tagMappingConfig.getMapping());
-        Set<String> analysisTagValues = tagMappingConfig.getMappedValues();
-        LOG.info("Analysis tag values to validate: {}", analysisTagValues);
+        ArrayNode customTags = fetchCustomTagsForAudit(unirest, av.getVersionId());
+        String currentPrimaryTagId = AviatorSSCTagValidator.requirePrimaryTag(unirest, av.getVersionId(), customTags);
+        if (!currentPrimaryTagId.equalsIgnoreCase(sscPrimaryTagId)) {
+            throw new AviatorSimpleException(
+                    "SSC primary tag changed during audit; audited FPR will not be uploaded. Verify current SSC metadata");
+        }
+        AviatorSSCTagValidator.requireValidSastOutput(unirest, av.getVersionId(),
+                tagMappingConfig.getTag_id(), tagMappingConfig.getMappedValues(), customTags);
         List<String> warnings = AviatorSSCTagValidator.validatePreUpload(
-            unirest, av.getVersionId(), tagMappingConfig.getTag_id(), analysisTagValues, logger);
+            unirest, av.getVersionId(), null, null, logger, customTags);
         LOG.info("Tag validation complete. {} warning(s) found.", warnings.size());
+    }
+
+    private ArrayNode fetchCustomTagsForAudit(UnirestInstance unirest, String versionId) {
+        try {
+            return AviatorSSCTagValidator.fetchCustomTags(unirest, versionId);
+        } catch (RuntimeException e) {
+            throw new AviatorSimpleException("Cannot determine SSC application version custom tags; "
+                    + "verify access to the version's custom tags", e);
+        }
     }
 
     private TagMappingConfig loadTagMappingForValidation() {
@@ -362,10 +429,12 @@ abstract class AbstractAviatorSSCSastAuditCommand extends AbstractSSCJsonNodeOut
     }
 
     @SneakyThrows
-    private String uploadAuditedFprToSSC(UnirestInstance unirest, File auditedFpr, SSCAppVersionDescriptor av) {
+    private UploadResult uploadAuditedFprToSSC(
+            UnirestInstance unirest, Path auditedFpr, SSCAppVersionDescriptor av, AviatorLoggerImpl logger) {
         try (IProgressWriter progressWriter = progressWriterFactoryMixin.create()) {
-            JsonNode uploadResponse = SSCFileTransferHelper.restUpload(unirest, SSCUrls.PROJECT_VERSION_ARTIFACTS(av.getVersionId()), auditedFpr, JsonNode.class, progressWriter);
-            return uploadResponse.path("data").path("id").asText("UPLOAD_FAILED");
+            validateSSCTagsBeforeUpload(unirest, av, logger);
+            return AviatorSSCFprTransferHelper.uploadEngineSpecificFprBestEffort(
+                unirest, av, auditedFpr, AviatorSSCFprFilterHelper.Engine.SAST, progressWriter, logger);
         }
     }
 

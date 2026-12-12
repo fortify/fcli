@@ -22,43 +22,43 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.fortify.cli.aviator._common.config.AviatorConfigManager;
 import com.fortify.cli.aviator._common.exception.AviatorQuotaFilterException;
 import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
+import com.fortify.cli.aviator._common.exception.AviatorStreamTimeoutException;
 import com.fortify.cli.aviator._common.exception.AviatorTechnicalException;
 import com.fortify.cli.aviator.audit.model.AuditFprOptions;
 import com.fortify.cli.aviator.audit.model.AuditOutcome;
 import com.fortify.cli.aviator.audit.model.AuditResponse;
-import com.fortify.cli.aviator.audit.model.FilterSelection;
 import com.fortify.cli.aviator.audit.model.UserPrompt;
+import com.fortify.cli.aviator.audit.processor.AuditProcessor;
 import com.fortify.cli.aviator.config.TagMappingConfig;
-import com.fortify.cli.aviator.fpr.Vulnerability;
-import com.fortify.cli.aviator.fpr.filter.Filter;
-import com.fortify.cli.aviator.fpr.filter.FilterSet;
-import com.fortify.cli.aviator.fpr.filter.FolderDefinition;
-import com.fortify.cli.aviator.fpr.filter.TagDefinition;
-import com.fortify.cli.aviator.fpr.filter.VulnerabilityFilterer;
-import com.fortify.cli.aviator.fpr.model.AuditIssue;
-import com.fortify.cli.aviator.fpr.model.FPRInfo;
-import com.fortify.cli.aviator.fpr.model.FVDLMetadata;
-import com.fortify.cli.aviator.fpr.processor.AuditProcessor;
 import com.fortify.cli.aviator.grpc.AviatorGrpcClient;
 import com.fortify.cli.aviator.grpc.AviatorGrpcClientHelper;
+import com.fortify.cli.aviator.grpc.AviatorRequestPolicy;
+import com.fortify.cli.aviator.grpc.SastStreamOutcome;
 import com.fortify.cli.aviator.util.Constants;
 import com.fortify.cli.aviator.util.ResourceUtil;
-import com.fortify.cli.aviator.util.StringUtil;
+import com.fortify.cli.common.fpr.Vulnerability;
+import com.fortify.cli.common.fpr.filter.Filter;
+import com.fortify.cli.common.fpr.filter.FilterSelection;
+import com.fortify.cli.common.fpr.filter.FilterSet;
+import com.fortify.cli.common.fpr.filter.FolderDefinition;
+import com.fortify.cli.common.fpr.filter.TagDefinition;
+import com.fortify.cli.common.fpr.filter.VulnerabilityFilterer;
+import com.fortify.cli.common.fpr.model.AuditIssue;
+import com.fortify.cli.common.fpr.model.FPRInfo;
+import com.fortify.cli.common.fpr.model.FVDLMetadata;
+import com.fortify.cli.common.fpr.util.StringUtil;
 
 import lombok.Builder;
 
@@ -71,7 +71,6 @@ public class IssueAuditor {
     public final int MAX_TOTAL;
     public final String MAX_PER_CATEGORY_EXCEEDED;
     public final String MAX_TOTAL_EXCEEDED;
-    private final TagDefinition resultsTag;
 
     public final String SSCApplicationName;
     public final String SSCApplicationVersion;
@@ -83,7 +82,8 @@ public class IssueAuditor {
     private final FPRInfo fprInfo;
     private final FilterSelection filterSelection;
 
-    private final TagDefinition analysisTag;
+    private final String primaryTagId;
+    private final String mappedTagId;
     private TagDefinition humanAuditTag;
     private TagDefinition aviatorStatusTag;
     private final SourceLanguageResolver sourceLanguageResolver;
@@ -112,26 +112,13 @@ public class IssueAuditor {
         this.SSCApplicationVersion = options.getSscAppVersion();
         this.sourceLanguageResolver = sourceLanguageResolver;
         this.fvdlMetadata = fvdlMetadata;
-        this.analysisTag = fprInfo.getFilterTemplate().getTagDefinitions().stream().filter(t -> "Analysis".equalsIgnoreCase(t.getName())).findFirst().orElse(null);
-        this.resultsTag = resolveResultTag("", "", analysisTag);
+        this.primaryTagId = fprInfo.getFilterTemplate() == null ? null : fprInfo.getFilterTemplate().getPrimaryTagId();
+        this.mappedTagId = resolveMappedTagId();
         this.resultTagIds = resolveResultTagIds();
-    }
-
-    private TagDefinition resolveResultTag(String tagName, String tagGuid, TagDefinition analysisTag) {
-        Optional<TagDefinition> existingTag = fprInfo.getFilterTemplate().getTagDefinitions().stream().filter(t -> t.getName().equalsIgnoreCase(tagName)).findFirst();
-
-        if (existingTag.isPresent()) {
-            return existingTag.get();
+        if (primaryTagId == null) {
+            options.getLogger().warn("FPR primary-tag metadata is unavailable or unreliable; "
+                    + "preserving set human/unknown tag values conservatively");
         }
-
-        if (analysisTag != null) {
-            return analysisTag;
-        }
-
-        List<String> values;
-        values = Arrays.asList(Constants.NOT_AN_ISSUE, Constants.EXPLOITABLE);
-
-        return new TagDefinition(tagName, StringUtil.isEmpty(tagGuid) ? UUID.randomUUID().toString() : tagGuid, values, false);
     }
 
     private TagDefinition resolveAviatorPredictionTag() {
@@ -165,46 +152,69 @@ public class IssueAuditor {
         ConcurrentLinkedDeque<UserPrompt> promptsToAudit = prepareAndFilterPrompts();
         int totalIssuesToAudit = promptsToAudit.size();
         options.getLogger().progress("Final count of issues to be audited: %d", totalIssuesToAudit);
+        AuditOutcome outcome = new AuditOutcome(auditResponses, totalIssuesToAudit);
 
         if (promptsToAudit.isEmpty()) {
             options.getLogger().progress("Audit skipped - no issues to process after filtering.");
         } else {
-            try (AviatorGrpcClient client = AviatorGrpcClientHelper.createClient(options.getUrl(), options.getLogger(), DEFAULT_PING_INTERVAL_SECONDS)) {
-                CompletableFuture<Map<String, AuditResponse>> future =
+            try (AviatorGrpcClient client = AviatorGrpcClientHelper.createClient(options.getUrl(), options.getLogger(), DEFAULT_PING_INTERVAL_SECONDS, AviatorRequestPolicy.WAIT_FOR_READY)) {
+                CompletableFuture<SastStreamOutcome> future =
                         client.processBatchRequests(promptsToAudit, projectName, fprInfo.getBuildId(), SSCApplicationName,
                             SSCApplicationVersion, options.getToken(), options.getFprHandle(),
-                            options.getFolderPriorityOrder(), options.getSourceDecoder(), fvdlMetadata);
-                Map<String, AuditResponse> responses = future.get(500, TimeUnit.MINUTES);
-                responses.forEach((requestId, response) -> auditResponses.put(response.getIssueId(), response));
-                options.getLogger().progress("Audit completed");
-            } catch (ExecutionException e) {
-                Throwable cause = e.getCause();
-                // Handle quota filtering exception (all issues filtered out)
-                if (cause instanceof AviatorQuotaFilterException) {
-                    options.getLogger().progress("All issues filtered out due to quota constraints: %s", cause.getMessage());
-                    // Update totalIssuesToAudit to reflect actual auditable count (0)
-                    totalIssuesToAudit = 0;
-                } else if (cause instanceof AviatorSimpleException) {
-                    throw (AviatorSimpleException) cause;
-                } else if (cause instanceof AviatorTechnicalException) {
-                    throw (AviatorTechnicalException) cause;
-                } else {
-                    throw new AviatorTechnicalException("Unexpected error during audit execution", cause);
-                }
-            } catch (TimeoutException e) {
-                options.getLogger().error("Audit failed due to timeout after 500 minutes");
-                throw new AviatorTechnicalException("Audit timed out after 500 minutes", e);
-            } catch (InterruptedException e) {
-                options.getLogger().error("Audit failed due to interruption");
-                Thread.currentThread().interrupt();
-                throw new AviatorTechnicalException("Audit interrupted", e);
+                            options.getFolderPriorityOrder(), options.getSourceDecoder(), fvdlMetadata, options.getAviatorTimeout());
+                outcome = collectAuditOutcome(future, auditResponses, totalIssuesToAudit);
             }
         }
 
-        if (resultsTag != null) {
-            fprInfo.setResultsTag(resultsTag.getId());
+        return outcome;
+    }
+
+    AuditOutcome collectAuditOutcome(CompletableFuture<SastStreamOutcome> future,
+            Map<String, AuditResponse> auditResponses, int totalIssuesToAudit) {
+        String timeoutMessage = null;
+        try {
+            SastStreamOutcome streamOutcome = future.get();
+            if (streamOutcome instanceof SastStreamOutcome.Failed failed) {
+                boolean hasUsableSuccess = failed.responses().values().stream().anyMatch(response ->
+                        "SUCCESS".equalsIgnoreCase(response.getStatus())
+                                && response.getAuditResult() != null
+                                && !StringUtil.isEmpty(response.getAuditResult().getTagValue()));
+                if (!hasUsableSuccess) {
+                    throw failed.failure();
+                }
+                LOG.debug("Audit stream failure details", failed.failure());
+                options.getLogger().warn(
+                        "WARN: Audit stream failed. Received responses: %d. Remaining responses are unavailable.",
+                        failed.responses().size());
+            } else {
+                options.getLogger().progress("Audit stream completed");
+            }
+            auditResponses.putAll(streamOutcome.responses());
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof AviatorStreamTimeoutException timeout) {
+                var partial = timeout.getPartialResult(AuditOutcome.class);
+                partial.getAuditResponses().values().forEach(response -> auditResponses.put(response.getIssueId(), response));
+                timeoutMessage = "TIMEOUT: " + timeout.getMessage();
+                options.getLogger().error("%s; preserving %d completed audits", timeoutMessage, auditResponses.size());
+            } else if (cause instanceof AviatorQuotaFilterException) {
+                options.getLogger().progress("All issues filtered out due to quota constraints: %s", cause.getMessage());
+                totalIssuesToAudit = 0;
+            } else if (cause instanceof AviatorSimpleException) {
+                throw (AviatorSimpleException) cause;
+            } else if (cause instanceof AviatorTechnicalException) {
+                throw (AviatorTechnicalException) cause;
+            } else {
+                throw new AviatorTechnicalException("Unexpected error during audit execution", cause);
+            }
+        } catch (InterruptedException e) {
+            options.getLogger().error("Audit failed due to interruption");
+            Thread.currentThread().interrupt();
+            throw new AviatorTechnicalException("Audit interrupted", e);
         }
-        return new AuditOutcome(auditResponses, totalIssuesToAudit);
+        var outcome = new AuditOutcome(auditResponses, totalIssuesToAudit);
+        outcome.setTimeoutMessage(timeoutMessage);
+        return outcome;
     }
 
     private ConcurrentLinkedDeque<UserPrompt> prepareAndFilterPrompts() {
@@ -237,12 +247,11 @@ public class IssueAuditor {
 
     private boolean shouldInclude(UserPrompt userPrompt) {
         AuditIssue auditIssue = auditIssue(userPrompt);
+        if (hasHumanTriage(auditIssue)) {
+            LOG.debug("Skipping suppressed or human-triaged issue ID: {}", userPrompt.getIssueData().getInstanceID());
+            return false;
+        }
         if (options.isForceReaudit()) {
-            if (hasHumanTriage(auditIssue)) {
-                LOG.debug("Skipping force re-audit for suppressed or human-triaged issue ID: {}",
-                        userPrompt.getIssueData().getInstanceID());
-                return false;
-            }
             if (isAviatorWork(auditIssue)) {
                 LOG.debug("Including previously processed Aviator issue for force re-audit: {}",
                         userPrompt.getIssueData().getInstanceID());
@@ -283,7 +292,7 @@ public class IssueAuditor {
         if (auditIssue == null || auditIssue.getTags() == null) {
             return false;
         }
-        String status = auditIssue.getTags().get(Constants.AVIATOR_STATUS_TAG_ID);
+        String status = auditIssue.getTagValue(Constants.AVIATOR_STATUS_TAG_ID);
         return !StringUtil.isEmpty(status) && Constants.PROCESSED_BY_AVIATOR.equalsIgnoreCase(status);
     }
 
@@ -294,8 +303,17 @@ public class IssueAuditor {
         if (auditIssue.isSuppressed()) {
             return true;
         }
-        boolean processedByAviator = isProcessedByAviator(auditIssue);
-        for (String tagId : resultTagIds) {
+        Set<String> triageTagIds = primaryTagId == null ? new LinkedHashSet<>(resultTagIds)
+                : new LinkedHashSet<>(List.of(primaryTagId, Constants.AUDITOR_STATUS_TAG_ID, Constants.FOD_TAG_ID));
+        if (primaryTagId == null && auditIssue.getTags() != null) {
+            triageTagIds.addAll(auditIssue.getTags().keySet());
+            triageTagIds.removeIf(tagId -> Constants.AVIATOR_STATUS_TAG_ID.equalsIgnoreCase(tagId)
+                    || Constants.AVIATOR_PREDICTION_TAG_ID.equalsIgnoreCase(tagId)
+                    || Constants.AVIATOR_EXPECTED_OUTCOME_TAG_ID.equalsIgnoreCase(tagId));
+        } else if (!StringUtil.isEmpty(mappedTagId)) {
+            triageTagIds.add(mappedTagId);
+        }
+        for (String tagId : triageTagIds) {
             if (!isResultTagSet(auditIssue, tagId)) {
                 continue;
             }
@@ -303,9 +321,11 @@ public class IssueAuditor {
             if (Constants.isAviatorAuditUsername(username)) {
                 continue;
             }
-            if (!StringUtil.isEmpty(username) || Constants.FOD_TAG_ID.equalsIgnoreCase(tagId) || !processedByAviator) {
-                return true;
+            if (StringUtil.isEmpty(username)) {
+                options.getLogger().warn("Skipping issue '%s': set triage tag '%s' has an unknown writer; "
+                        + "an Aviator processed marker does not establish ownership", auditIssue.getInstanceId(), tagId);
             }
+            return true;
         }
         return false;
     }
@@ -326,44 +346,43 @@ public class IssueAuditor {
         if (auditIssue == null) {
             return false;
         }
-        Map<String, String> tags = auditIssue.getTags();
-        return tags != null && !StringUtil.isPendingReviewValue(tags.get(tagId));
+        return !StringUtil.isPendingReviewValue(auditIssue.getTagValue(tagId));
     }
 
     private String lastWriterUsername(AuditIssue auditIssue, String tagId) {
-        Map<String, String> lastTagUsernames = auditIssue.getLastTagUsernames();
-        if (lastTagUsernames == null) {
-            return null;
-        }
-        String username = lastTagUsernames.get(tagId);
+        String username = auditIssue.getLastTagUsername(tagId);
         return StringUtil.isEmpty(username) ? null : username;
     }
 
     private Set<String> resolveResultTagIds() {
         Set<String> tagIds = new LinkedHashSet<>(List.of(
                 Constants.ANALYSIS_TAG_ID, Constants.AUDITOR_STATUS_TAG_ID, Constants.FOD_TAG_ID));
-        if (analysisTag != null && !StringUtil.isEmpty(analysisTag.getId())) {
-            tagIds.add(analysisTag.getId());
+        if (primaryTagId != null) {
+            tagIds.add(primaryTagId);
         }
-        String mappedTagId = mappedTagId();
         if (!StringUtil.isEmpty(mappedTagId)) {
             tagIds.add(mappedTagId);
         }
         return tagIds;
     }
 
-    private String mappedTagId() {
+    private String resolveMappedTagId() {
         String tagMappingPath = options.getTagMappingPath();
+        TagMappingConfig config;
         if (tagMappingPath == null || tagMappingPath.isBlank()) {
-            return null;
+            config = AviatorConfigManager.getInstance().getDefaultTagMappingConfig();
+        } else {
+            try {
+                config = ResourceUtil.loadYamlFile(new File(tagMappingPath), TagMappingConfig.class);
+            } catch (Exception e) {
+                throw new AviatorTechnicalException("Could not read tag mapping file " + tagMappingPath, e);
+            }
+            if (config == null) {
+                throw new AviatorSimpleException("Empty tag mapping configuration: " + tagMappingPath);
+            }
         }
-        try {
-            TagMappingConfig config = ResourceUtil.loadYamlFile(new File(tagMappingPath), TagMappingConfig.class);
-            return config == null ? null : config.getTag_id();
-        } catch (Exception e) {
-            LOG.debug("Could not read tag mapping file {}", tagMappingPath, e);
-            return null;
-        }
+        return config.getSast() != null && config.getSast().getTag_id() != null
+                ? config.getSast().getTag_id() : config.getTag_id();
     }
 
     private boolean isAudited(UserPrompt userPrompt) {
@@ -383,7 +402,6 @@ public class IssueAuditor {
         }
 
         String aviatorExpectedOutcome = Constants.AVIATOR_EXPECTED_OUTCOME_TAG_ID;
-        String analysisTagS = Constants.ANALYSIS_TAG_ID;
 
         if (auditIssueMap.containsKey(issueId)) {
             if (auditIssue.isSuppressed()){
@@ -393,14 +411,8 @@ public class IssueAuditor {
                 return true;
             }
 
-            if (analysisTag != null && tags.containsKey(analysisTag.getId())) {
-                String tagValue = tags.get(analysisTag.getId());
-                if (!StringUtil.isPendingReviewValue(tagValue)) {
-                    return true;
-                }
-            }
-
-            if (tags.containsKey(analysisTagS) && !StringUtil.isPendingReviewValue(tags.get(analysisTagS))) {
+            String triageTagId = primaryTagId == null ? Constants.ANALYSIS_TAG_ID : primaryTagId;
+            if (!StringUtil.isPendingReviewValue(auditIssue.getTagValue(triageTagId))) {
                 return true;
             }
         }
