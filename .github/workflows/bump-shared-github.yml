@@ -5,6 +5,8 @@ on:
     - cron: '0 6 * * *'   # daily
   workflow_dispatch:
   push:
+    branches-ignore:
+      - 'release-please--**'
   repository_dispatch:
     types:
       - shared-github-updated

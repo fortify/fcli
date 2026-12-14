@@ -3,7 +3,10 @@ run-name: "Fortify on Demand Scan (${{ github.event_name }})"
 
 on:
   workflow_dispatch:
+  # Release-please branches and PRs only update changelog and version metadata
   push:
+    branches-ignore:
+      - 'release-please--**'
     paths-ignore:
       - '**/*.md'
       - 'doc-resources/**'
@@ -13,6 +16,8 @@ on:
       - '.github/skills/**'
       - '.github/agents/**'
   pull_request:
+    branches-ignore:
+      - 'rel/**'
     paths-ignore:
       - '**/*.md'
       - 'doc-resources/**'
