@@ -235,5 +235,51 @@ sources:
   #    #env("MYCOMPANY_AZURE_DEVOPS_TOKEN")
   #  organizations:
   #  - name: org1
-                                    
+
+  # Optionally configure one or more Bitbucket Data Center (formerly Bitbucket
+  # Server/Stash) sources. Bitbucket Cloud is not supported by this source type.
+  #bitbucket:
+    # Required Bitbucket Data Center base URL, including context path if 
+    # applicable. Note that this should not include the '/rest/api' path.
+  #- baseUrl: https://bitbucket.mycompany.com
+    # Optional token expression to authenticate with the given Bitbucket instance.
+    # See GitHub comments above for different ways to retrieve the token value.
+    # By default, the token is sent as a bearer token, which works for Bitbucket
+    # HTTP access tokens (personal, project or repository tokens), which require
+    # at least 'Project read' or 'Repository read' permissions. If not specified, 
+    # only repositories that allow anonymous access will be loaded.
+  #  tokenExpression: >
+  #    #env("BITBUCKET_TOKEN")
+    # Optional username expression. If specified, basic authentication will be
+    # used, with the value of tokenExpression as the password. Note that recent
+    # Bitbucket versions may have basic authentication disabled by default; using
+    # an HTTP access token without username is the recommended approach.
+  #  usernameExpression: >
+  #    #env("BITBUCKET_USERNAME")
+  
+    # Optionally override the global includeForks setting for this 
+    # Bitbucket instance.
+    # includeForks: true 
     
+    # Optional repository include expression, evaluated on the repository JSON 
+    # representation as returned by Bitbucket, for example:
+    # - Include only repositories for which the name doesn't contain 'test':
+    #   !(name matches "(?i).*test.*")
+    # - Include only repositories with specific slugs:
+    #   slug matches "repo1|repo2"
+    # repositoryIncludeExpression: > 
+    #   !(name matches "(?i).*test.*")
+    
+    # Optionally configure one or more Bitbucket projects to be processed. If no
+    # projects are configured, all projects accessible by the configured token 
+    # will be processed. Personal repositories can be included by specifying
+    # '~username' as project key.
+  #  projects:
+      # Required project key
+  #  - key: PROJ1
+      # Optionally override the includeForks and repositoryIncludeExpression 
+      # settings for this project
+      # includeForks: false
+      # repositoryIncludeExpression: > 
+      #   slug matches "repo1|repo2"
+  #  - key: ~jdoe
