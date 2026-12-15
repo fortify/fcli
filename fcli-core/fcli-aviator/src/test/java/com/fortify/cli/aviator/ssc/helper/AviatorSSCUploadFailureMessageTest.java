@@ -59,7 +59,7 @@ class AviatorSSCUploadFailureMessageTest {
         try (var progress = ProgressWriterType.none.create()) {
             var upload = AviatorSSCFprTransferHelper.uploadEngineSpecificFprBestEffort(
                 fpr, "42", engine, new AviatorLoggerImpl(progress),
-                candidate -> AviatorSSCFprFilterHelper.filterEngineSpecificFprInPlace(candidate, engine),
+                (source, candidate) -> AviatorSSCFprFilterHelper.filterEngineSpecificFpr(source, candidate, engine),
                 candidate -> { throw failure; });
 
             assertNull(upload.artifactId());
