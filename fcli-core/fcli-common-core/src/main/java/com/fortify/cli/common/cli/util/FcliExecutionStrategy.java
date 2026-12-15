@@ -149,7 +149,9 @@ public final class FcliExecutionStrategy implements IExecutionStrategy {
 
     private static void logVersionAndArgs(CommandSpec commandSpec) {
         log.info("fcli version: {} ", FcliBuildProperties.INSTANCE.getFcliBuildInfo());
-        log.info("fcli arguments: {} {} ", commandSpec.qualifiedName(), commandSpec.commandLine().getParseResult().expandedArgs());
+        // Action-defined secret masks are registered only after the action is loaded, so never log raw arguments here.
+        log.info("fcli arguments: {} [{} arguments omitted]", commandSpec.qualifiedName(),
+                commandSpec.commandLine().getParseResult().expandedArgs().size());
         log.debug("Running in Docker container: {}", FcliDockerHelper.isRunningInContainer());
     }
 

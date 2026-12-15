@@ -18,6 +18,9 @@ import com.fortify.cli.common.ci.ado.AdoEnvironment;
 import com.fortify.cli.common.ci.bitbucket.BitbucketEnvironment;
 import com.fortify.cli.common.ci.github.GitHubEnvironment;
 import com.fortify.cli.common.ci.gitlab.GitLabEnvironment;
+import com.fortify.cli.common.log.LogMaskHelper;
+import com.fortify.cli.common.log.LogMaskSource;
+import com.fortify.cli.common.log.LogSensitivityLevel;
 import com.fortify.cli.common.util.EnvHelper;
 
 /**
@@ -53,7 +56,7 @@ public final class CiGitCredentialsHelper {
 
         var explicitToken = EnvHelper.env(ENV_GIT_PUSH_TOKEN);
         if (StringUtils.isNotBlank(explicitToken)) {
-            return new CiGitCredentials(resolveUsername(remoteUrl), explicitToken);
+            return credentials(resolveUsername(remoteUrl), explicitToken);
         }
         return resolveActiveCiCredentials();
     }
@@ -91,7 +94,11 @@ public final class CiGitCredentialsHelper {
     }
 
     private static CiGitCredentials credentials(String username, String token) {
-        return StringUtils.isNotBlank(token) ? new CiGitCredentials(username, token) : null;
+        if (StringUtils.isBlank(token)) {
+            return null;
+        }
+        LogMaskHelper.INSTANCE.registerValue(LogSensitivityLevel.high, LogMaskSource.ENV_VAR, "GIT CREDENTIAL TOKEN", token, null);
+        return new CiGitCredentials(username, token);
     }
 
     private static String resolveUsername(String remoteUrl) {

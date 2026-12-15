@@ -28,7 +28,9 @@ import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Parameters;
 
 @Command(name = "remove-trusted-url")
-@MCPExclude // Modifies trusted certificates; must not be invoked autonomously by MCP clients
+// Future-proofing: config module isn't currently exposed through MCP, but this command modifies
+// trusted certificates and must never be invoked autonomously by MCP clients if it ever is.
+@MCPExclude
 public class TrustStoreRemoveTrustedUrlCommand extends AbstractOutputCommand
     implements IJsonNodeSupplier, IActionCommandResultSupplier, IRecordTransformer
 {
