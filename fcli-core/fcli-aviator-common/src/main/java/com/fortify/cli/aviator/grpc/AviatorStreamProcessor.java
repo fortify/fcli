@@ -256,9 +256,15 @@ class AviatorStreamProcessor implements AutoCloseable {
                 synchronized (retryLock) {
                     if (!activeResultFuture.isActive() || closed) return;
                     if (expireRecoveryIfOverdue(responses, resultFuture)) return;
+                    if (processingQueue.isEmpty()) {
+                        resultFuture.complete(new SastStreamOutcome.Completed(responses));
+                        return;
+                    }
                     currentStreamState.streamRetryCount++;
                     currentStreamState.streamId = UUID.randomUUID().toString();
                     currentStreamState.isStreamInitialized = false;
+                    currentStreamState.quota = -1;
+                    currentStreamState.quotaLastUpdated = null;
                     outstandingRequests.set(0);
                     requestSemaphore.drainPermits();
                     requestSemaphore.release(Constants.INITIAL_REQUEST_WINDOW);
@@ -573,7 +579,7 @@ class AviatorStreamProcessor implements AutoCloseable {
             .setSscApplicationName(currentStreamState.SSCApplicationName)
             .setSscApplicationVersion(currentStreamState.SSCApplicationVersion)
             .setTotalReportedIssues(currentStreamState.totalRequests)
-            .setTotalIssuesToPredict(currentStreamState.totalRequests);
+            .setTotalIssuesToPredict(processingQueue.size());
 
         if (!StringUtil.isEmpty(currentStreamState.FPRBuildId)) {
             initRequestBuilder.setFprBuildId(currentStreamState.FPRBuildId);
