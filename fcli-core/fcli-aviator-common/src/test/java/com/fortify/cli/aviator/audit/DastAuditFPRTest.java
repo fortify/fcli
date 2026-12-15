@@ -12,6 +12,7 @@
  */
 package com.fortify.cli.aviator.audit;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -25,11 +26,15 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.fortify.cli.aviator._common.config.AviatorConfigManager;
+import com.fortify.cli.aviator._common.exception.AviatorStreamTimeoutException;
 import com.fortify.cli.aviator._common.exception.AviatorTechnicalException;
 import com.fortify.cli.aviator.audit.model.AuditTier;
 import com.fortify.cli.aviator.config.TagMappingConfig;
@@ -42,6 +47,52 @@ import com.fortify.cli.common.fpr.util.FprHandle;
 
 class DastAuditFPRTest {
     @TempDir Path tempDir;
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void timeoutWritesOnlyCompletedAuditsAndLeavesUnfinishedWorkRetryable(boolean completed) throws Exception {
+        Path fpr = createFpr();
+        try (FileSystem zip = FileSystems.newFileSystem(fpr)) {
+            var path = zip.getPath("/webinspect.xml");
+            Files.writeString(path, Files.readString(path).replace("</Issues>",
+                "<Issue id=\"DAST-2\"><Name>Unfinished</Name><Severity>4</Severity></Issue></Issues>"));
+        }
+        byte[] before = Files.readAllBytes(fpr);
+        var partial = DastAuditStreamResult.builder()
+            .results(completed ? List.of(successResult(true, "HIGH", AuditTier.GOLD)) : List.of())
+            .build();
+        try (FprHandle handle = new FprHandle(fpr)) {
+            var result = DastAuditFPR.audit(handle, streamConfig(), defaultTagMapping(),
+                (config, work, total) -> CompletableFuture.failedFuture(
+                    new AviatorStreamTimeoutException("expired", partial)));
+
+            assertEquals(DastAuditFprStatus.TIMEOUT, result.status());
+            assertEquals(completed ? 1 : 0, result.succeeded());
+            assertEquals(2, result.submitted());
+            assertTrue(result.message().contains("TIMEOUT"));
+            assertEquals(completed, result.updatedFile() != null);
+            if (completed) {
+                String audit = Files.readString(handle.getPath("/audit.xml"));
+                assertTrue(audit.contains("instanceId=\"DAST-1\""));
+                assertFalse(audit.contains("DAST-2"));
+            }
+        }
+        if (!completed) assertArrayEquals(before, Files.readAllBytes(fpr), "No completed work must not rewrite the FPR");
+    }
+
+    @Test
+    void otherStreamFailuresDoNotPersistPartialWork() throws Exception {
+        Path fpr = createFpr();
+        byte[] before = Files.readAllBytes(fpr);
+        var failure = new AviatorTechnicalException("not a timeout");
+        try (FprHandle handle = new FprHandle(fpr)) {
+            var exception = assertThrows(CompletionException.class,
+                () -> DastAuditFPR.audit(handle, streamConfig(), defaultTagMapping(),
+                    (config, work, total) -> CompletableFuture.failedFuture(failure)));
+            assertEquals(failure, exception.getCause());
+        }
+        assertArrayEquals(before, Files.readAllBytes(fpr));
+    }
 
     @Test
     void auditsEligibleFindingAndWritesConservativeXml() throws Exception {

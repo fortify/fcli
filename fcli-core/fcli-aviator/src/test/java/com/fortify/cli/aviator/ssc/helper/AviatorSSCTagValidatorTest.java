@@ -14,6 +14,7 @@ package com.fortify.cli.aviator.ssc.helper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 import com.fortify.cli.aviator.config.IAviatorLogger;
 import com.fortify.cli.common.json.JsonHelper;
 import com.fortify.cli.common.rest.unirest.UnirestHelper;
@@ -50,9 +52,117 @@ class AviatorSSCTagValidatorTest {
 
     private static final String VERSION_ID = "15";
     private static final String ANALYSIS_GUID = "87f2364f-dcd4-49e6-861d-f8d3f351686b";
+    private static final String CUSTOM_PRIMARY_GUID = "eff11785-369a-4b8f-9c6a-eb1e388c17b1";
 
     private TestSscServer server;
     private UnirestInstance unirest;
+
+    @Test
+    void olderVersionMasterAttrGuidRequiresAnAssignedConsistentTag() throws Exception {
+        server = new TestSscServer().withTags(customTag(CUSTOM_PRIMARY_GUID, "Renamed primary"));
+        server.server.createContext("/api/v1/projectVersions/" + VERSION_ID, exchange -> {
+            byte[] response = ("{\"data\":{\"masterAttrGuid\":\"" + CUSTOM_PRIMARY_GUID + "\"}}")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, response.length);
+            try (var output = exchange.getResponseBody()) { output.write(response); }
+        });
+        unirest = newUnirest(server);
+        assertEquals(CUSTOM_PRIMARY_GUID, requirePrimaryTag());
+        server.withTags(customTag(CUSTOM_PRIMARY_GUID, "Renamed primary").put("primaryTag", false));
+        assertThrows(AviatorSimpleException.class, this::requirePrimaryTag);
+        server.withTags(customTag(ANALYSIS_GUID, "Analysis"));
+        assertThrows(AviatorSimpleException.class, this::requirePrimaryTag);
+    }
+
+    @Test
+    void explicitlyMappedTextTagDoesNotNeedDefaultAnalysisValues() throws Exception {
+        server = new TestSscServer().withTags(
+                customTag(CUSTOM_PRIMARY_GUID, "Do Not Set").put("primaryTag", true),
+                customTag(ANALYSIS_GUID, "Developer Status").put("valueType", "TEXT"));
+        unirest = newUnirest(server);
+        requireValidSastOutput(ANALYSIS_GUID, Set.of("Custom result"));
+    }
+
+    @Test
+    void resolvesVersionPrimaryRegardlessOfRenamedOrDeletedAnalysis() throws Exception {
+        server = new TestSscServer().withTags(
+                customTag(CUSTOM_PRIMARY_GUID, "Do Not Set").put("primaryTag", true),
+                customTag(ANALYSIS_GUID, "Developer Status").put("primaryTag", false));
+        unirest = newUnirest(server);
+        assertEquals(CUSTOM_PRIMARY_GUID, requirePrimaryTag());
+        server.withTags(customTag(CUSTOM_PRIMARY_GUID, "Renamed primary").put("primaryTag", true));
+        assertEquals(CUSTOM_PRIMARY_GUID, requirePrimaryTag());
+    }
+
+    @Test
+    void stopsForMissingAmbiguousInvalidOrUnavailableVersionPrimary() throws Exception {
+        server = new TestSscServer();
+        unirest = newUnirest(server);
+        assertThrows(AviatorSimpleException.class, this::requirePrimaryTag);
+        server.withTags(customTag(ANALYSIS_GUID, "Analysis").put("primaryTag", true),
+                customTag(CUSTOM_PRIMARY_GUID, "Custom").put("primaryTag", true));
+        assertThrows(AviatorSimpleException.class, this::requirePrimaryTag);
+        server.withTags(customTag("invalid", "Analysis").put("primaryTag", true));
+        assertThrows(AviatorSimpleException.class, this::requirePrimaryTag);
+        assertThrows(AviatorSimpleException.class, () -> AviatorSSCTagValidator.requirePrimaryTag(unirest, VERSION_ID, null));
+    }
+
+    @Test
+    void rejectsMissingOutputTargetRatherThanRedirectingToPrimary() throws Exception {
+        server = new TestSscServer().withTags(customTag(CUSTOM_PRIMARY_GUID, "Do Not Set").put("primaryTag", true));
+        unirest = newUnirest(server);
+        assertThrows(AviatorSimpleException.class, () -> requireValidSastOutput(ANALYSIS_GUID, Set.of("Exploitable")));
+    }
+
+    @Test
+    void rejectsCustomerDeveloperStatusWithoutDefaultMappedValues() throws Exception {
+        server = new TestSscServer().withTags(
+                customTag(CUSTOM_PRIMARY_GUID, "Do Not Set").put("primaryTag", true),
+                customTag(ANALYSIS_GUID, "Developer Status").put("primaryTag", false).put("valueType", "LIST").put("id", "1"));
+        server.server.createContext("/api/v1/customTags/1", exchange -> {
+            byte[] response = "{\"data\":{\"name\":\"Developer Status\",\"valueList\":[]}}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, response.length);
+            try (var output = exchange.getResponseBody()) { output.write(response); }
+        });
+        unirest = newUnirest(server);
+        assertThrows(AviatorSimpleException.class, () -> requireValidSastOutput(ANALYSIS_GUID, Set.of("Exploitable")));
+    }
+
+    @Test
+    void wrapsRestFailuresInRequireValidSastOutput() throws Exception {
+        server = new TestSscServer().withTags(
+                customTag(CUSTOM_PRIMARY_GUID, "Do Not Set").put("primaryTag", true),
+                customTag(ANALYSIS_GUID, "Developer Status").put("primaryTag", false).put("id", "99"));
+        server.server.createContext("/api/v1/customTags/99", exchange -> {
+            byte[] response = "{\"message\":\"forbidden\"}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(403, response.length);
+            try (var output = exchange.getResponseBody()) { output.write(response); }
+        });
+        unirest = newUnirest(server);
+        assertThrows(AviatorSimpleException.class, () -> requireValidSastOutput(ANALYSIS_GUID, Set.of("Exploitable")));
+        assertThrows(AviatorSimpleException.class, () -> AviatorSSCTagValidator.requireValidSastOutput(
+                unirest, VERSION_ID, ANALYSIS_GUID, Set.of("Exploitable"), null));
+    }
+
+    @Test
+    void reusesPrefetchedCustomTagsAcrossValidationCalls() throws Exception {
+        server = new TestSscServer().withTags(
+                customTag(CUSTOM_PRIMARY_GUID, "Do Not Set").put("primaryTag", true),
+                customTag(ANALYSIS_GUID, "Developer Status").put("primaryTag", false).put("valueType", "TEXT"),
+                customTag(AviatorSSCTagDefs.AVIATOR_PREDICTION_TAG.getGuid(), "Aviator prediction"),
+                customTag(AviatorSSCTagDefs.AVIATOR_STATUS_TAG.getGuid(), "Aviator status"));
+        unirest = newUnirest(server);
+        ArrayNode prefetched = AviatorSSCTagValidator.fetchCustomTags(unirest, VERSION_ID);
+        assertEquals(CUSTOM_PRIMARY_GUID, AviatorSSCTagValidator.requirePrimaryTag(unirest, VERSION_ID, prefetched));
+        AviatorSSCTagValidator.requireValidSastOutput(unirest, VERSION_ID, ANALYSIS_GUID, Set.of("Custom result"), prefetched);
+        List<String> warnings = AviatorSSCTagValidator.validatePreUpload(
+                unirest, VERSION_ID, null, null, new CollectingLogger(), prefetched);
+        assertTrue(warnings.isEmpty());
+        assertEquals(1, server.includeAllRequests);
+    }
 
     @AfterEach
     void tearDown() {
@@ -180,6 +290,16 @@ class AviatorSSCTagValidatorTest {
         assertFalse(warnings.stream().anyMatch(w -> w.contains("Enable Aviator")));
         assertTrue(server.includeAllRequests == 1);
         assertTrue(server.plainRequests == 0);
+    }
+
+    private String requirePrimaryTag() {
+        return AviatorSSCTagValidator.requirePrimaryTag(
+                unirest, VERSION_ID, AviatorSSCTagValidator.fetchCustomTags(unirest, VERSION_ID));
+    }
+
+    private void requireValidSastOutput(String tagId, Set<String> values) {
+        AviatorSSCTagValidator.requireValidSastOutput(
+                unirest, VERSION_ID, tagId, values, AviatorSSCTagValidator.fetchCustomTags(unirest, VERSION_ID));
     }
 
     private List<String> validate() {

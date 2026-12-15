@@ -14,6 +14,8 @@ import org.junit.platform.launcher.core.LauncherFactory
 import org.junit.platform.launcher.listeners.SummaryGeneratingListener
 import org.junit.platform.launcher.listeners.TestExecutionSummary
 
+import com.fortify.cli.ftest._common.KnownFlakyExtension
+
 /**
  * Simple class for running functional tests. Potentially, we could use JUnit's
  * ConsoleLauncher instead (provided in org.junit.platform:junit-platform-console), 
@@ -29,10 +31,12 @@ import org.junit.platform.launcher.listeners.TestExecutionSummary
  * @author Ruud Senden
  */
 public class TestRunner {
+    static final String KNOWN_FLAKY_FILE = "known-flaky.txt"
     static PrintStream orgOut = System.out
     static PrintStream orgErr = System.err
     public static void main(String[] args) {
         setSystemProperties(args)
+        new File(KNOWN_FLAKY_FILE).delete()
         def exitCode = 0
         new PrintStream(new File("test.log")).withCloseable { log ->
             final LauncherDiscoveryRequest request = LauncherDiscoveryRequestBuilder.request()
@@ -50,8 +54,9 @@ public class TestRunner {
                 System.err = log
                 LauncherFactory.create().execute(request, summaryListener, fcliListener);
                 TestExecutionSummary summary = summaryListener.getSummary();
-                new PrintWriter(log).withCloseable { summary.printTo it }
-                new PrintWriter(orgOut).withCloseable { summary.printTo it }
+                printSummary(summary, log)
+                printSummary(summary, orgOut)
+                reportKnownFlakyFailures(log)
                 exitCode = summary.totalFailureCount>0 ? 1 : 0
             } finally {
                 System.out = orgOut
@@ -61,6 +66,29 @@ public class TestRunner {
         System.exit(exitCode) 
     }
     
+    /**
+     * Report features annotated with @KnownFlaky that failed despite retries. These are reported
+     * as aborted rather than failed, so they don't affect the exit code. Failures are listed in
+     * known-flaky.txt, allowing CI workflows to report them, and as GitHub Actions warnings.
+     */
+    private static void reportKnownFlakyFailures(PrintStream log) {
+        def failures = KnownFlakyExtension.FAILURES
+        def file = new File(KNOWN_FLAKY_FILE)
+        if ( failures.isEmpty() ) { return }
+        file.text = failures.join("\n")+"\n"
+        failures.each {
+            log.println("WARN: "+it)
+            orgOut.println(System.getenv("GITHUB_ACTIONS") ? "::warning title=Known-flaky test failed::"+it : "WARN: "+it)
+        }
+    }
+
+    // Flush rather than close the writer, as closing would also close the underlying stream
+    private static void printSummary(TestExecutionSummary summary, PrintStream out) {
+        def writer = new PrintWriter(out)
+        summary.printTo writer
+        writer.flush()
+    }
+
     private static void setSystemProperties(String[] args) {
         if ( args!=null ) {
             args.each {

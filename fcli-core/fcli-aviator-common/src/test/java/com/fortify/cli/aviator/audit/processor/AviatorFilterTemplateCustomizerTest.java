@@ -55,6 +55,7 @@ class AviatorFilterTemplateCustomizerTest {
             assertTrue(ids.contains(Constants.AVIATOR_STATUS_TAG_ID));
             assertTrue(ids.contains(Constants.FOD_TAG_ID));
             assertTrue(ids.contains(Constants.AUDITOR_STATUS_TAG_ID));
+            assertTrue(template.getTagDefinitions().stream().allMatch(tag -> "LIST".equals(tag.getValueType())));
             assertNotNull(customizer.getFilterTemplateDocument());
         }
     }
