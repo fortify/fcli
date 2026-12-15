@@ -83,18 +83,18 @@ class AviatorSSCFprFilterHelperTest {
 
     @Test
     void filtersDastFprToAcceptedRootPayloadOnly() throws Exception {
-        Path source = createFpr(Map.of(
-            "VERSION", "1",
-            "webinspect.xml", "dast",
-            "webinspect.old.xml", "old dast",
-            "audit.xml", "audit",
-            "attachments.xml", "attachments",
-            "attachments/file.txt", "attachment data",
-            "audit.fvdl", "sast",
-            "filtertemplate.xml", "template",
-            "src-archive/index.xml", "src index",
-            "src-xrefdata/0", "xref",
-            "nested/webinspect.xml", "nested dast"));
+        Path source = createFpr(Map.ofEntries(
+            Map.entry("VERSION", "1"),
+            Map.entry("webinspect.xml", "dast"),
+            Map.entry("webinspect.old.xml", "old dast"),
+            Map.entry("audit.xml", "audit"),
+            Map.entry("attachments.xml", "attachments"),
+            Map.entry("attachments/file.txt", "attachment data"),
+            Map.entry("audit.fvdl", "sast"),
+            Map.entry("filtertemplate.xml", "template"),
+            Map.entry("src-archive/index.xml", "src index"),
+            Map.entry("src-xrefdata/0", "xref"),
+            Map.entry("nested/webinspect.xml", "nested dast")));
         Path target = tempDir.resolve("filtered-dast.fpr");
 
         AviatorSSCFprFilterHelper.filterEngineSpecificFpr(
