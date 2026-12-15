@@ -39,6 +39,26 @@ public class AuditIssue {
         }
     }
 
+    public String getTagValue(String tagId) {
+        return valueByGuid(tags, tagId);
+    }
+
+    public String getLastTagUsername(String tagId) {
+        return valueByGuid(lastTagUsernames, tagId);
+    }
+
+    private static String valueByGuid(Map<String, String> values, String tagId) {
+        if (values == null || tagId == null) {
+            return null;
+        }
+        for (Map.Entry<String, String> entry : values.entrySet()) {
+            if (tagId.equalsIgnoreCase(entry.getKey())) {
+                return entry.getValue();
+            }
+        }
+        return null;
+    }
+
     public void addComment(Comment comment) {
         if (comment != null) {
             threadedComments.add(comment);

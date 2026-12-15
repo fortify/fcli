@@ -17,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -24,6 +25,8 @@ import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.fortify.cli.aviator.util.Constants;
 import com.fortify.cli.common.fpr.model.AuditIssue;
@@ -36,6 +39,44 @@ class AuditProcessorLastTagUsernamesTest {
     Path tempDir;
 
     private FprHandle fprHandle;
+
+    @ParameterizedTest
+    @ValueSource(strings = {"analyst.user", "Fortify Remediation Aviator"})
+    void latestWriterWinsAcrossGuidCasing(String latestWriter) throws Exception {
+        String earlierWriter = Constants.USER_NAME.equals(latestWriter) ? "analyst.user" : Constants.USER_NAME;
+        fprHandle = new FprHandle(createTestFpr("""
+                <Audit xmlns="xmlns://www.fortify.com/schema/audit"><IssueList>
+                  <Issue instanceId="ISSUE-1" revision="0">
+                    <Tag id="%s"><Value>Pending Review</Value></Tag>
+                    <ClientAuditTrail>
+                      <TagHistory><Tag id="%s"><Value>Pending Review</Value></Tag><Username>%s</Username></TagHistory>
+                      <TagHistory><Tag id="%s"><Value>Pending Review</Value></Tag><Username>%s</Username></TagHistory>
+                    </ClientAuditTrail>
+                  </Issue>
+                </IssueList></Audit>
+                """.formatted(Constants.ANALYSIS_TAG_ID, Constants.ANALYSIS_TAG_ID, earlierWriter,
+                        Constants.ANALYSIS_TAG_ID.toUpperCase(Locale.ROOT), latestWriter)));
+        AuditIssue issue = new AuditProcessor(fprHandle).processAuditXML().get(INSTANCE_ID);
+        assertEquals(1, issue.getLastTagUsernames().size(), "GUID casing must not create competing owners");
+        assertEquals(latestWriter, issue.getLastTagUsername(Constants.ANALYSIS_TAG_ID));
+    }
+
+    @Test
+    void staleAviatorHistoryDoesNotReplaceCurrentValueOrEstablishOwnership() throws Exception {
+        fprHandle = new FprHandle(createTestFpr("""
+                <Audit xmlns="xmlns://www.fortify.com/schema/audit"><IssueList>
+                  <Issue instanceId="ISSUE-1" revision="0">
+                    <Tag id="%s"><Value>Human decision</Value></Tag>
+                    <ClientAuditTrail><TagHistory>
+                      <Tag id="%s"><Value>Exploitable</Value></Tag><Username>%s</Username>
+                    </TagHistory></ClientAuditTrail>
+                  </Issue>
+                </IssueList></Audit>
+                """.formatted(Constants.ANALYSIS_TAG_ID, Constants.ANALYSIS_TAG_ID, Constants.USER_NAME)));
+        AuditIssue issue = new AuditProcessor(fprHandle).processAuditXML().get(INSTANCE_ID);
+        assertEquals("Human decision", issue.getTags().get(Constants.ANALYSIS_TAG_ID));
+        assertEquals("", issue.getLastTagUsernames().get(Constants.ANALYSIS_TAG_ID));
+    }
 
     @AfterEach
     void tearDown() throws Exception {

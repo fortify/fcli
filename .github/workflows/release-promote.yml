@@ -1,0 +1,48 @@
+# Promotes the dev/** head to the corresponding rel/** branch (fast-forward) after verifying the
+# commits to be released, and build and functional test results on that commit. The build
+# workflow then creates or updates the release-please PR on rel/**. See dev-info.adoc, "Release Process".
+name: 'Release: promote'
+run-name: 'Release: promote ${{ inputs.branch }} ${{ inputs.sha }}'
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Dev branch to promote
+        default: dev/v3.x
+      sha:
+        description: Expected dev branch head commit (default; current head)
+        required: false
+      override_reason:
+        description: Admins only; promote despite failed requirements, for this reason
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - id: app-token
+        uses: fortify/shared-github/actions/3rdparty/actions/create-github-app-token/v3@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+      - name: Check-out source code
+        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+      - name: Verify and fast-forward
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          DEV: ${{ inputs.branch }}
+          SHA: ${{ inputs.sha }}
+          REASON: ${{ inputs.override_reason }}
+        run: >-
+          python3 .github/scripts/flow.py promote --branch "$DEV" --sha "$SHA" --actor "$GITHUB_ACTOR"
+          --override-reason "$REASON" --require ci.yml --require-status functional-tests
