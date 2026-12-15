@@ -2,10 +2,11 @@ name: Build and release
 run-name: "Build and release (${{ github.event_name }})"
 on:
   workflow_dispatch:
+  # Not triggered for release-please PRs to rel/v3.x, as these only update changelog and version
+  # metadata; release commits are built when pushed to rel/v3.x.
   pull_request:
     branches:
       - 'dev/v3.x'
-      - 'rel/v3.x'
       - 'feat/v3.x/aviator/*'
     paths-ignore:
       - '**/*.md'
@@ -31,32 +32,35 @@ on:
       - '.github/skills/**'
       - '.github/agents/**'
 
+# Never cancel rel/** builds, as an interrupted production release would remain in draft state
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/heads/rel/') }}
 
 permissions: read-all
        
 env:
   native_image_opts: --verbose -H:Log=registerResource:verbose -H:+PrintClassInitialization -march=compatibility
   graal_distribution: graalvm-community
-  graal_java_version: 21
+  graal_version: '25.6.5.1'
+  graal_java_version: 25
           
 jobs:
   check-duplicate-run:
-    uses: fortify/shared-github/.github/workflows/reusable-check-duplicate-run.yml@5ad1afec0f56a21b03f0887eea35505cb6a66554
+    uses: fortify/shared-github/.github/workflows/reusable-check-duplicate-run.yml@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
 
+  # On rel/** pushes, release-please (configured through release-please-config.json and
+  # .release-please-manifest.json) either creates a draft GitHub release if a release PR was
+  # merged, or creates/updates the release PR. A GitHub App token is used, so the release PR
+  # triggers pull_request workflows. Draft releases are published by the release job once all
+  # assets have been uploaded. See dev-info.adoc, "Release Process".
   create-release:
     name: create-release
     needs: check-duplicate-run
     if: needs.check-duplicate-run.outputs.should_skip != 'true'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pull-requests: write
-      issues: write
-      packages: write
-      id-token: write
+      contents: read
     outputs:
       release_created: ${{ steps.create_prod_release.outputs.release_created }}
       tag_name: ${{ steps.create_prod_release.outputs.tag_name }}
@@ -65,16 +69,57 @@ jobs:
       minor: ${{ steps.create_prod_release.outputs.minor }}
       patch: ${{ steps.create_prod_release.outputs.patch }}
     steps:
-      - name: Check-out source code
-        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@5ad1afec0f56a21b03f0887eea35505cb6a66554
+      - id: app-token
+        if: startsWith(github.ref, 'refs/heads/rel/')
+        uses: fortify/shared-github/actions/3rdparty/actions/create-github-app-token/v3@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
       - name: PROD - Prepare GitHub release
         id: create_prod_release
-        uses: fortify/shared-github/actions/3rdparty/googleapis/release-please-action/v5@5ad1afec0f56a21b03f0887eea35505cb6a66554
-        if: contains(github.ref, 'refs/heads/rel/')
+        uses: fortify/shared-github/actions/3rdparty/googleapis/release-please-action/v5@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        if: startsWith(github.ref, 'refs/heads/rel/')
         with:
+          token: ${{ steps.app-token.outputs.token }}
           skip-github-pull-request: true
           target-branch: ${{ github.ref_name }}
-          release-type: simple
+      # The commits to be released were built and tested on dev/** before promotion, so there's
+      # no need to wait for the build before preparing the release PR.
+      - name: PROD - Prepare release PR
+        if: startsWith(github.ref, 'refs/heads/rel/') && !steps.create_prod_release.outputs.release_created
+        uses: fortify/shared-github/actions/3rdparty/googleapis/release-please-action/v5@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          skip-github-release: true
+          target-branch: ${{ github.ref_name }}
+
+  # Brings the release commit into dev/** as soon as the release has been created, lifting the
+  # merge freeze for dev/** (see pr-merge.yml) without waiting for release builds. Fast-forwards
+  # dev/** if possible; if dev/** has moved on, merges rel/** into dev/** instead. Opens an issue
+  # with instructions on merge conflicts.
+  sync-dev:
+    name: Sync dev branch
+    needs: create-release
+    if: needs.create-release.outputs.release_created
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - id: app-token
+        uses: fortify/shared-github/actions/3rdparty/actions/create-github-app-token/v3@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+      - name: Check-out source code
+        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+      - name: Fast-forward or merge release commit into dev branch
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TAG: ${{ needs.create-release.outputs.tag_name }}
+        run: python3 .github/scripts/flow.py sync-dev --branch "$GITHUB_REF_NAME" --sha "$GITHUB_SHA" --tag "$TAG"
 
   build:
     name: Build
@@ -84,8 +129,8 @@ jobs:
       contents: read
     steps:
       - name: Check-out source code
-        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@5ad1afec0f56a21b03f0887eea35505cb6a66554
-      - uses: fortify/shared-github/actions/3rdparty/actions/setup-java/v5@5ad1afec0f56a21b03f0887eea35505cb6a66554
+        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+      - uses: fortify/shared-github/actions/3rdparty/actions/setup-java/v5@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           distribution: 'temurin'
           java-version: '17'
@@ -140,7 +185,7 @@ jobs:
         
       - name: Archive test results
         if: env.DO_BUILD && (success() || failure())
-        uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@5ad1afec0f56a21b03f0887eea35505cb6a66554
+        uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           name: test-results
           path: |
@@ -153,17 +198,17 @@ jobs:
         run: java -jar build/libs/fcli.jar --version | tee /dev/stderr | grep -E '[0-9]+\.[0-9]+\.[0-9]+' >/dev/null || (echo "fcli --version doesn't output proper version number"; exit 1)
         
       - name: Publish build artifacts
-        uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@5ad1afec0f56a21b03f0887eea35505cb6a66554
+        uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           name: build-output
           path: build/dist/**/*
 
-      - uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@5ad1afec0f56a21b03f0887eea35505cb6a66554
+      - uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           name: fcli-jar
           path: build/dist/release-assets/fcli.jar
 
-      - uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@5ad1afec0f56a21b03f0887eea35505cb6a66554
+      - uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           name: fcli-ftest-jar
           path: build/dist/fcli-ftest.jar
@@ -208,15 +253,13 @@ jobs:
           # requires glibc on the target system, the resulting binary can't be used on musl-based
           # distributions like Alpine, nor in 'FROM scratch' Docker images. The build host glibc
           # version (ubuntu-22.04) determines the minimum glibc version required on target systems.
-          # Note that GraalVM for JDK 21 doesn't support the --static-nolibc option yet, hence the
-          # -H:+StaticExecutableWithDynamicLibC option. For consistency with the Linux x64 image, we
-          # disable Jansi and exclude Jansi native libraries.
+          # For consistency with the Linux x64 image, we disable Jansi and exclude Jansi native libraries.
           - name: linux-arm64
             runner: ubuntu-22.04-arm
             asset: fcli-linux-arm64.tgz
             upx: true
             native_image_opts: >-
-              -H:+StaticExecutableWithDynamicLibC -Djansi.disable=true
+              --static-nolibc -Djansi.disable=true
               --initialize-at-build-time=com.fortify.cli.common.util.JAnsiConfig
               -H:ExcludeResources="org/fusesource/jansi/internal/native/.*"
           # For MacOS, we build a dynamically linked image. Jansi by default provides a resource-config.json
@@ -248,11 +291,12 @@ jobs:
         shell: ${{ matrix.shell || 'bash' }}
     steps:
       - name: Check-out source code
-        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@5ad1afec0f56a21b03f0887eea35505cb6a66554
+        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
 
-      - uses: fortify/shared-github/actions/3rdparty/graalvm/setup-graalvm/v1@5ad1afec0f56a21b03f0887eea35505cb6a66554
+      - uses: fortify/shared-github/actions/3rdparty/graalvm/setup-graalvm/v1@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           distribution: ${{ env.graal_distribution }}
+          version: ${{ env.graal_version }}
           java-version: ${{ env.graal_java_version }}
           native-image-musl: ${{ matrix.musl == true }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -265,7 +309,7 @@ jobs:
             fcli-core/fcli-common-core/src/main/resources/com/fortify/cli/common/http/ssl/trust/distrusted-keys.txt \
             "$JAVA_HOME/lib/security/cacerts"
 
-      - uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@5ad1afec0f56a21b03f0887eea35505cb6a66554
+      - uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           path: ./artifacts
           name: build-output
@@ -275,7 +319,7 @@ jobs:
 
       - name: Compress native fcli
         if: matrix.upx
-        uses: fortify/shared-github/actions/3rdparty/crazy-max/ghaction-upx/v4@5ad1afec0f56a21b03f0887eea35505cb6a66554
+        uses: fortify/shared-github/actions/3rdparty/crazy-max/ghaction-upx/v4@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           files: ${{ runner.os == 'Windows' && 'fcli.exe' || 'fcli' }}
 
@@ -301,7 +345,7 @@ jobs:
         env:
           ASSET: ${{ matrix.asset }}
 
-      - uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@5ad1afec0f56a21b03f0887eea35505cb6a66554
+      - uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           path: ./artifacts/**/${{ matrix.asset }}
           name: fcli-${{ matrix.name }}
@@ -311,7 +355,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download artifacts
-        uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@5ad1afec0f56a21b03f0887eea35505cb6a66554
+        uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           path: ./artifacts
           merge-multiple: true
@@ -330,7 +374,7 @@ jobs:
         env:
           SIGN_PASSPHRASE: ${{ secrets.SIGN_PASSPHRASE }}
           SIGN_KEY: ${{ secrets.SIGN_KEY }}
-      - uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@5ad1afec0f56a21b03f0887eea35505cb6a66554
+      - uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           path: ./artifacts
           name: combined-artifacts
@@ -338,6 +382,8 @@ jobs:
   ftest:
     name: Trigger functional tests
     needs: [build, native, combine-artifacts]
+    # GITHUB_TOKEN is read-only for PRs from forks, so we can't trigger functional tests for those
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -347,7 +393,7 @@ jobs:
       #  - The workflow_run trigger executes the workflow file from the default branch, whereas this approach
       #    allows for running the workflow file from the same branch as the ci workflow.
       - name: Check-out source code
-        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@5ad1afec0f56a21b03f0887eea35505cb6a66554
+        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
       - run: | 
           # Use branch output from build job if available, otherwise fall back to GITHUB_REF
           if [ -n "${BUILD_BRANCH}" ]; then
@@ -373,21 +419,13 @@ jobs:
       id-token: write
     steps:
       - name: Check-out source code
-        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@5ad1afec0f56a21b03f0887eea35505cb6a66554
+        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         
       - name: Download artifacts
-        uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@5ad1afec0f56a21b03f0887eea35505cb6a66554
+        uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           path: ./artifacts
           name: combined-artifacts
-          
-      - name: PROD - Prepare release PR
-        if: contains(github.ref, 'refs/heads/rel/')
-        uses: fortify/shared-github/actions/3rdparty/googleapis/release-please-action/v5@5ad1afec0f56a21b03f0887eea35505cb6a66554
-        with:
-          skip-github-release: true
-          target-branch: ${{ github.ref_name }}
-          release-type: simple
           
       - name: DEV - Prepare GitHub release 
         if: needs.build.outputs.do_dev_release
@@ -400,7 +438,7 @@ jobs:
           RELEASE_BRANCH: ${{ needs.build.outputs.branch }}
           
       - name: DEV - Update ${{ needs.build.outputs.release_tag }} tag
-        uses: fortify/shared-github/actions/fortify/update-tag@5ad1afec0f56a21b03f0887eea35505cb6a66554
+        uses: fortify/shared-github/actions/fortify/update-tag@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         if: needs.build.outputs.do_dev_release
         with:
           tag_name: ${{ needs.build.outputs.release_tag }}
@@ -411,6 +449,15 @@ jobs:
         run: |
           files=$(find "./artifacts/release-assets" -type f -printf "%p ")
           gh release upload "${RELEASE_TAG}" $files --clobber
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+
+      # Release-please creates production releases as drafts (see release-please-config.json), so
+      # users never see a release without assets
+      - name: PROD - Publish draft release
+        if: needs.build.outputs.do_prod_release
+        run: gh release edit "${RELEASE_TAG}" --draft=false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
@@ -433,16 +480,16 @@ jobs:
       contents: write
     steps:
       - name: Check-out source code
-        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@5ad1afec0f56a21b03f0887eea35505cb6a66554
+        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
             
       - name: Download artifacts
-        uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@5ad1afec0f56a21b03f0887eea35505cb6a66554
+        uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           path: ./artifacts
           name: combined-artifacts
     
       - name: PROD - Publish ${{ matrix.semantic_version }} tag
-        uses: fortify/shared-github/actions/fortify/update-tag@5ad1afec0f56a21b03f0887eea35505cb6a66554
+        uses: fortify/shared-github/actions/fortify/update-tag@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           tag_name: ${{ matrix.semantic_version }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -465,6 +512,15 @@ jobs:
     if: always() && needs.build.result == 'success' && needs.release.result == 'success'
     runs-on: ubuntu-latest
     steps:
+      # Token is scoped to actions:write on fortify/fcli-docker
+      - id: app-token
+        uses: fortify/shared-github/actions/3rdparty/actions/create-github-app-token/v3@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: fortify
+          repositories: fcli-docker
+          permission-actions: write
       - name: Trigger Docker image builds in fcli-docker repository
         run: | 
           gh workflow run docker.yml \
@@ -475,7 +531,7 @@ jobs:
             -f "isLatest=${DO_PROD_RELEASE}"
           echo "✓ Docker build triggered in fortify/fcli-docker repository"
         env:
-          GITHUB_TOKEN: ${{ secrets.FCLI_DOCKER_TRIGGER_TOKEN }}
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
           RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
           DO_RELEASE: ${{ needs.build.outputs.do_release }}
           DO_PROD_RELEASE: ${{ needs.build.outputs.do_prod_release }}
@@ -493,12 +549,12 @@ jobs:
       pages: write
     steps:
       - name: Check-out existing docs from gh-pages branch
-        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@5ad1afec0f56a21b03f0887eea35505cb6a66554
+        uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           ref: gh-pages
         
       - name: Download artifacts
-        uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@5ad1afec0f56a21b03f0887eea35505cb6a66554
+        uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           path: ./tmp
           name: build-output

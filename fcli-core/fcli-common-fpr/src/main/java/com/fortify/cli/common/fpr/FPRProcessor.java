@@ -166,8 +166,7 @@ public class FPRProcessor {
             return true;
         }
 
-        String analysisTagValue = tags.get(FprConstants.ANALYSIS_TAG_ID);
-        return !StringUtil.isPendingReviewValue(analysisTagValue);
+        return !StringUtil.isPendingReviewValue(auditIssue.getTagValue(primaryTagId()));
     }
 
     private String resolveIssueStatus(AuditIssue auditIssue) {
@@ -179,15 +178,23 @@ public class FPRProcessor {
         List<String> candidateTagIds = new ArrayList<>(List.of(
             FprConstants.AUDITOR_STATUS_TAG_ID,
             FprConstants.FOD_TAG_ID,
-            FprConstants.ANALYSIS_TAG_ID));
+            primaryTagId()));
         candidateTagIds.addAll(auditTagConfig.additionalStatusTagIds());
         for (String tagId : candidateTagIds) {
-            String value = tags.get(tagId);
+            String value = auditIssue.getTagValue(tagId);
             if (value != null && !value.trim().isEmpty()) {
                 return value;
             }
         }
 
         return null;
+    }
+
+    private String primaryTagId() {
+        FilterTemplate template = fprInfo.getFilterTemplate();
+        String primaryTagId = template == null ? null : template.getPrimaryTagId();
+        // Older standalone FPRs may lack primary metadata. Retain conservative legacy filtering;
+        // SSC audits validate current version metadata before relying on any FPR eligibility.
+        return primaryTagId == null ? FprConstants.ANALYSIS_TAG_ID : primaryTagId;
     }
 }

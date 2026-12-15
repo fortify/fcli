@@ -258,7 +258,7 @@ public class AuditProcessor {
                 resultConfig = null;
             }
 
-            if (resultConfig != null && resultConfig.getValue() != null && !resultConfig.getValue().isEmpty()) {
+            if (resultConfig != null && resultConfig.getValue() != null && !resultConfig.getValue().isBlank()) {
                 updateOrAddTag(issueElement, tagMappingConfig.getTag_id(), resultConfig.getValue());
             }
             suppressedHistoryValue = applySuppressionDecision(issueElement, issueElement.getAttribute("instanceId"), resultConfig,
@@ -276,8 +276,8 @@ public class AuditProcessor {
         return commentTimestamp;
     }
 
-
-    private void updateClientAuditTrail(Element issueElement, AuditResponse response, TagMappingConfig tagMappingConfig, Boolean suppressedHistoryValue) {
+    private void updateClientAuditTrail(Element issueElement, AuditResponse response, TagMappingConfig tagMappingConfig,
+            Boolean suppressedHistoryValue) {
         Element clientAuditTrail = getClientAuditTrailElement(issueElement);
 
         if (response != null && response.getAuditResult() != null) {
@@ -303,7 +303,7 @@ public class AuditProcessor {
                 resultConfig = null;
             }
 
-            if (resultConfig != null && resultConfig.getValue() != null && !resultConfig.getValue().isEmpty()) {
+            if (resultConfig != null && resultConfig.getValue() != null && !resultConfig.getValue().isBlank()) {
                 addTagHistory(clientAuditTrail, tagMappingConfig.getTag_id(), resultConfig.getValue());
             }
             if (suppressedHistoryValue != null) {
@@ -388,6 +388,9 @@ public class AuditProcessor {
 
         for (int i = 0; i < tagNodes.getLength(); i++) {
             Element currentTag = (Element) tagNodes.item(i);
+            if (currentTag.getParentNode() != issueElement) {
+                continue;
+            }
             if (currentTag.getAttribute("id").equalsIgnoreCase(tagId)) {
                 tagElement = currentTag;
                 break;
@@ -480,7 +483,7 @@ public class AuditProcessor {
                 resultConfig = null;
             }
 
-            if (resultConfig != null && resultConfig.getValue() != null && !resultConfig.getValue().isEmpty()) {
+            if (resultConfig != null && resultConfig.getValue() != null && !resultConfig.getValue().isBlank()) {
                 updateOrAddTag(newIssue, tagMappingConfig.getTag_id(), resultConfig.getValue());
             }
             suppressedHistoryValue = applySuppressionDecision(newIssue, instanceId, resultConfig, tagMappingConfig, issueCategoryLookup);

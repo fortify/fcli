@@ -3,7 +3,10 @@ run-name: "Fortify on Demand Scan (${{ github.event_name }})"
 
 on:
   workflow_dispatch:
+  # Release-please branches and PRs only update changelog and version metadata
   push:
+    branches-ignore:
+      - 'release-please--**'
     paths-ignore:
       - '**/*.md'
       - 'doc-resources/**'
@@ -13,6 +16,8 @@ on:
       - '.github/skills/**'
       - '.github/agents/**'
   pull_request:
+    branches-ignore:
+      - 'rel/**'
     paths-ignore:
       - '**/*.md'
       - 'doc-resources/**'
@@ -31,12 +36,12 @@ permissions:
 
 jobs:
   check-duplicate-run:
-    uses: fortify/shared-github/.github/workflows/reusable-check-duplicate-run.yml@5ad1afec0f56a21b03f0887eea35505cb6a66554
+    uses: fortify/shared-github/.github/workflows/reusable-check-duplicate-run.yml@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
 
   FoD-Scan:
     needs: check-duplicate-run
     if: needs.check-duplicate-run.outputs.should_skip != 'true'
-    uses: fortify/shared-github/.github/workflows/reusable-fortify-analysis.yml@5ad1afec0f56a21b03f0887eea35505cb6a66554
+    uses: fortify/shared-github/.github/workflows/reusable-fortify-analysis.yml@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
     with:
       java-version: '17'
     secrets: inherit

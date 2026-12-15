@@ -40,6 +40,27 @@ class FPRProcessorTest {
     private Path tempFprFile;
     private FprHandle fprHandle;
 
+    @Test
+    void customPrimaryDrivesAuditedAndIssueStatusFiltersNotRenamedAnalysis() throws Exception {
+        createTestFpr(minimalAuditFvdl(), """
+                <FilterTemplate>
+                  <TagDefinition id="%s" valueType="LIST"><name>Do Not Set</name><value id="1">Human decision</value></TagDefinition>
+                  <TagDefinition id="%s" valueType="LIST"><name>Developer Status</name><value id="1">Developer decision</value></TagDefinition>
+                  <PrimaryTag><primaryTagGUID>%s</primaryTagGUID></PrimaryTag>
+                </FilterTemplate>
+                """.formatted(CUSTOM_TAG_ID, FprConstants.ANALYSIS_TAG_ID, CUSTOM_TAG_ID));
+        Vulnerability primaryTriaged = processSingleVulnerability(AuditIssue.builder().instanceId("instance-1")
+                .tags(Map.of(CUSTOM_TAG_ID, "Human decision")).build());
+        assertTrue(primaryTriaged.isAudited());
+        assertEquals("Human decision", primaryTriaged.getIssueStatus());
+        assertEquals(1, VulnerabilityFilterer.filter(List.of(primaryTriaged), "audited:true").size());
+        assertEquals(1, VulnerabilityFilterer.filter(List.of(primaryTriaged), "[issue status]:\"Human decision\"").size());
+        Vulnerability developerTriaged = processSingleVulnerability(AuditIssue.builder().instanceId("instance-1")
+                .tags(Map.of(FprConstants.ANALYSIS_TAG_ID, "Developer decision")).build());
+        assertFalse(developerTriaged.isAudited());
+        assertEquals(1, VulnerabilityFilterer.filter(List.of(developerTriaged), "audited:false").size());
+    }
+
     @AfterEach
     void tearDown() throws Exception {
         if (fprHandle != null) {
@@ -168,11 +189,21 @@ class FPRProcessorTest {
     }
 
     private void createTestFpr(String auditFvdlXml) throws Exception {
+        createTestFpr(auditFvdlXml, null);
+    }
+
+    private void createTestFpr(String auditFvdlXml, String filterTemplateXml) throws Exception {
         tempFprFile = Files.createTempFile("fpr-processor", ".fpr");
         try (ZipOutputStream zipOutputStream = new ZipOutputStream(Files.newOutputStream(tempFprFile))) {
             zipOutputStream.putNextEntry(new ZipEntry("audit.fvdl"));
             zipOutputStream.write(auditFvdlXml.getBytes(StandardCharsets.UTF_8));
             zipOutputStream.closeEntry();
+
+            if (filterTemplateXml != null) {
+                zipOutputStream.putNextEntry(new ZipEntry("filtertemplate.xml"));
+                zipOutputStream.write(filterTemplateXml.getBytes(StandardCharsets.UTF_8));
+                zipOutputStream.closeEntry();
+            }
 
             zipOutputStream.putNextEntry(new ZipEntry("src-archive/index.xml"));
             zipOutputStream.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?><index/>".getBytes(StandardCharsets.UTF_8));
