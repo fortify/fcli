@@ -233,11 +233,20 @@ public class FcliDataHelper {
         return Files.exists(filePath);
     }
     
+    /**
+     * Resolve the given path against the fcli data directory and verify that the result is located
+     * within the fcli data, state or config directory. Absolute paths are allowed to point to custom
+     * FCLI_STATE_DIR or FCLI_CONFIG_DIR locations outside the data directory. Note that the check
+     * is intentionally lexical (normalized paths, not symlink-aware), as these directories are
+     * user-owned and may legitimately be symlinked.
+     */
     public static Path resolveFcliHomePath(Path relativePath) {
-        var fcliHomePath = getFcliHomePath();
-        var resolvedPath = fcliHomePath.resolve(relativePath).normalize();
-        if ( !resolvedPath.startsWith(fcliHomePath.normalize()) ) {
-            throw new FcliBugException(String.format("Path %s is not within fcli home directory", relativePath));
+        var resolvedPath = getFcliHomePath().resolve(relativePath).normalize();
+        var withinFcliDataDirs = Stream.of(getFcliHomePath(), getFcliStatePath(), getFcliConfigPath())
+                .map(Path::normalize)
+                .anyMatch(resolvedPath::startsWith);
+        if ( !withinFcliDataDirs ) {
+            throw new FcliBugException(String.format("Path %s is not within fcli home, state or config directory", relativePath));
         }
         return resolvedPath;
     }
