@@ -14,6 +14,7 @@ package com.fortify.cli.aviator.grpc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -54,6 +55,7 @@ import com.fortify.aviator.grpc.CorrelationResponse;
 import com.fortify.aviator.grpc.CorrelationServerMessage;
 import com.fortify.aviator.grpc.CorrelationServiceGrpc;
 import com.fortify.aviator.grpc.CorrelationValidationResponse;
+import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 import com.fortify.cli.aviator._common.exception.AviatorStreamTimeoutException;
 import com.fortify.cli.aviator.config.IAviatorLogger;
 import com.fortify.cli.common.fpr.Vulnerability;
@@ -411,20 +413,66 @@ class StreamRecoveryTest {
         try (var scheduler = new ManualScheduler(); var run = run(dast, channel, scheduler)) {
             var first = channel.attempt(0);
             first.awaitMessages(1);
-            first.respond(run.error("", "APPLICATION_BUSY", 0));
-            for (int i = 1; i <= 3; i++) {
+            first.respond(run.init());
+            first.awaitMessages(2);
+            first.fail(Status.UNAVAILABLE);
+            scheduler.advance(10, TimeUnit.SECONDS);
+            var second = channel.attempt(1);
+            second.awaitMessages(1);
+            second.respond(run.error("", "APPLICATION_BUSY", 0));
+            for (int i = 2; i <= 4; i++) {
                 scheduler.advance(30, TimeUnit.SECONDS);
                 var attempt = channel.attempt(i);
                 attempt.awaitMessages(1);
                 attempt.respond(run.error("", "APPLICATION_BUSY", 0));
             }
             scheduler.advance(40, TimeUnit.SECONDS);
-            var recovered = channel.attempt(4);
+            var recovered = channel.attempt(5);
             recovered.awaitMessages(1);
             recovered.respond(run.init());
             recovered.awaitMessages(2);
             scheduler.advance(200, TimeUnit.SECONDS);
             assertFalse(run.future.isDone());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void firstInitApplicationBusyErrorFailsImmediatelyWithoutRetry(boolean dast) throws Exception {
+        for (var serverMessage : List.of("", "Another audit is already active")) {
+            var channel = new FakeChannel();
+            try (var scheduler = new ManualScheduler(); var run = run(dast, channel, scheduler)) {
+                var first = channel.attempt(0);
+                first.awaitMessages(1);
+                first.respond(run.error("", "APPLICATION_BUSY", serverMessage));
+                var failure = assertThrows(CompletionException.class, run.future::join);
+                var cause = assertInstanceOf(AviatorSimpleException.class, failure.getCause());
+                String expected = serverMessage.isBlank()
+                    ? "Aviator application is busy: another operation is in progress" : serverMessage;
+                assertEquals(expected, cause.getMessage());
+                scheduler.advance(300, TimeUnit.SECONDS);
+                assertEquals(1, channel.attemptCount());
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void firstInitApplicationBusyInitResponseFailsImmediatelyWithoutRetry(boolean dast) throws Exception {
+        for (var serverMessage : List.of("", "Another audit is already active")) {
+            var channel = new FakeChannel();
+            try (var scheduler = new ManualScheduler(); var run = run(dast, channel, scheduler)) {
+                var first = channel.attempt(0);
+                first.awaitMessages(1);
+                first.respond(run.initError("APPLICATION_BUSY", serverMessage));
+                var failure = assertThrows(CompletionException.class, run.future::join);
+                var cause = assertInstanceOf(AviatorSimpleException.class, failure.getCause());
+                String expected = serverMessage.isBlank()
+                    ? "Aviator application is busy: another operation is in progress" : serverMessage;
+                assertEquals(expected, cause.getMessage());
+                scheduler.advance(300, TimeUnit.SECONDS);
+                assertEquals(1, channel.attemptCount());
+            }
         }
     }
 
@@ -767,10 +815,19 @@ class StreamRecoveryTest {
                     .setStatus("SUCCESS").setReservedQuota(quota)).build();
         }
         Object error(String id, String status, long retryAfterMs) {
+            return error(id, status, "");
+        }
+        Object error(String id, String status, String message) {
             return dast ? DastAuditServerMessage.newBuilder().setError(DastAuditErrorResponse.newBuilder()
-                .setRequestId(id).setStatus(status)).build()
+                .setRequestId(id).setStatus(status).setStatusMessage(message)).build()
                 : CorrelationServerMessage.newBuilder().setError(CorrelationErrorResponse.newBuilder()
-                    .setRequestId(id).setStatus(status)).build();
+                    .setRequestId(id).setStatus(status).setStatusMessage(message)).build();
+        }
+        Object initError(String status, String message) {
+            return dast ? DastAuditServerMessage.newBuilder().setInit(DastAuditInitResponse.newBuilder()
+                .setStatus(status).setStatusMessage(message)).build()
+                : CorrelationServerMessage.newBuilder().setInit(CorrelationInitResponse.newBuilder()
+                    .setStatus(status).setStatusMessage(message)).build();
         }
         Object terminal(Object request) {
             return dast ? DastAuditServerMessage.newBuilder().setAudit(DastAuditResponse.newBuilder()

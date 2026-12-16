@@ -488,8 +488,10 @@ class AviatorStreamProcessor implements AutoCloseable {
                             logger.info("Stream initialized successfully");
                             startPingPong(attempt);
                         } else {
-                            if ("APPLICATION_BUSY".equals(response.getStatus())) {
-                                failAttempt(attempt, new AviatorSimpleException("Application is busy"), true, responses, resultFuture);
+                            if (StreamConnectionRecovery.APPLICATION_BUSY_STATUS.equals(response.getStatus())) {
+                                failAttempt(attempt, new AviatorSimpleException(
+                                        StreamConnectionRecovery.applicationBusyMessage(response.getStatusMessage())),
+                                        recoveryEpisode != null, responses, resultFuture);
                                 return;
                             }
                             String errorMessage = "Stream initialization failed: " + response.getStatusMessage();

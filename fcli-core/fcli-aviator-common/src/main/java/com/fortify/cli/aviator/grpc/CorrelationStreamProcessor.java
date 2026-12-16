@@ -511,8 +511,9 @@ public class CorrelationStreamProcessor implements AutoCloseable {
 
     private void handleInitResponse(CorrelationInitResponse resp) {
         if (state.isStreamInitialized || recovery.expireIfOverdue()) return;
-        if ("APPLICATION_BUSY".equals(resp.getStatus())) {
-            handleStreamError(new AviatorSimpleException("Application is busy"), true);
+        if (StreamConnectionRecovery.APPLICATION_BUSY_STATUS.equals(resp.getStatus())) {
+            handleStreamError(new AviatorSimpleException(
+                StreamConnectionRecovery.applicationBusyMessage(resp.getStatusMessage())), recovery.active());
             return;
         }
         if (!initializationTimeout.initialized()) return;
@@ -693,8 +694,12 @@ public class CorrelationStreamProcessor implements AutoCloseable {
                                       CompletableFuture<CorrelationResult> resultFuture) {
         if (!this.resultFuture.isActive()) return;
         String requestId = resp.getRequestId();
-        if (!state.isStreamInitialized && ("APPLICATION_BUSY".equals(resp.getStatus())
-                || recovery.active() && ServerBusyBackoff.isServerBusy(resp.getStatus()))) {
+        if (!state.isStreamInitialized && StreamConnectionRecovery.APPLICATION_BUSY_STATUS.equals(resp.getStatus())) {
+            handleStreamError(new AviatorSimpleException(
+                StreamConnectionRecovery.applicationBusyMessage(resp.getStatusMessage())), recovery.active());
+            return;
+        }
+        if (!state.isStreamInitialized && recovery.active() && ServerBusyBackoff.isServerBusy(resp.getStatus())) {
             handleStreamError(new AviatorSimpleException("Aviator server is busy"), true);
             return;
         }

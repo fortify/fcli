@@ -52,6 +52,7 @@ import com.fortify.aviator.grpc.AuditResult;
 import com.fortify.aviator.grpc.AuditorResponse;
 import com.fortify.aviator.grpc.AuditorServiceGrpc;
 import com.fortify.aviator.grpc.UserPromptRequest;
+import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 import com.fortify.cli.aviator._common.exception.AviatorStreamTimeoutException;
 import com.fortify.cli.aviator.audit.model.AuditOutcome;
 import com.fortify.cli.aviator.audit.model.IssueData;
@@ -345,7 +346,25 @@ class AviatorStreamRecoveryTest {
             call.respond(status);
             assertInstanceOf(SastStreamOutcome.Failed.class, fixture.result.get(5, TimeUnit.SECONDS));
             fixture.scheduler.advanceTo(300_000);
-            assertTrue(fixture.channel.calls.isEmpty(), "Only exact APPLICATION_BUSY may retry initialization");
+            assertTrue(fixture.channel.calls.isEmpty(), "Permanent initialization rejection must not retry");
+        }
+    }
+
+    @Test
+    void firstInitApplicationBusyFailsImmediatelyWithoutRetry() throws Exception {
+        for (var serverMessage : List.of("", "Another audit is already active")) {
+            try (var fixture = new Fixture()) {
+                var call = fixture.channel.nextCall();
+                call.takeRequest();
+                call.respond("APPLICATION_BUSY", serverMessage);
+                var failed = assertInstanceOf(SastStreamOutcome.Failed.class, fixture.result.get(5, TimeUnit.SECONDS));
+                var cause = assertInstanceOf(AviatorSimpleException.class, failed.failure());
+                String expected = serverMessage.isBlank()
+                    ? "Aviator application is busy: another operation is in progress" : serverMessage;
+                assertEquals(expected, cause.getMessage());
+                fixture.scheduler.advanceTo(300_000);
+                assertTrue(fixture.channel.calls.isEmpty(), "First-init APPLICATION_BUSY must not retry");
+            }
         }
     }
 
@@ -736,7 +755,10 @@ class AviatorStreamRecoveryTest {
             }
         }
         void fail(Status status) { listener.onClose(status, new Metadata()); }
-        void respond(String status) { listener.onMessage(AuditorResponse.newBuilder().setStatus(status).build()); }
+        void respond(String status) { respond(status, ""); }
+        void respond(String status, String message) {
+            listener.onMessage(AuditorResponse.newBuilder().setStatus(status).setStatusMessage(message).build());
+        }
 
         UserPromptRequest takeRequest() throws Exception {
             var request = requests.poll(5, TimeUnit.SECONDS);
