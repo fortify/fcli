@@ -1,6 +1,6 @@
 ---
 title: 'Fortify CLI (fcli) Developer Information'
-fcli_version: 0.20261214.123826-dev_v3.x
+fcli_version: 0.20261216.111217-dev_v3.x
 ---
 
 <!DOCTYPE html>
@@ -17,13 +17,13 @@ fcli_version: 0.20261214.123826-dev_v3.x
 </head>
 <body class="article toc2 toc-left">
 
-{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261214.123826-dev_v3.x" %}
+{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261216.111217-dev_v3.x" %}
 
 
 <div id="header">
 <h1>Fortify CLI (fcli) Developer Information</h1>
 <div class="details">
-<span id="revnumber">version 0.20261214.123826-dev_v3.x</span>
+<span id="revnumber">version 0.20261216.111217-dev_v3.x</span>
 </div>
 <div id="toc" class="toc2">
 <div id="toctitle">Table of Contents</div>
@@ -107,6 +107,9 @@ fcli_version: 0.20261214.123826-dev_v3.x
 </div>
 <div class="paragraph">
 <p>Changes are never merged into the <code>rel/v3.x</code> branch directly; the PR merge workflow only merges PRs targeting <code>dev/v3.x</code>. If an urgent bug fix needs to be released while <code>dev/v3.x</code> contains unreleased features that aren&#8217;t ready for release yet, an admin needs to handle this manually, for example by temporarily reverting those features on <code>dev/v3.x</code>.</p>
+</div>
+<div class="paragraph">
+<p>The older <code>dev/v2.x</code>, <code>rel/v2.x</code> and <code>rel/v1.x</code> branches are archived and read-only; active development and releases use the v3 branches above. Their workflow definitions have been removed, and an active ruleset blocks all updates, including PR merges. An administrator would need to disable the ruleset before updating one of these branches. The prior branch contents are preserved by the <code>v2.12.3</code> and <code>v1.3.3</code> release tags.</p>
 </div>
 <div class="paragraph">
 <p>Apart from the branches listed above, there&#8217;s also a <code>gh-pages</code> branch that is used to publish documentation to <a href="https://fortify.github.io/fcli" class="bare">https://fortify.github.io/fcli</a>. Most of the files in this branch are either static or automatically generated during fcli builds, so other than changing documentation structure or performing cleanup (like removing documentation for outdated fcli versions), in general this branch shouldn&#8217;t be touched.</p>
@@ -1198,8 +1201,8 @@ public class &lt;Module&gt;&lt;Entity&gt;&lt;Action&gt;Command extends &lt;Super
 </div>
 <div id="footer">
 <div id="footer-text">
-Version 0.20261214.123826-dev_v3.x<br>
-Last updated 2026-12-14 12:38:26 UTC
+Version 0.20261216.111217-dev_v3.x<br>
+Last updated 2026-12-16 11:12:17 UTC
 </div>
 </div>
 </body>
