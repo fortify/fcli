@@ -224,7 +224,8 @@ public class DastAuditStreamProcessor implements AutoCloseable {
         if (streamInitialized || recovery.expireIfOverdue()) return;
         if (StreamConnectionRecovery.APPLICATION_BUSY_STATUS.equals(response.getStatus())) {
             handleStreamError(new AviatorSimpleException(
-                StreamConnectionRecovery.applicationBusyMessage(response.getStatusMessage())), recovery.active());
+                StreamConnectionRecovery.applicationBusyMessage(config.applicationName(), response.getStatusMessage())),
+                recovery.active());
             return;
         }
         if (!initializationTimeout.initialized()) return;
@@ -326,7 +327,8 @@ public class DastAuditStreamProcessor implements AutoCloseable {
     private void handleError(DastAuditErrorResponse response) {
         if (!streamInitialized && StreamConnectionRecovery.APPLICATION_BUSY_STATUS.equals(response.getStatus())) {
             handleStreamError(new AviatorSimpleException(
-                StreamConnectionRecovery.applicationBusyMessage(response.getStatusMessage())), recovery.active());
+                StreamConnectionRecovery.applicationBusyMessage(config.applicationName(), response.getStatusMessage())),
+                recovery.active());
             return;
         }
         if (!streamInitialized && recovery.active() && ServerBusyBackoff.isServerBusy(response.getStatus())) {

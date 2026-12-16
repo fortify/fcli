@@ -490,7 +490,8 @@ class AviatorStreamProcessor implements AutoCloseable {
                         } else {
                             if (StreamConnectionRecovery.APPLICATION_BUSY_STATUS.equals(response.getStatus())) {
                                 failAttempt(attempt, new AviatorSimpleException(
-                                        StreamConnectionRecovery.applicationBusyMessage(response.getStatusMessage())),
+                                        StreamConnectionRecovery.applicationBusyMessage(
+                                                currentStreamState.projectName, response.getStatusMessage())),
                                         recoveryEpisode != null, responses, resultFuture);
                                 return;
                             }

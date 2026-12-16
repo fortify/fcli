@@ -448,7 +448,8 @@ class StreamRecoveryTest {
                 var failure = assertThrows(CompletionException.class, run.future::join);
                 var cause = assertInstanceOf(AviatorSimpleException.class, failure.getCause());
                 String expected = serverMessage.isBlank()
-                    ? "Aviator application is busy: another operation is in progress" : serverMessage;
+                    ? "Aviator application 'app' is busy: another operation is in progress"
+                    : "Aviator application 'app' is busy: " + serverMessage;
                 assertEquals(expected, cause.getMessage());
                 scheduler.advance(300, TimeUnit.SECONDS);
                 assertEquals(1, channel.attemptCount());
@@ -468,7 +469,8 @@ class StreamRecoveryTest {
                 var failure = assertThrows(CompletionException.class, run.future::join);
                 var cause = assertInstanceOf(AviatorSimpleException.class, failure.getCause());
                 String expected = serverMessage.isBlank()
-                    ? "Aviator application is busy: another operation is in progress" : serverMessage;
+                    ? "Aviator application 'app' is busy: another operation is in progress"
+                    : "Aviator application 'app' is busy: " + serverMessage;
                 assertEquals(expected, cause.getMessage());
                 scheduler.advance(300, TimeUnit.SECONDS);
                 assertEquals(1, channel.attemptCount());

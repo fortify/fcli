@@ -360,7 +360,8 @@ class AviatorStreamRecoveryTest {
                 var failed = assertInstanceOf(SastStreamOutcome.Failed.class, fixture.result.get(5, TimeUnit.SECONDS));
                 var cause = assertInstanceOf(AviatorSimpleException.class, failed.failure());
                 String expected = serverMessage.isBlank()
-                    ? "Aviator application is busy: another operation is in progress" : serverMessage;
+                    ? "Aviator application 'app' is busy: another operation is in progress"
+                    : "Aviator application 'app' is busy: " + serverMessage;
                 assertEquals(expected, cause.getMessage());
                 fixture.scheduler.advanceTo(300_000);
                 assertTrue(fixture.channel.calls.isEmpty(), "First-init APPLICATION_BUSY must not retry");

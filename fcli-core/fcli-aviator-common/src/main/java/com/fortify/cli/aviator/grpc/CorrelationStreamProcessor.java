@@ -513,7 +513,8 @@ public class CorrelationStreamProcessor implements AutoCloseable {
         if (state.isStreamInitialized || recovery.expireIfOverdue()) return;
         if (StreamConnectionRecovery.APPLICATION_BUSY_STATUS.equals(resp.getStatus())) {
             handleStreamError(new AviatorSimpleException(
-                StreamConnectionRecovery.applicationBusyMessage(resp.getStatusMessage())), recovery.active());
+                StreamConnectionRecovery.applicationBusyMessage(state.applicationName, resp.getStatusMessage())),
+                recovery.active());
             return;
         }
         if (!initializationTimeout.initialized()) return;
@@ -696,7 +697,8 @@ public class CorrelationStreamProcessor implements AutoCloseable {
         String requestId = resp.getRequestId();
         if (!state.isStreamInitialized && StreamConnectionRecovery.APPLICATION_BUSY_STATUS.equals(resp.getStatus())) {
             handleStreamError(new AviatorSimpleException(
-                StreamConnectionRecovery.applicationBusyMessage(resp.getStatusMessage())), recovery.active());
+                StreamConnectionRecovery.applicationBusyMessage(state.applicationName, resp.getStatusMessage())),
+                recovery.active());
             return;
         }
         if (!state.isStreamInitialized && recovery.active() && ServerBusyBackoff.isServerBusy(resp.getStatus())) {

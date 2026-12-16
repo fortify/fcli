@@ -30,8 +30,7 @@ import io.grpc.StatusRuntimeException;
  */
 final class StreamConnectionRecovery {
     static final String APPLICATION_BUSY_STATUS = "APPLICATION_BUSY";
-    private static final String DEFAULT_APPLICATION_BUSY_MESSAGE =
-        "Aviator application is busy: another operation is in progress";
+    private static final String DEFAULT_APPLICATION_BUSY_DETAIL = "another operation is in progress";
 
     private final ScheduledExecutorService scheduler;
     private final Object lifecycleLock;
@@ -88,10 +87,14 @@ final class StreamConnectionRecovery {
         return Math.min(delay, Constants.STREAM_RETRY_MAX_DELAY_MS) + ThreadLocalRandom.current().nextLong(1000);
     }
 
-    static String applicationBusyMessage(String statusMessage) {
-        return statusMessage != null && !statusMessage.isBlank()
+    static String applicationBusyMessage(String applicationName, String statusMessage) {
+        String prefix = applicationName != null && !applicationName.isBlank()
+            ? "Aviator application '" + applicationName + "' is busy: "
+            : "Aviator application is busy: ";
+        String detail = statusMessage != null && !statusMessage.isBlank()
             ? statusMessage
-            : DEFAULT_APPLICATION_BUSY_MESSAGE;
+            : DEFAULT_APPLICATION_BUSY_DETAIL;
+        return prefix + detail;
     }
 
     static boolean isRetryable(Throwable error) {
