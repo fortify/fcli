@@ -273,9 +273,11 @@ formatters:
             desc: >-
               (PREVIEW) If `DO_AVIATOR_REMEDIATIONS` is set to true (implied if any of the other two
               `AVIATOR_REMEDIATIONS_*` variables are set) and Aviator remediations are available, those remediations
-              will be applied to the local source code, committed, and pushed to a new branch. On GitHub, a Pull Request
-              is created from that branch using the fcli-provided actionRef:_:github-remediations-pr action; on other CI
-              systems the fcli-provided actionRef:_:push-remediations action is used to push the branch without creating a
+              will be applied to the local source code and committed to a new branch. On GitHub and Azure Pipelines,
+              the fcli-provided actionRef:_:github-remediations-pr or actionRef:_:ado-remediations-pr action pushes the
+              branch and creates a Pull Request. On Azure Pipelines, packaging runs before pushing by default; use
+              `--verify-build=false` in `AVIATOR_REMEDIATIONS_EXTRA_OPTS` to skip this check. On other CI systems,
+              the fcli-provided actionRef:_:push-remediations action is used to push the branch without creating a
               Pull or Merge Request. A custom action can be specified through `AVIATOR_REMEDIATIONS_ACTION`, and extra
               options for the fcli action can be specified through the `AVIATOR_REMEDIATIONS_EXTRA_OPTS` environment
               variable, which may include fcli options to allow unsigned custom actions to be used. The branch push is
@@ -472,9 +474,11 @@ formatters:
             desc: >-
               (PREVIEW) If `DO_AVIATOR_REMEDIATIONS` is set to true (implied if any of the other two
               `AVIATOR_REMEDIATIONS_*` variables are set) and Aviator remediations are available, those remediations
-              will be applied to the local source code, committed, and pushed to a new branch. On GitHub, a Pull Request
-              is created from that branch using the fcli-provided actionRef:_:github-remediations-pr action; on other CI
-              systems the fcli-provided actionRef:_:push-remediations action is used to push the branch without creating a
+              will be applied to the local source code and committed to a new branch. On GitHub and Azure Pipelines,
+              the fcli-provided actionRef:_:github-remediations-pr or actionRef:_:ado-remediations-pr action pushes the
+              branch and creates a Pull Request. On Azure Pipelines, packaging runs before pushing by default; use
+              `--verify-build=false` in `AVIATOR_REMEDIATIONS_EXTRA_OPTS` to skip this check. On other CI systems,
+              the fcli-provided actionRef:_:push-remediations action is used to push the branch without creating a
               Pull or Merge Request. A custom action can be specified through `AVIATOR_REMEDIATIONS_ACTION`, and extra
               options for the fcli action can be specified through the `AVIATOR_REMEDIATIONS_EXTRA_OPTS` environment
               variable, which may include fcli options to allow unsigned custom actions to be used. The branch push is
