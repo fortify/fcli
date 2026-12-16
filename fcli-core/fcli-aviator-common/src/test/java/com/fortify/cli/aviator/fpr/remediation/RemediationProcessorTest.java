@@ -401,6 +401,62 @@ class RemediationProcessorTest {
         assertEquals("line1\nreplaced2\nline3\n", Files.readString(sourceFile));
     }
 
+    @Test
+    void preservesMethodClosingBraceWhenReplacementIncludesIt() throws Exception {
+        String source = "class Example {\r\n    void run() {\r\n        oldCall();\r\n    }\r\n}\r\n";
+        String original = "    void run() {\n        oldCall();\n    }";
+        String replacement = "    void run() {\n        newCall();\n    }";
+        Path sourceFile = writeSourceFile("Example.cs", source);
+        Path fprPath = buildFpr(List.of(
+            new MultiHunkRemediationSpec("method-fix", List.of(new FileSpec("Example.cs", List.of(
+                new HunkSpec(2, 4, 1, 1, source.stripTrailing(), original, replacement)))))));
+
+        RemediationMetric metric = apply(fprPath);
+
+        assertEquals(1, metric.appliedRemediations());
+        assertEquals(source.replace("oldCall();", "newCall();"), Files.readString(sourceFile));
+    }
+
+    @Test
+    void preservesNewNestedClosingBraceWithDifferentIndentation() throws Exception {
+        String source = "class Example {\n    void run() {\n        oldCall();\n    }\n}\n";
+        String replacement = "        if (ready()) {\n            newCall();\n        }";
+        Path sourceFile = writeSourceFile(source);
+        Path fprPath = createRemediationFprWithHash(3, 3, 2, 2, source.stripTrailing(),
+            "        oldCall();", replacement, TestHashUtil.sha256Base64Unix(source));
+
+        RemediationMetric metric = apply(fprPath);
+
+        assertEquals(1, metric.appliedRemediations());
+        assertEquals(source.replace("        oldCall();", replacement), Files.readString(sourceFile));
+    }
+
+    @Test
+    void preservesRepeatedBoundaryLineWithinReplacementRange() throws Exception {
+        String source = "before\nrepeat\nrepeat\nold\nafter\n";
+        Path sourceFile = writeSourceFile(source);
+        Path fprPath = createRemediationFprWithHash(3, 4, 2, 1, source.stripTrailing(),
+            "repeat\nold", "repeat\nnew", TestHashUtil.sha256Base64Unix(source));
+
+        RemediationMetric metric = apply(fprPath);
+
+        assertEquals(1, metric.appliedRemediations());
+        assertEquals("before\nrepeat\nrepeat\nnew\nafter\n", Files.readString(sourceFile));
+    }
+
+    @Test
+    void preservesRepeatedTrailingBoundaryLineWithinReplacementRange() throws Exception {
+        String source = "before\nold\nrepeat\nrepeat\nafter\n";
+        Path sourceFile = writeSourceFile(source);
+        Path fprPath = createRemediationFprWithHash(2, 3, 1, 2, source.stripTrailing(),
+            "old\nrepeat", "new\nrepeat", TestHashUtil.sha256Base64Unix(source));
+
+        RemediationMetric metric = apply(fprPath);
+
+        assertEquals(1, metric.appliedRemediations());
+        assertEquals("before\nnew\nrepeat\nrepeat\nafter\n", Files.readString(sourceFile));
+    }
+
     /**
      * Regression test: the offset ledger must record the delta actually spliced into the file
      * (post boundary-dedup), not the raw NewCode line count. A prior hunk in this file drops a
@@ -523,6 +579,53 @@ class RemediationProcessorTest {
         assertEquals(1, metric.appliedRemediations());
         assertEquals(0, metric.skippedRemediations());
         assertEquals("before\nREPLACED\nafter\n", Files.readString(sourceFile));
+    }
+
+    @Test
+    void fodHashOfCrlfSourceWithoutFinalNewlineUsesDeclaredRange() throws Exception {
+        String source = "before\r\nTARGET\r\nTARGET\r\nafter\r\n";
+        Path sourceFile = writeSourceFile(source);
+        String hash = sha256Base64(source.substring(0, source.length() - 2).getBytes(StandardCharsets.UTF_8));
+        Path fprPath = createRemediationFprWithHash(2, 2, 1, 0,
+            "TARGET\nTARGET", "TARGET", "REPLACED", hash);
+
+        RemediationMetric metric = apply(fprPath);
+
+        assertEquals(1, metric.appliedRemediations());
+        assertEquals("before\r\nREPLACED\r\nTARGET\r\nafter\r\n", Files.readString(sourceFile));
+    }
+
+    @Test
+    void fodHashWithoutFinalNewlineUsesSourceEncoding() throws Exception {
+        String source = "caf\u00e9\r\nTARGET\r\nTARGET\r\nafter\r\n";
+        Path sourceFile = tempDir.resolve("Example.java");
+        Files.writeString(sourceFile, source, StandardCharsets.ISO_8859_1);
+        String hash = sha256Base64(source.substring(0, source.length() - 2).getBytes(StandardCharsets.ISO_8859_1));
+        Path fprPath = createRemediationFprWithHash(2, 2, 1, 0,
+            "TARGET\nTARGET", "TARGET", "REPLACED", hash);
+
+        RemediationMetric metric = apply(fprPath);
+
+        assertEquals(1, metric.appliedRemediations());
+        assertEquals("caf\u00e9\r\nREPLACED\r\nTARGET\r\nafter\r\n",
+            Files.readString(sourceFile, StandardCharsets.ISO_8859_1));
+    }
+
+    @Test
+    void fodHashWithoutFinalNewlineStillRejectsChangedSource() throws Exception {
+        String scannedSource = "before\r\nTARGET\r\nafter\r\n";
+        String currentSource = "before\r\nOTHER\r\nafter\r\n";
+        Path sourceFile = writeSourceFile(currentSource);
+        String hash = sha256Base64(scannedSource.substring(0, scannedSource.length() - 2)
+            .getBytes(StandardCharsets.UTF_8));
+        Path fprPath = createRemediationFprWithHash(2, 2, 1, 1,
+            "before\nTARGET\nafter", "TARGET", "REPLACED", hash);
+
+        RemediationMetric metric = apply(fprPath);
+
+        assertEquals(0, metric.appliedRemediations());
+        assertEquals(1, metric.skippedRemediations());
+        assertEquals(currentSource, Files.readString(sourceFile));
     }
 
     /**
