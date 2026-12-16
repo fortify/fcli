@@ -419,7 +419,7 @@ class StreamRecoveryTest {
             scheduler.advance(10, TimeUnit.SECONDS);
             var second = channel.attempt(1);
             second.awaitMessages(1);
-            second.respond(run.error("", "APPLICATION_BUSY", 0));
+            second.respond(run.initError("APPLICATION_BUSY", ""));
             for (int i = 2; i <= 4; i++) {
                 scheduler.advance(30, TimeUnit.SECONDS);
                 var attempt = channel.attempt(i);
