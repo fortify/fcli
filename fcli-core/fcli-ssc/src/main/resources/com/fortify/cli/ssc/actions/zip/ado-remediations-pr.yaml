@@ -16,10 +16,20 @@ usage:
 
     The action is intended for Azure Pipelines. It uses the organization,
     project, repository, PR source branch, and access token detected or
-    provided by Azure Pipelines. The pipeline access token needs permission to
-    push branches and create pull requests.
+    provided by Azure Pipelines.
     The request body is rendered through an fcli formatter so branch references
     and pull request text are sent as JSON.
+
+    Under Project Settings > Repositories > <target repository> > Security,
+    grant the Build Service identity used by the pipeline job token:
+      - Contribute and Create branch, to push the remediation branch.
+      - Contribute to pull requests, to open the remediation PR.
+
+    For project-scoped jobs, use <Project> Build Service (<Organization>).
+    For collection-scoped jobs, use Project Collection Build Service
+    (<Organization>). Grant permissions on the target repository, not to the
+    broader Build Service Accounts group. Force push and policy bypass are
+    not required.
 
 config:
   mcp: exclude
@@ -159,7 +169,7 @@ steps:
       pushedRef: ${#git.push(cli['source-dir'], cli['branch-name'])}
     on.fail:
       - throw:
-          msg: "Failed to push branch '${cli['branch-name']}'"
+          msg: "Failed to push branch '${cli['branch-name']}': ${lastException.pojo.cause?.message ?: lastException.message}"
           cause: ${lastException}
 
   - var.set:
