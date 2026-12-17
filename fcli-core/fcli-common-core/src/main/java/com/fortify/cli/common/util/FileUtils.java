@@ -178,7 +178,7 @@ public final class FileUtils {
         }
     }
 
-    public static final Function<Path,Path> defaultExtractPathResolver(Path targetPath, Function<Path,Path> sourcePathRewriter) {
+    private static final Function<Path,Path> defaultExtractPathResolver(Path targetPath, Function<Path,Path> sourcePathRewriter) {
         return sourcePath->{
             var newSourcePath = sourcePathRewriter==null ? sourcePath : sourcePathRewriter.apply(sourcePath);
             var normalizedTargetPath = targetPath.toAbsolutePath().normalize();
@@ -206,11 +206,6 @@ public final class FileUtils {
         extractZip(zipFile, defaultExtractPathResolver(realTargetPath, sourcePathRewriter), realTargetPath);
     }
     
-    @SneakyThrows
-    public static final void extractZip(File zipFile, Function<Path, Path> extractPathResolver) {
-        extractZip(zipFile, extractPathResolver, null);
-    }
-
     private static final void extractZip(File zipFile, Function<Path, Path> extractPathResolver, Path realTargetPath) throws IOException {
         try (FileInputStream fis = new FileInputStream(zipFile); ZipInputStream zipIn = new ZipInputStream(fis)) {
             for (ZipEntry ze; (ze = zipIn.getNextEntry()) != null; ) {
@@ -240,11 +235,6 @@ public final class FileUtils {
         extractTarGZ(tgzFile, defaultExtractPathResolver(realTargetPath, sourcePathRewriter), realTargetPath);
     }
     
-    @SneakyThrows
-    public static final void extractTarGZ(File tgzFile, Function<Path,Path> extractPathResolver) {
-        extractTarGZ(tgzFile, extractPathResolver, null);
-    }
-
     private static final void extractTarGZ(File tgzFile, Function<Path,Path> extractPathResolver, Path realTargetPath) throws IOException {
         try (InputStream source = Files.newInputStream(tgzFile.toPath());
                 GZIPInputStream gzip = new GZIPInputStream(source);
@@ -256,7 +246,7 @@ public final class FileUtils {
                 if(entry.isDirectory()) {
                     createExtractDirectories(realTargetPath, extractTo, entry.getName());
                 } else {
-                    if ( realTargetPath!=null ) { createExtractDirectories(realTargetPath, extractTo.getParent(), entry.getName()); }
+                    createExtractDirectories(realTargetPath, extractTo.getParent(), entry.getName());
                     Files.copy(tar, extractTo, StandardCopyOption.REPLACE_EXISTING);
                 }
             }
@@ -273,16 +263,11 @@ public final class FileUtils {
     }
 
     /**
-     * Create the given directory, which must be located within realTargetPath. If realTargetPath
-     * is not null, the directory is created one component at a time without following links,
+     * Create the given directory within realTargetPath one component at a time without following links,
      * rejecting existing symlinks or non-directories, so we never write outside the target directory
      * through a pre-existing symlinked directory.
      */
     private static final void createExtractDirectories(Path realTargetPath, Path dir, String entryName) throws IOException {
-        if ( realTargetPath==null ) {
-            Files.createDirectories(dir);
-            return;
-        }
         var current = realTargetPath;
         for ( var name : realTargetPath.relativize(dir) ) {
             current = current.resolve(name);

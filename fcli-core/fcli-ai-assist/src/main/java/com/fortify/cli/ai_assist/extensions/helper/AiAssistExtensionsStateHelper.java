@@ -44,9 +44,6 @@ import com.fortify.cli.common.util.FcliDataHelper;
  */
 final class AiAssistExtensionsStateHelper {
     private static final Logger LOG = LoggerFactory.getLogger(AiAssistExtensionsStateHelper.class);
-    private static final Path INSTALLATIONS_STATE_PATH =
-        Path.of("state", "ai-assist", "extensions", "installations.json");
-
     private AiAssistExtensionsStateHelper() {}
 
     // ──────────────────────────── Target dir manifest I/O ────────────────────────────
@@ -118,8 +115,12 @@ final class AiAssistExtensionsStateHelper {
 
     // ──────────────────────────── Installations state (fcli state) ────────────────────────────
 
+    private static Path getInstallationsStatePath() {
+        return FcliDataHelper.getFcliStatePath().resolve(Path.of("ai-assist", "extensions", "installations.json"));
+    }
+
     static AiAssistExtensionsInstallationsDescriptor loadInstallationsState() {
-        var desc = FcliDataHelper.readFile(INSTALLATIONS_STATE_PATH,
+        var desc = FcliDataHelper.readFile(getInstallationsStatePath(),
             AiAssistExtensionsInstallationsDescriptor.class, false);
         return desc != null ? desc : new AiAssistExtensionsInstallationsDescriptor();
     }
@@ -156,12 +157,12 @@ final class AiAssistExtensionsStateHelper {
             }
         }
 
-        FcliDataHelper.saveFile(INSTALLATIONS_STATE_PATH, existing, true);
+        FcliDataHelper.saveFile(getInstallationsStatePath(), existing, true);
     }
 
     static void clearInstallationsState(Set<String> contentTypeFilter) {
         if (contentTypeFilter == null || contentTypeFilter.isEmpty()) {
-            FcliDataHelper.deleteFile(INSTALLATIONS_STATE_PATH, false);
+            FcliDataHelper.deleteFile(getInstallationsStatePath(), false);
             return;
         }
         var state = loadInstallationsState();
@@ -174,9 +175,9 @@ final class AiAssistExtensionsStateHelper {
         }
         toRemove.forEach(state.getAssistants()::remove);
         if (state.getAssistants().isEmpty()) {
-            FcliDataHelper.deleteFile(INSTALLATIONS_STATE_PATH, false);
+            FcliDataHelper.deleteFile(getInstallationsStatePath(), false);
         } else {
-            FcliDataHelper.saveFile(INSTALLATIONS_STATE_PATH, state, true);
+            FcliDataHelper.saveFile(getInstallationsStatePath(), state, true);
         }
     }
 
