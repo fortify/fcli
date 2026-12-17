@@ -35,6 +35,7 @@ import ch.qos.logback.core.read.ListAppender;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Mixin;
+import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 import picocli.CommandLine.Unmatched;
 
@@ -81,6 +82,7 @@ class InitializationExecutionStrategyTest {
 
     @Command(name="dummy-action-args")
     static class DummyActionArgsCommand extends AbstractRunnableCommand {
+        @Option(names = "--opt") private String opt;
         @Unmatched private String[] actionArgs;
 
         @Override public Integer call() { return 0; }
@@ -113,8 +115,25 @@ class InitializationExecutionStrategyTest {
     }
 
     @Test
-    void strategyDoesNotLogUnmaskedActionArguments() {
-        var secret = "startupActionSecret12345";
+    void strategyLogsOptionNamesButNotSeparateOptionValues() {
+        var argumentLog = executeAndGetArgumentLog("--opt", "startupOptionSecret12345", "--ado-token", "startupActionSecret12345");
+        assertTrue(argumentLog.contains("options=[--opt]"));
+        assertTrue(argumentLog.contains("unmatchedArgs=2"));
+        assertFalse(argumentLog.contains("startupOptionSecret12345"));
+        assertFalse(argumentLog.contains("startupActionSecret12345"));
+        assertFalse(argumentLog.contains("--ado-token"));
+    }
+
+    @Test
+    void strategyLogsOptionNamesButNotInlineOptionValues() {
+        var argumentLog = executeAndGetArgumentLog("--opt=startupOptionSecret12345", "--ado-token=startupActionSecret12345");
+        assertTrue(argumentLog.contains("options=[--opt]"));
+        assertTrue(argumentLog.contains("unmatchedArgs=1"));
+        assertFalse(argumentLog.contains("startupOptionSecret12345"));
+        assertFalse(argumentLog.contains("startupActionSecret12345"));
+    }
+
+    private static String executeAndGetArgumentLog(String... args) {
         var logger = (Logger) LoggerFactory.getLogger(FcliExecutionStrategy.class);
         var appender = new ListAppender<ILoggingEvent>();
         appender.setContext(logger.getLoggerContext());
@@ -123,15 +142,12 @@ class InitializationExecutionStrategyTest {
         try {
             var cmd = new CommandLine(new DummyActionArgsCommand());
             FcliExecutionStrategyFactory.configureCommandLine(cmd);
-            assertEquals(0, cmd.execute("--ado-token", secret));
-
-            var argumentLog = appender.list.stream()
+            assertEquals(0, cmd.execute(args));
+            return appender.list.stream()
                     .map(ILoggingEvent::getFormattedMessage)
                     .filter(message -> message.startsWith("fcli arguments:"))
                     .findFirst()
                     .orElseThrow();
-            assertTrue(argumentLog.contains("arguments omitted"));
-            assertFalse(argumentLog.contains(secret));
         } finally {
             logger.detachAppender(appender);
             appender.stop();

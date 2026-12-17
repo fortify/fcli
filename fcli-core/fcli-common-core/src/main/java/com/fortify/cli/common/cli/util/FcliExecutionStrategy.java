@@ -13,6 +13,7 @@
 package com.fortify.cli.common.cli.util;
 
 import java.lang.reflect.Field;
+import java.util.List;
 
 import com.fortify.cli.common.cli.mixin.ICommandAware;
 import com.fortify.cli.common.exception.FcliBugException;
@@ -27,6 +28,7 @@ import lombok.extern.slf4j.Slf4j;
 import picocli.CommandLine;
 import picocli.CommandLine.IExecutionStrategy;
 import picocli.CommandLine.Model.CommandSpec;
+import picocli.CommandLine.Model.OptionSpec;
 import picocli.CommandLine.ParseResult;
 
 /**
@@ -149,10 +151,19 @@ public final class FcliExecutionStrategy implements IExecutionStrategy {
 
     private static void logVersionAndArgs(CommandSpec commandSpec) {
         log.info("fcli version: {} ", FcliBuildProperties.INSTANCE.getFcliBuildInfo());
-        // Action-defined secret masks are registered only after the action is loaded, so never log raw arguments here.
-        log.info("fcli arguments: {} [{} arguments omitted]", commandSpec.qualifiedName(),
-                commandSpec.commandLine().getParseResult().expandedArgs().size());
+        // Action-defined secret masks are registered only after the action is loaded, so never log raw argument values here.
+        var parseResult = commandSpec.commandLine().getParseResult();
+        log.info("fcli arguments: {} options={} positionalParams={} unmatchedArgs={} [values omitted]",
+                commandSpec.qualifiedName(), getMatchedOptionNames(parseResult),
+                parseResult.matchedPositionals().size(), parseResult.unmatched().size());
         log.debug("Running in Docker container: {}", FcliDockerHelper.isRunningInContainer());
+    }
+
+    private static List<String> getMatchedOptionNames(ParseResult parseResult) {
+        return parseResult.matchedOptions().stream()
+                .map(OptionSpec::longestName)
+                .distinct()
+                .toList();
     }
 
     private static void registerLogMasks(CommandSpec commandSpec) {
