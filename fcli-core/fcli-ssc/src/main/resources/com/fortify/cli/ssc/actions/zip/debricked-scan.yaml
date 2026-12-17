@@ -139,6 +139,6 @@ steps:
       WAIT:
         cmd:
           - ssc artifact wait-for
-          - '${#fcliVar(global.debrickedPublish.fcliVarName)}'
+          - "${#var(global.debrickedPublish.fcliVarName + '::')}"
 
       

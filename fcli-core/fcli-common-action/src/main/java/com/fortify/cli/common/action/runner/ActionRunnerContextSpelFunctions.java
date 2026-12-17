@@ -19,6 +19,7 @@ import static com.fortify.cli.common.spel.fn.descriptor.annotation.SpelFunction.
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -55,21 +56,12 @@ public final class ActionRunnerContextSpelFunctions {
         @SpelFunctionParam(name="group", desc="the `cli.options` group name from which to copy CLI options") String group) 
     {
         StringBuilder result = new StringBuilder();
-        for (var e : ctx.getConfig().getAction().getCliOptions().entrySet()) {
-            var name = e.getKey();
-            var p = e.getValue();
-            if (group == null || group.equals(p.getGroup())) {
-                var val = ctx.getParameterValues().get(name);
-                if (val != null && StringUtils.isNotBlank(val.asText())) {
-                    result
-                        .append("\"--")
-                        .append(name)
-                        .append("=")
-                        .append(val.asText())
-                        .append("\" ");
-                }
+        forEachParameterFromGroup(group, (name, value) -> {
+            var text = value.asText();
+            if (StringUtils.isNotBlank(text)) {
+                result.append("\"--").append(name).append("=").append(text).append("\" ");
             }
-        }
+        });
         return result.toString();
     }
 
@@ -79,18 +71,22 @@ public final class ActionRunnerContextSpelFunctions {
         @SpelFunctionParam(name="group", desc="the `cli.options` group name from which to copy CLI options") String group)
     {
         var result = new ArrayList<String>();
-        for ( var e : ctx.getConfig().getAction().getCliOptions().entrySet() ) {
-            if ( group==null || group.equals(e.getValue().getGroup()) ) {
-                var value = ctx.getParameterValues().get(e.getKey());
-                if ( value!=null ) {
-                    var text = parameterValueAsText(value);
-                    if ( StringUtils.isNotBlank(text) ) {
-                        result.add("--"+e.getKey()+"="+text);
-                    }
-                }
+        forEachParameterFromGroup(group, (name, value) -> {
+            var text = parameterValueAsText(value);
+            if (StringUtils.isNotBlank(text)) {
+                result.add("--"+name+"="+text);
             }
-        }
+        });
         return result;
+    }
+
+    private void forEachParameterFromGroup(String group, BiConsumer<String, JsonNode> consumer) {
+        ctx.getConfig().getAction().getCliOptions().forEach((name, option) -> {
+            if (group==null || group.equals(option.getGroup())) {
+                var value = ctx.getParameterValues().get(name);
+                if (value!=null) { consumer.accept(name, value); }
+            }
+        });
     }
 
     private static String parameterValueAsText(JsonNode value) {

@@ -129,7 +129,10 @@ steps:
           
       SAST_SCAN: 
         cmd:
-          - '${#fcliCmdArgs(''SAST_SCAN'', ''fod sast-scan start'')}'
+          - fod
+          - sast-scan
+          - start
+          - '${#extraOptsArgs(''SAST_SCAN'')}'
           - --rel=${global.ci.rel}
           - --store=fod_sast_scan
           - --file=${global.package.output}
@@ -139,7 +142,10 @@ steps:
           
       SAST_WAIT:
         cmd:
-          - '${#fcliCmdArgs(''SAST_WAIT'', ''fod sast-scan wait-for'')}'
+          - fod
+          - sast-scan
+          - wait-for
+          - '${#extraOptsArgs(''SAST_WAIT'')}'
           - ::fod_sast_scan::
           - --store=fod_sast_wait
         skip.if-reason:

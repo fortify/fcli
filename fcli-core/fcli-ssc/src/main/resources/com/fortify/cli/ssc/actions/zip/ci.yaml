@@ -146,7 +146,10 @@ steps:
                   
             SAST_SCAN: 
               cmd:
-                - '${#fcliCmdArgs(''SAST_SCAN'', ''sc-sast scan start'')}'
+                - sc-sast
+                - scan
+                - start
+                - '${#extraOptsArgs(''SAST_SCAN'')}'
                 - --publish-to=${global.ci.av}
                 - --store=sc_sast_scan
                 - --file=${global.package.output}
@@ -157,7 +160,10 @@ steps:
             # DAST scan using pre-existing SC-DAST settings (DAST_SETTINGS); not created here
             DAST_SCAN:
               cmd:
-                - '${#fcliCmdArgs(''DAST_SCAN'', ''sc-dast scan start'')}'
+                - sc-dast
+                - scan
+                - start
+                - '${#extraOptsArgs(''DAST_SCAN'')}'
                 - --settings=${#env('DAST_SETTINGS')}
                 - --name=${dast.scanName}
                 - --store=sc_dast_scan
@@ -186,7 +192,8 @@ steps:
             DEBRICKED_WAIT:
               # waitForCmd is provided by the debricked-scan action (or a custom replacement), and may contain ::var:: references
               cmd:
-                - '${#fcliCmdArgs(''DEBRICKED_WAIT'', global.debrickedPublish.waitForCmd)}'
+                - "${#splitArgs(global.debrickedPublish.waitForCmd.replaceFirst('^fcli +',''))}"
+                - '${#extraOptsArgs(''DEBRICKED_WAIT'')}'
               skip.if-reason:
                 - ${wait.skipReason}                                 # Skip if wait.skipReason!=null
                 - ${DEBRICKED_SCAN_ACTION.dependencySkipReason}      # Skip if DEBRICKED_SCAN_ACTION was skipped or failed
@@ -199,7 +206,10 @@ steps:
             # - Wait for scan publish completion before running further post-scan steps
             SAST_WAIT:
               cmd:
-                - '${#fcliCmdArgs(''SAST_WAIT'', ''sc-sast scan wait-for'')}'
+                - sc-sast
+                - scan
+                - wait-for
+                - '${#extraOptsArgs(''SAST_WAIT'')}'
                 - ::sc_sast_scan::
               skip.if-reason:
                 - ${wait.skipReason}                                 # Skip if wait.skipReason!=null
@@ -209,7 +219,12 @@ steps:
                 
             DOWNLOAD_SAST_LOG:
               cmd:
-                - '${#fcliCmdArgs(''DOWNLOAD_SAST_LOG'', ''sc-sast scan download -t log'')}'
+                - sc-sast
+                - scan
+                - download
+                - -t
+                - log
+                - '${#extraOptsArgs(''DOWNLOAD_SAST_LOG'')}'
                 - ::sc_sast_scan::
               skip.if-reason:
                 - ${SAST_WAIT.dependencySkipReason}                      # Skip if SAST_WAIT was skipped or failed
@@ -217,14 +232,24 @@ steps:
                 
             DOWNLOAD_SAST_SENSOR_LOG:
               cmd:
-                - '${#fcliCmdArgs(''DOWNLOAD_SAST_SENSOR_LOG'', ''sc-sast scan download -t sensor-log'')}'
+                - sc-sast
+                - scan
+                - download
+                - -t
+                - sensor-log
+                - '${#extraOptsArgs(''DOWNLOAD_SAST_SENSOR_LOG'')}'
                 - ::sc_sast_scan::
               skip.if-reason:
                 - ${SAST_WAIT.dependencySkipReason}                      # Skip if SAST_WAIT was skipped or failed
                 - ${#isDebugEnabled()?'':'--debug flag not specified'}   # Skip if debugging is disabled
             DOWNLOAD_SAST_FPR:
               cmd:
-                - '${#fcliCmdArgs(''DOWNLOAD_SAST_FPR'', ''sc-sast scan download -t fpr'')}'
+                - sc-sast
+                - scan
+                - download
+                - -t
+                - fpr
+                - '${#extraOptsArgs(''DOWNLOAD_SAST_FPR'')}'
                 - ::sc_sast_scan::
               skip.if-reason:
                 - ${SAST_WAIT.dependencySkipReason}                      # Skip if SAST_WAIT was skipped or failed
@@ -232,10 +257,13 @@ steps:
               
             AVIATOR_AUDIT:
               cmd:
-                - '${#fcliCmdArgs(''AVIATOR_AUDIT'', ''aviator ssc audit'')}'
+                - aviator
+                - ssc
+                - audit
+                - '${#extraOptsArgs(''AVIATOR_AUDIT'')}'
                 - --aviator-session=${sessionName}
                 - --av=${global.ci.av}
-                - "--app=${aviator.app?:#fcliVar('av','application.name')}"
+                - "--app=${aviator.app?:#var('av::application.name')}"
                 - --store=aviator_audit
               skip.if-reason:
                 - ${postScan.skipReason}                               # Skip if no scans were run
@@ -246,7 +274,10 @@ steps:
 
             AVIATOR_WAIT:
               cmd:
-                - '${#fcliCmdArgs(''AVIATOR_WAIT'', ''ssc artifact wait-for'')}'
+                - ssc
+                - artifact
+                - wait-for
+                - '${#extraOptsArgs(''AVIATOR_WAIT'')}'
                 - --
                 - '${aviator.artifactId}'
               skip.if-reason:
@@ -272,7 +303,10 @@ steps:
             # DAST can be slow; disabled by default, enable with DO_DAST_WAIT=true. Use DAST_WAIT_EXTRA_OPTS to pass --timeout
             DAST_WAIT:
               cmd:
-                - '${#fcliCmdArgs(''DAST_WAIT'', ''sc-dast scan wait-for'')}'
+                - sc-dast
+                - scan
+                - wait-for
+                - '${#extraOptsArgs(''DAST_WAIT'')}'
                 - ::sc_dast_scan::
               skip.if-reason:
                 - ${wait.skipReason}                                 # Skip if wait.skipReason!=null

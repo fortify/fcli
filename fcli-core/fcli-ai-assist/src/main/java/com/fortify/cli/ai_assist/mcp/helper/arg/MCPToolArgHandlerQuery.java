@@ -181,11 +181,6 @@ public final class MCPToolArgHandlerQuery implements IMCPToolArgHandler {
         return queries.isEmpty() ? List.of() : List.of("--query="+String.join(" && ", queries));
     }
 
-    @Override @Deprecated
-    public String getFcliCmdArgs(Map<String, Object> toolArgs) {
-        return IMCPToolArgHandler.toLegacyCmdArgs(getFcliArgs(toolArgs));
-    }
-
     private final void addQuery(ArrayList<String> queries, String schemaPropertyName, String value) {
         if ( value==null ) {
             throw new FcliSimpleException("Query value for '%s' cannot be null", schemaPropertyName);

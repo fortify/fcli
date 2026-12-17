@@ -18,7 +18,7 @@ import java.util.Collection;
 
 /**
  * List of arguments that were produced by splitting author- or pipeline-owner-supplied text,
- * for example using {@code #splitArgs(...)} or {@code #fcliCmdArgs(...)}. In contrast to
+ * for example using {@code #splitArgs(...)} or {@code #extraOptsArgs(...)}. In contrast to
  * arguments originating from other evaluated values, these may reference Picocli argument
  * files using the {@code @file} syntax. Any operation that creates a new list, for example
  * through SpEL list manipulation, results in a plain list, which makes the arguments

@@ -328,13 +328,25 @@ public class SpelFunctionsStandard {
 
     @SpelFunction(cat=fcli, desc = """
             Retrieves the contents of an fcli variable that was stored through the --store option \
-            on a previous fcli invocation, throwing an error if the variable does not exist.
+            on a previous fcli invocation, throwing an error if the variable does not exist. To retrieve \
+            a property, use `name::property.path`; use `name::` for the variable's default property. \
+            Pass `false` as the second argument to return null only when the variable, property, or \
+            default property is missing. Without a property suffix, the full JSON value is returned.
             """,
-                returns="The JSON contents for the given fcli variable name")
+                returns="The JSON contents or selected property for the given fcli variable name")
     public static final JsonNode var(
-            @SpelFunctionParam(name="name", desc="the name of the variable to retrieve") String name)
+            @SpelFunctionParam(name="name", desc="the variable name, optionally followed by `::property.path` or `::` for its default property") String name,
+            @SpelFunctionParam(name="failIfUnavailable", desc="if false, return null only when the variable, property, or             default property is missing", type="boolean", optional=true) boolean... failIfUnavailable)
     {
-        return FcliVariableHelper.getVariableContents(name, true);
+                    if ( failIfUnavailable!=null && failIfUnavailable.length>1 ) {
+                        throw new FcliSimpleException("#var(name[, failIfUnavailable]) only takes up to two arguments");
+                    }
+        if ( name==null ) { throw new FcliSimpleException("Variable name passed to #var may not be null"); }
+        var separator = name.indexOf("::");
+        var variableName = separator<0 ? name : name.substring(0, separator);
+        var propertyPath = separator<0 ? null : name.substring(separator+2);
+        var fail = failIfUnavailable==null || failIfUnavailable.length==0 || failIfUnavailable[0];
+        return FcliVariableHelper.resolveVariableValue(variableName, propertyPath, fail);
     }
 
     @SpelFunction(cat=util, returns="""

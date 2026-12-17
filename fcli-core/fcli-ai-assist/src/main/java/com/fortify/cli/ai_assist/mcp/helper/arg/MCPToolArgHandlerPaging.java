@@ -72,8 +72,4 @@ public final class MCPToolArgHandlerPaging implements IMCPToolArgHandler {
         return List.of();
     }
 
-    @Override @Deprecated
-    public String getFcliCmdArgs(Map<String, Object> toolArgs) {
-        return "";
-    }
 }

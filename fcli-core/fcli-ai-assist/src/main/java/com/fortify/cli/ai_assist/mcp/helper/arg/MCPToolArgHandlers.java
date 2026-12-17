@@ -17,7 +17,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 
 import com.fortify.cli.common.cli.util.FcliCommandSpecHelper;
 import com.fortify.cli.common.log.LogSensitivityLevel;
@@ -62,16 +61,6 @@ public final class MCPToolArgHandlers {
             options.addAll(positionals);
         }
         return options;
-    }
-
-    /**
-     * Legacy command-string representation, retained for compatibility. Use {@link #getFcliArgs(Map)}
-     * when forwarding untrusted values to fcli.
-     */
-    @Deprecated
-    public final String getFcliCmdArgs(Map<String, Object> toolArgs) {
-        var values = toolArgs==null ? Map.<String, Object>of() : toolArgs;
-        return mcpToolArgHandlers.stream().map(h->h.getFcliCmdArgs(values)).collect(Collectors.joining(" ")).trim();
     }
 
     private static final List<IMCPToolArgHandler> createToolSpecArgHelpers(CommandSpec spec, boolean paged) {

@@ -58,11 +58,6 @@ abstract class AbstractMCPToolArgHandlerFcli implements IMCPToolArgHandler {
         return toolArgValue==null ? List.of() : combineFcliCmdArgs(name, IMCPToolArgHandler.streamValues(toolArgValue));
     }
 
-    @Override @Deprecated
-    public String getFcliCmdArgs(Map<String, Object> toolArgs) {
-        return IMCPToolArgHandler.toLegacyCmdArgs(getFcliArgs(toolArgs));
-    }
-    
     private final ObjectNode createProperty(ArgSpec argSpec) {
         var node = JsonHelper.getObjectMapper().createObjectNode();
         node.put("description", getDescription());

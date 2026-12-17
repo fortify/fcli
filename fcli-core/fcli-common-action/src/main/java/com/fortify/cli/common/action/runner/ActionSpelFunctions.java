@@ -251,8 +251,11 @@ public class ActionSpelFunctions {
             PACKAGE_EXTRA_OPTS (on the `scancentral package` command), and PACKAGE_ACTION_EXTRA_OPTS \
             (on the `fcli * action run package` command).
 
-            This function returns an fcli command like `fcli <module> action run <action> <extra-opts>`,
-            where:
+            This legacy string-form helper returns an fcli command like
+            `fcli <module> action run <action> <extra-opts>`. The command is re-split after evaluation, so values
+            containing whitespace or quotes can change its arguments. Use `#actionCmdArgs(...)` and
+            `#extraOptsArgs(...)` in array-form `run.fcli::cmd` when passing dynamic values.
+            The resulting command contains:
 
             * `<module>` is taken from the corresponding function argument
             * `<action>` is taken from either environment variable (if defined) or function argument, \
@@ -265,15 +268,14 @@ public class ActionSpelFunctions {
             @SpelFunctionParam(name="moduleName", desc="fcli module name") String moduleName,
             @SpelFunctionParam(name="actionName", desc="fcli action name") String actionName)
     {
-        return String.format("fcli %s action run \"%s\" %s",
-                moduleName,
-                ActionSpelFunctionsHelper.envOrDefault(envPrefix.replaceAll("_ACTION$", ""), "ACTION", actionName),
-                extraOpts(envPrefix));
+        return String.format("fcli %s action run \"%s\" %s", moduleName, resolveActionName(envPrefix, actionName), extraOpts(envPrefix));
     }
 
     @SpelFunction(cat=workflow, desc = """
             Returns the given fcli command, amended with extra options specified in an optional,
-            user-supplied environment variable named `<envPrefix>_EXTRA_OPTS`.
+            user-supplied environment variable named `<envPrefix>_EXTRA_OPTS`. This legacy string-form
+            helper is re-split after evaluation, so values containing whitespace or quotes can change its
+            arguments. Use an array-form `run.fcli::cmd` for dynamic values.
             """,
             returns="`<cmd> <extra-opts>`")
     public static final String fcliCmd(
@@ -295,26 +297,22 @@ public class ActionSpelFunctions {
             @SpelFunctionParam(name="moduleName", desc="fcli module name") String moduleName,
             @SpelFunctionParam(name="actionName", desc="fcli action name") String actionName)
     {
-        var result = new SplitArgs(moduleName, "action", "run",
-                ActionSpelFunctionsHelper.envOrDefault(envPrefix.replaceAll("_ACTION$", ""), "ACTION", actionName));
+        var result = new SplitArgs(moduleName, "action", "run", resolveActionName(envPrefix, actionName));
         result.addAll(splitArgs(extraOpts(envPrefix)));
         return result;
     }
 
     @SpelFunction(cat=workflow, desc = """
-            Array form of `#fcliCmd(...)`, for use as a standalone element in an array-form `run.fcli::cmd`. \
-            Returns the arguments obtained by splitting the given base command, including resolving any \
-            `::varName::` references, followed by the arguments obtained by splitting the optional, \
-            user-supplied `<envPrefix>_EXTRA_OPTS` environment variable using `#splitArgs(...)`.
+            Returns the arguments obtained by splitting the optional, user-supplied `<envPrefix>_EXTRA_OPTS` \
+            environment variable using `#splitArgs(...)`, for use as a standalone element in an array-form \
+            `run.fcli::cmd`. Use `#splitArgs(...)` explicitly for trusted author- or pipeline-owner-supplied \
+            command text; do not use it to parse values from external sources.
             """,
-            returns="List of arguments for `<cmd> <extra-opts>`")
-    public static final List<String> fcliCmdArgs(
-            @SpelFunctionParam(name="envPrefix", desc="the environment variable prefix used to determine extra options") String envPrefix,
-            @SpelFunctionParam(name="cmd", desc="the base command to be executed; this must be static text, not contain untrusted values") String cmd)
+            returns="List of arguments from `<envPrefix>_EXTRA_OPTS`")
+    public static final List<String> extraOptsArgs(
+            @SpelFunctionParam(name="envPrefix", desc="the environment variable prefix used to determine extra options") String envPrefix)
     {
-        var result = new SplitArgs(FcliVariableHelper.resolveVariables(FcliCommandExecutorFactory.parseCommand(cmd)));
-        result.addAll(splitArgs(extraOpts(envPrefix)));
-        return result;
+        return splitArgs(extraOpts(envPrefix));
     }
 
     @SpelFunction(cat=workflow, desc = """
@@ -332,20 +330,6 @@ public class ActionSpelFunctions {
     }
 
     @SpelFunction(cat=workflow, desc = """
-            Returns the value of an fcli variable, as stored for example through the `--store` option of an fcli \
-            command. This allows for referencing stored variables in evaluated elements of an array-form \
-            `run.fcli::cmd`, where `::varName::` references aren't resolved. If no property is specified, \
-            the default property of the variable is returned.
-            """,
-            returns="Value of the given fcli variable property")
-    public static final String fcliVar(
-            @SpelFunctionParam(name="name", desc="the fcli variable name") String name,
-            @SpelFunctionParam(name="property", desc="optional name or path of the variable property to return", type="string", optional=true) String... property)
-    {
-        return FcliVariableHelper.resolveVariableValue(name, property==null || property.length==0 ? null : property[0]);
-    }
-
-    @SpelFunction(cat=workflow, desc = """
             Array form of `#opt(...)`: Returns `name=value` if the value is not blank, or `null` if the \
             value is blank, in which case the element is omitted from an array-form `run.fcli::cmd`.
             """,
@@ -354,7 +338,7 @@ public class ActionSpelFunctions {
             @SpelFunctionParam(name="name", desc="the option name") String name,
             @SpelFunctionParam(name="value", desc="the option value; if blank, function returns `null`") String value)
     {
-        return StringUtils.isBlank(value) ? null : String.format("%s=%s", name, value);
+        return formatOption(name, value);
     }
 
     @SpelFunction(cat=workflow, desc="""
@@ -509,8 +493,16 @@ public class ActionSpelFunctions {
     public static final String opt(
             @SpelFunctionParam(name="name", desc="the option name") String name,
             @SpelFunctionParam(name="value", desc="the option value; if blank, function returns empty string") String value) {
-        if ( StringUtils.isBlank(value) ) { return ""; }
-        return String.format("\"%s=%s\"", name, value);
+        var option = formatOption(name, value);
+        return option==null ? "" : String.format("\"%s\"", option);
+    }
+
+    private static String resolveActionName(String envPrefix, String actionName) {
+        return ActionSpelFunctionsHelper.envOrDefault(envPrefix.replaceAll("_ACTION$", ""), "ACTION", actionName);
+    }
+
+    private static String formatOption(String name, String value) {
+        return StringUtils.isBlank(value) ? null : String.format("%s=%s", name, value);
     }
 
     @SpelFunction(cat=workflow,

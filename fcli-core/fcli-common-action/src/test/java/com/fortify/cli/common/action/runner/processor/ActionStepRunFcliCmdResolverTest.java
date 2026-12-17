@@ -117,8 +117,53 @@ class ActionStepRunFcliCmdResolverTest {
     }
 
     @Test
-    void cmdArgsFunctionsReturnSplitBaseCommand() {
-        assertEquals(List.of("fod", "sast-scan", "start", "--rel=r"), args(resolve("${#fcliCmdArgs('RESOLVER_TEST', 'fod sast-scan start')}", "--rel=r")));
+    void extraOptsArgsAreSplitAndActionOverridesAreResolved() {
+        var actionNameProperty = "fcli.env.RESOLVER_ACTION";
+        var extraOptsProperty = "fcli.env.RESOLVER_EXTRA_OPTS";
+        var previousAction = System.getProperty(actionNameProperty);
+        var previousExtraOpts = System.getProperty(extraOptsProperty);
+        try {
+            System.setProperty(actionNameProperty, "custom-action");
+            System.setProperty(extraOptsProperty, "--label \"value with spaces\" @argfile");
+            assertEquals(List.of("fod", "action", "run", "custom-action", "--label", "value with spaces", "@argfile"),
+                    args(resolve("${#actionCmdArgs('RESOLVER', 'fod', 'ci')}")));
+        } finally {
+            restoreProperty(actionNameProperty, previousAction);
+            restoreProperty(extraOptsProperty, previousExtraOpts);
+        }
+    }
+
+    @Test
+    void splitTrustedDynamicCommandAndExtraOptionsSeparately() {
+        var property = "fcli.env.RESOLVER_EXTRA_OPTS";
+        var previous = System.getProperty(property);
+        try {
+            System.setProperty(property, "\"--more=extra value\"");
+            assertEquals(List.of("ssc", "artifact", "wait-for", "--label", "a b", "@argfile", "--more=extra value"),
+                    args(resolve("${#splitArgs('fcli ssc artifact wait-for --label \"a b\" @argfile'.replaceFirst('^fcli +',''))}",
+                            "${#extraOptsArgs('RESOLVER')}")));
+        } finally {
+            restoreProperty(property, previous);
+        }
+    }
+
+    @Test
+    void optionHelpersPreserveTheirStringAndArrayContracts() {
+        assertEquals("\"--label=value with spaces\"", ActionSpelFunctions.opt("--label", "value with spaces"));
+        assertEquals("", ActionSpelFunctions.opt("--label", "  "));
+        assertEquals("--label=value with spaces \"quoted\"", ActionSpelFunctions.optArg("--label", "value with spaces \"quoted\""));
+        assertEquals(null, ActionSpelFunctions.optArg("--label", ""));
+        assertEquals(List.of("cmd", "--label=value with spaces \"quoted\""),
+                args(resolve("cmd", "${#optArg('--label', 'value with spaces \"quoted\"')}")));
+    }
+
+    private static void restoreProperty(String name, String previousValue) {
+        if (previousValue==null) { System.clearProperty(name); }
+        else { System.setProperty(name, previousValue); }
+    }
+
+    @Test
+    void actionCmdArgsReturnsBaseCommand() {
         assertEquals(List.of("fod", "action", "run", "ci"), args(resolve("${#actionCmdArgs('RESOLVER_TEST', 'fod', 'ci')}")));
     }
 

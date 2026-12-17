@@ -60,12 +60,6 @@ public final class MCPToolArgHandlerActionOption implements IMCPToolArgHandler {
         return List.of(name+"="+String.join(",", values));
     }
 
-    @Override @Deprecated
-    public String getFcliCmdArgs(Map<String, Object> toolArgs) {
-        var args = getFcliArgs(toolArgs).stream().map(arg->arg.replace("\"", "\\\"")).toList();
-        return IMCPToolArgHandler.toLegacyCmdArgs(args);
-    }
-    
     private static String mapType(String actionType) {
         if ( actionType==null ) {
             return "string";

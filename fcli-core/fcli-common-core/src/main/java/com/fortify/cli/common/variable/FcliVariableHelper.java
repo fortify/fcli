@@ -13,6 +13,7 @@
 package com.fortify.cli.common.variable;
 
 import java.io.Writer;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Date;
 import java.util.List;
@@ -23,6 +24,8 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.expression.spel.SpelEvaluationException;
+import org.springframework.expression.spel.SpelMessage;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -151,6 +154,48 @@ public final class FcliVariableHelper {
             throw new FcliSimpleException(String.format("Property path '%s' for variable '%s' resolves to null", resolvedPropertyPath, variableName));
         }
         return value;
+    }
+
+    /**
+     * Get the JSON value of a stored variable or one of its properties. A {@code null} property path
+     * returns the full JSON value; a blank property path selects the variable's default property.
+     * When {@code failIfUnavailable} is false, only absent variables, properties, or default
+     * properties result in {@code null}; malformed data and other failures are still reported.
+     */
+    public static final JsonNode resolveVariableValue(String variableName, String propertyPath, boolean failIfUnavailable) {
+        checkVariableName(variableName);
+        if ( Files.notExists(getVariablePath(variableName)) ) {
+            if ( !failIfUnavailable ) { return null; }
+            throw new FcliSimpleException("Variable "+variableName+" not found");
+        }
+
+        JsonNode contents = getVariableContents(variableName, true);
+        if ( propertyPath==null ) { return contents; }
+
+        String resolvedPropertyPath = propertyPath;
+        if ( StringUtils.isBlank(resolvedPropertyPath) ) {
+            resolvedPropertyPath = getVariableDescriptor(variableName, true).getDefaultPropertyName();
+            if ( StringUtils.isBlank(resolvedPropertyPath) ) {
+                if ( !failIfUnavailable ) { return null; }
+                throw new FcliSimpleException("No property name specified for variable "+variableName+", and no default property name available");
+            }
+        }
+
+        try {
+            JsonNode value = JsonHelper.evaluateSpelExpression(contents, resolvedPropertyPath, JsonNode.class);
+            if ( value==null && failIfUnavailable ) {
+                throw new FcliSimpleException(String.format("Property path '%s' for variable '%s' resolves to null", resolvedPropertyPath, variableName));
+            }
+            return value;
+        } catch ( SpelEvaluationException e ) {
+            if ( !failIfUnavailable && isMissingProperty(e) ) { return null; }
+            throw e;
+        }
+    }
+
+    private static boolean isMissingProperty(SpelEvaluationException e) {
+        return e.getMessageCode()==SpelMessage.PROPERTY_OR_FIELD_NOT_READABLE
+                || e.getMessageCode()==SpelMessage.PROPERTY_OR_FIELD_NOT_READABLE_ON_NULL;
     }
     
     private static final String getVariablePropertyPathOrDefault(String variableName, String propertyPath) {
