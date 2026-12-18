@@ -227,8 +227,10 @@ public class DastAuditStreamProcessor implements AutoCloseable {
 
     private void handleInit(DastAuditInitResponse response) {
         if (streamInitialized || recovery.expireIfOverdue()) return;
-        if ("APPLICATION_BUSY".equals(response.getStatus())) {
-            handleStreamError(new AviatorSimpleException("Application is busy"), true);
+        if (StreamConnectionRecovery.APPLICATION_BUSY_STATUS.equals(response.getStatus())) {
+            handleStreamError(new AviatorSimpleException(
+                StreamConnectionRecovery.applicationBusyMessage(config.applicationName(), response.getStatusMessage())),
+                recovery.active());
             return;
         }
         if (!initializationTimeout.initialized()) return;
@@ -332,8 +334,13 @@ public class DastAuditStreamProcessor implements AutoCloseable {
     private void handleError(DastAuditErrorResponse response) {
         if (response.hasRecommendedWindow()) sendWindow.recommend(response.getRecommendedWindow());
         long retryAfterMs = response.hasRetryAfterMs() ? response.getRetryAfterMs() : 0;
-        if (!streamInitialized && ("APPLICATION_BUSY".equals(response.getStatus())
-                || recovery.active() && ServerBusyBackoff.isServerBusy(response.getStatus()))) {
+        if (!streamInitialized && StreamConnectionRecovery.APPLICATION_BUSY_STATUS.equals(response.getStatus())) {
+            handleStreamError(new AviatorSimpleException(
+                StreamConnectionRecovery.applicationBusyMessage(config.applicationName(), response.getStatusMessage())),
+                recovery.active());
+            return;
+        }
+        if (!streamInitialized && recovery.active() && ServerBusyBackoff.isServerBusy(response.getStatus())) {
             handleStreamError(new AviatorSimpleException("Aviator server is busy"), true);
             return;
         }
