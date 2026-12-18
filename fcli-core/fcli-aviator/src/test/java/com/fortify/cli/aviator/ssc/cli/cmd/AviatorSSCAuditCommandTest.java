@@ -202,7 +202,7 @@ class AviatorSSCAuditCommandTest {
     void emitsCompletedAuditAndExitCodeForBothCommandNames(boolean canonical, String status, String failure) throws Exception {
         Path fpr = tempDir.resolve("audited.fpr");
         try (var zip = new ZipOutputStream(Files.newOutputStream(fpr))) {
-            for (String entry : List.of("audit.fvdl", "webinspect.xml")) {
+            for (String entry : List.of("audit.fvdl", "webinspect.xml", "webinspect.old.xml")) {
                 zip.putNextEntry(new ZipEntry(entry));
                 zip.write(entry.getBytes(StandardCharsets.UTF_8));
                 zip.closeEntry();
@@ -348,6 +348,7 @@ class AviatorSSCAuditCommandTest {
             if (uploadRequired && !"filter".equals(failure)) {
                 assertTrue(uploadedBody.get().contains("audit.fvdl"));
                 assertFalse(uploadedBody.get().contains("webinspect.xml"));
+                assertFalse(uploadedBody.get().contains("webinspect.old.xml"));
             }
             try (var handle = new FprHandle(fpr)) {
                 assertTrue(Files.exists(handle.getPath("/webinspect.xml")));

@@ -154,10 +154,9 @@ class AviatorSSCFprTransferHelperTest {
             "42",
             engine,
             logger,
-            candidate -> {
-                try (var fileSystem = FileSystems.newFileSystem(candidate, (ClassLoader) null)) {
-                    Files.delete(fileSystem.getPath(
-                        engine == AviatorSSCFprFilterHelper.Engine.SAST ? "/webinspect.xml" : "/audit.fvdl"));
+            (source, candidate) -> {
+                try {
+                    Files.writeString(candidate, "partial");
                 } catch (IOException e) {
                     throw new AssertionError(e);
                 }
@@ -199,8 +198,8 @@ class AviatorSSCFprTransferHelperTest {
             "42",
             engine,
             logger,
-            candidate -> AviatorSSCFprFilterHelper.filterEngineSpecificFprInPlace(
-                candidate, engine),
+            (source, candidate) -> AviatorSSCFprFilterHelper.filterEngineSpecificFpr(
+                source, candidate, engine),
             candidate -> {
                 assertTrue(!fpr.equals(candidate));
                 assertTrue(candidate.getFileName().toString().startsWith("aviator_42_"));
@@ -211,7 +210,7 @@ class AviatorSSCFprTransferHelperTest {
 
         assertEquals("2786", result.artifactId());
         assertNull(result.failureMessage());
-        assertEquals(List.of(Set.of("VERSION", "attachments.xml", "audit.xml",
+        assertEquals(List.of(Set.of("VERSION", "audit.xml",
             engine == AviatorSSCFprFilterHelper.Engine.SAST ? "audit.fvdl" : "webinspect.xml")), uploadedEntries);
         assertArrayEquals(originalBytes, Files.readAllBytes(fpr));
         assertEquals(Set.of(fpr), fprFiles());
@@ -228,7 +227,7 @@ class AviatorSSCFprTransferHelperTest {
             "42",
             AviatorSSCFprFilterHelper.Engine.SAST,
             new RecordingLogger(),
-            candidate -> { },
+            (source, candidate) -> { },
             candidate -> {
                 uploadedNames.add(candidate.getFileName().toString());
                 return "ok";
@@ -250,10 +249,10 @@ class AviatorSSCFprTransferHelperTest {
             "42",
             engine,
             logger,
-            candidate -> AviatorSSCFprFilterHelper.filterEngineSpecificFprInPlace(
-                candidate, engine),
+            (source, candidate) -> AviatorSSCFprFilterHelper.filterEngineSpecificFpr(
+                source, candidate, engine),
             candidate -> {
-                assertEquals(Set.of("VERSION", "audit.xml", "attachments.xml",
+                assertEquals(Set.of("VERSION", "audit.xml",
                     engine == AviatorSSCFprFilterHelper.Engine.SAST ? "audit.fvdl" : "webinspect.xml"), entries(candidate));
                 throw new FcliTechnicalException("simulated upload failure");
             });
@@ -286,8 +285,8 @@ class AviatorSSCFprTransferHelperTest {
 
         var result = AviatorSSCFprTransferHelper.uploadEngineSpecificFprBestEffort(
             fpr, "42", AviatorSSCFprFilterHelper.Engine.SAST, logger,
-            candidate -> AviatorSSCFprFilterHelper.filterEngineSpecificFprInPlace(
-                candidate, AviatorSSCFprFilterHelper.Engine.SAST),
+            (source, candidate) -> AviatorSSCFprFilterHelper.filterEngineSpecificFpr(
+                source, candidate, AviatorSSCFprFilterHelper.Engine.SAST),
             candidate -> { throw failure; });
 
         assertNull(result.artifactId());

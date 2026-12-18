@@ -13,47 +13,93 @@
 package com.fortify.cli.aviator.ssc.helper;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Comparator;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import java.util.zip.ZipOutputStream;
 
+import com.fortify.cli.common.exception.FcliBugException;
 import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.exception.FcliTechnicalException;
-import com.fortify.cli.common.fpr.util.FprHandle;
 
 public final class AviatorSSCFprFilterHelper {
-    private static final String WEBINSPECT_XML = "webinspect.xml";
+    private static final String VERSION = "VERSION";
+    private static final String AUDIT_XML = "audit.xml";
     private static final String AUDIT_FVDL = "audit.fvdl";
-    private static final Set<String> DAST_ENTRIES = Set.of(
-        "VERSION", WEBINSPECT_XML, "audit.xml", "attachments.xml");
+    private static final String AUDIT_FVDL_MAC = "audit.fvdl.mac";
+    private static final String REMEDIATIONS_XML = "remediations.xml";
+    private static final String IID_MIGRATION_PROPERTIES = "iidmigration.properties";
+    private static final String AUDIT_PROPERTIES = "audit.properties";
+    private static final String WEBINSPECT_XML = "webinspect.xml";
+    private static final String SRC_ARCHIVE_PREFIX = "src-archive/";
+    private static final String SRC_XREFDATA_PREFIX = "src-xrefdata/";
 
     private AviatorSSCFprFilterHelper() {}
 
     public enum Engine {
-        SAST, DAST
+        SAST(
+            Set.of(VERSION, AUDIT_FVDL, AUDIT_FVDL_MAC, AUDIT_XML, REMEDIATIONS_XML,
+                IID_MIGRATION_PROPERTIES, AUDIT_PROPERTIES),
+            List.of(SRC_ARCHIVE_PREFIX, SRC_XREFDATA_PREFIX),
+            List.of(AUDIT_FVDL, AUDIT_XML)),
+        DAST(
+            Set.of(VERSION, WEBINSPECT_XML, AUDIT_XML),
+            List.of(),
+            List.of(WEBINSPECT_XML, AUDIT_XML));
+
+        private final Set<String> allowedRootEntries;
+        private final List<String> allowedDirectoryPrefixes;
+        private final List<String> requiredEntries;
+
+        Engine(Set<String> allowedRootEntries, List<String> allowedDirectoryPrefixes, List<String> requiredEntries) {
+            this.allowedRootEntries = allowedRootEntries;
+            this.allowedDirectoryPrefixes = allowedDirectoryPrefixes;
+            this.requiredEntries = requiredEntries;
+        }
+
+        private boolean isAllowedEntry(String entryName) {
+            if (allowedRootEntries.contains(entryName)) {
+                return true;
+            }
+            for (String prefix : allowedDirectoryPrefixes) {
+                if (entryName.startsWith(prefix)) {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
-    public static void filterEngineSpecificFprInPlace(Path fpr, Engine engine) {
-        try (FprHandle fprHandle = new FprHandle(fpr)) {
-            Path root = fprHandle.getPath("/");
-            validateRequiredEntry(root, engine);
-
-            if (engine == Engine.SAST) {
-                Files.deleteIfExists(fprHandle.getPath("/webinspect.xml"));
-            } else {
-                List<Path> entriesToDelete;
-                try (Stream<Path> entries = Files.walk(root)) {
-                    entriesToDelete = entries
-                            .filter(path -> !path.equals(root))
-                            .filter(path -> !shouldRetainDastEntry(path))
-                            .sorted(Comparator.comparingInt(Path::getNameCount).reversed())
-                            .toList();
-                }
-                for (Path entry : entriesToDelete) {
-                    Files.deleteIfExists(entry);
+    /**
+     * Writes an engine-specific FPR containing only whitelisted regular-file entries from
+     * {@code sourceFpr}.
+     */
+    public static void filterEngineSpecificFpr(Path sourceFpr, Path targetFpr, Engine engine) {
+        if (sourceFpr == null || targetFpr == null || engine == null) {
+            throw new FcliBugException("Source FPR, target FPR, and engine must not be null");
+        }
+        if (sourceFpr.toAbsolutePath().normalize().equals(targetFpr.toAbsolutePath().normalize())) {
+            throw new FcliBugException("Source FPR and target FPR must be different paths");
+        }
+        try (ZipFile sourceZip = new ZipFile(sourceFpr.toFile())) {
+            validateRequiredEntries(sourceZip, engine);
+            try (ZipOutputStream targetZip = new ZipOutputStream(Files.newOutputStream(targetFpr))) {
+                Enumeration<? extends ZipEntry> entries = sourceZip.entries();
+                while (entries.hasMoreElements()) {
+                    ZipEntry sourceEntry = entries.nextElement();
+                    String entryName = sourceEntry.getName();
+                    if (!sourceEntry.isDirectory() && engine.isAllowedEntry(entryName)) {
+                        targetZip.putNextEntry(new ZipEntry(entryName));
+                        try (InputStream in = sourceZip.getInputStream(sourceEntry)) {
+                            in.transferTo(targetZip);
+                        }
+                        targetZip.closeEntry();
+                    }
                 }
             }
         } catch (IOException e) {
@@ -61,17 +107,13 @@ public final class AviatorSSCFprFilterHelper {
         }
     }
 
-    private static boolean shouldRetainDastEntry(Path path) {
-        return path.getNameCount() == 1
-            && DAST_ENTRIES.contains(path.getFileName().toString())
-            && Files.isRegularFile(path);
-    }
-
-    private static void validateRequiredEntry(Path root, Engine engine) {
-        String requiredEntry = engine == Engine.SAST ? AUDIT_FVDL : WEBINSPECT_XML;
-        if (!Files.isRegularFile(root.resolve(requiredEntry))) {
-            throw new FcliSimpleException(
-                "FPR does not contain the required " + engine + " engine payload: " + requiredEntry);
+    private static void validateRequiredEntries(ZipFile sourceZip, Engine engine) {
+        for (String requiredEntry : engine.requiredEntries) {
+            ZipEntry entry = sourceZip.getEntry(requiredEntry);
+            if (entry == null || entry.isDirectory()) {
+                throw new FcliSimpleException(
+                    "FPR does not contain the required " + engine + " engine payload: " + requiredEntry);
+            }
         }
     }
 }
