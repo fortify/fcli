@@ -273,9 +273,14 @@ formatters:
             desc: >-
               (PREVIEW) If `DO_AVIATOR_REMEDIATIONS` is set to true (implied if any of the other two
               `AVIATOR_REMEDIATIONS_*` variables are set) and Aviator remediations are available, those remediations
-              will be applied to the local source code, committed, and pushed to a new branch. On GitHub, a Pull Request
-              is created from that branch using the fcli-provided actionRef:_:github-remediations-pr action; on other CI
-              systems the fcli-provided actionRef:_:push-remediations action is used to push the branch without creating a
+              will be applied to the local source code and committed to a new branch. On GitHub and Azure Pipelines,
+              the fcli-provided actionRef:_:github-remediations-pr or actionRef:_:ado-remediations-pr action pushes the
+              branch and creates a Pull Request. On Azure Pipelines, packaging runs before pushing by default; use
+              `--verify-build=false` in `AVIATOR_REMEDIATIONS_EXTRA_OPTS` to skip this check. On Azure Pipelines, map
+              `SYSTEM_ACCESSTOKEN: $(System.AccessToken)` in the task `env` section and grant the pipeline's Build Service
+              identity Contribute, Create branch, and Contribute to pull requests permissions on the repository; see
+              actionRef:_:ado-remediations-pr for details. On other CI systems,
+              the fcli-provided actionRef:_:push-remediations action is used to push the branch without creating a
               Pull or Merge Request. A custom action can be specified through `AVIATOR_REMEDIATIONS_ACTION`, and extra
               options for the fcli action can be specified through the `AVIATOR_REMEDIATIONS_EXTRA_OPTS` environment
               variable, which may include fcli options to allow unsigned custom actions to be used. The branch push is
@@ -472,9 +477,14 @@ formatters:
             desc: >-
               (PREVIEW) If `DO_AVIATOR_REMEDIATIONS` is set to true (implied if any of the other two
               `AVIATOR_REMEDIATIONS_*` variables are set) and Aviator remediations are available, those remediations
-              will be applied to the local source code, committed, and pushed to a new branch. On GitHub, a Pull Request
-              is created from that branch using the fcli-provided actionRef:_:github-remediations-pr action; on other CI
-              systems the fcli-provided actionRef:_:push-remediations action is used to push the branch without creating a
+              will be applied to the local source code and committed to a new branch. On GitHub and Azure Pipelines,
+              the fcli-provided actionRef:_:github-remediations-pr or actionRef:_:ado-remediations-pr action pushes the
+              branch and creates a Pull Request. On Azure Pipelines, packaging runs before pushing by default; use
+              `--verify-build=false` in `AVIATOR_REMEDIATIONS_EXTRA_OPTS` to skip this check. On Azure Pipelines, map
+              `SYSTEM_ACCESSTOKEN: $(System.AccessToken)` in the task `env` section and grant the pipeline's Build Service
+              identity Contribute, Create branch, and Contribute to pull requests permissions on the repository; see
+              actionRef:_:ado-remediations-pr for details. On other CI systems,
+              the fcli-provided actionRef:_:push-remediations action is used to push the branch without creating a
               Pull or Merge Request. A custom action can be specified through `AVIATOR_REMEDIATIONS_ACTION`, and extra
               options for the fcli action can be specified through the `AVIATOR_REMEDIATIONS_EXTRA_OPTS` environment
               variable, which may include fcli options to allow unsigned custom actions to be used. The branch push is
@@ -2192,6 +2202,7 @@ formatters:
                       FOD_CLIENT_SECRET: $(FOD_CLIENT_SECRET)
                       # FOD_RELEASE: MyApp:main        # Optional: defaults to repo:branch
                       # FCLI_BOOTSTRAP_VERSION: v3.15  # Optional if you prefer stability over latest
+                      # SYSTEM_ACCESSTOKEN: $(System.AccessToken)  # Required for DO_PR_COMMENT / DO_AVIATOR_REMEDIATIONS
                       FORTIFY_SETUP_VERSION: v2.1      # Or v2 for latest features, v2.1.2 for stability
                     tipsTemplateParameters: |
                       - name: fodRelease
@@ -2212,6 +2223,7 @@ formatters:
                       SSC_TOKEN: $(SSC_TOKEN)
                       SC_SAST_TOKEN: $(SC_SAST_TOKEN)
                       # SSC_APPVERSION: MyApp:main  # Optional: defaults to repo:branch
+                      # SYSTEM_ACCESSTOKEN: $(System.AccessToken)  # Required for DO_PR_COMMENT / DO_AVIATOR_REMEDIATIONS
                       FORTIFY_SETUP_VERSION: v2.1   # Or v2 for latest features, v2.1.2 for stability
                     tipsTemplateParameters: |
                       - name: sscAppVersion
