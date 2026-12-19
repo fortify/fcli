@@ -12,6 +12,7 @@ class ActionFunctionsSpec extends FcliBaseSpec {
     @Shared @TestResource("runtime/actions/functions.yaml") String functionsActionPath
     @Shared @TestResource("runtime/actions/run-fcli-shared-state-parent.yaml") String runFcliSharedStateParentActionPath
     @Shared @TestResource("runtime/actions/run-fcli-shared-state-child.yaml") String runFcliSharedStateChildActionPath
+    @Shared @TestResource("runtime/actions/run-fcli-array-cmd.yaml") String runFcliArrayCmdActionPath
     
     def "fn-call-spel"() {
         when:
@@ -68,5 +69,24 @@ class ActionFunctionsSpec extends FcliBaseSpec {
                 it.any { it.contains("before=red") }
                 it.any { it.contains("after=blue") }
             }
+    }
+
+    def "run.fcli array-form cmd passes evaluated values as single unparsed argument"() {
+        given:
+            def value = "x\" --output=json --to-file=injected.txt \"y"
+        when:
+            def result = Fcli.run([
+                "action", "run", runFcliArrayCmdActionPath,
+                "--progress=none",
+                "--on-unsigned=ignore",
+                "--on-invalid-version=ignore",
+                "--value", value
+            ])
+        then:
+            verifyAll(result.stdout) {
+                it.any { it.contains("exitCode=2") }
+                it.any { it.contains("cannot convert '"+value+"'") }
+            }
+            !new File("injected.txt").exists()
     }
 }

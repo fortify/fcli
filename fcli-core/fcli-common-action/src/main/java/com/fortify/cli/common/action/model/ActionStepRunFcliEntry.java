@@ -55,6 +55,23 @@ import lombok.NoArgsConstructor;
                 cmd: ssc av ls
                 records.collect: true
           - log.debug: ${avList.records}
+        ""","""
+        steps:
+          - run.fcli:
+              getAv:
+                cmd:
+                  - ssc appversion get
+                  - --av=${cli.appversion}
+                  - --embed=attrValuesByName
+        ""","""
+        steps:
+          - run.fcli:
+              createRel:
+                cmd:
+                  - fod release create
+                  - '${#action.copyParameterArgsFromGroup("rel_create_opts")}'
+                  - --
+                  - ${cli.release}
         """,
         ActionStepRunFcliEntry.SAMPLE_SNIPPET_FOR_EACH})
 public final class ActionStepRunFcliEntry extends AbstractActionStepElement implements IMapKeyAware<String> {
@@ -77,7 +94,7 @@ public final class ActionStepRunFcliEntry extends AbstractActionStepElement impl
     }
     
     public ActionStepRunFcliEntry(TemplateExpression cmd) {
-        this.cmd = cmd;
+        this.cmd = new TemplateExpressionOrList(cmd);
     }
     
     @JsonPropertyDescription("""
@@ -108,14 +125,45 @@ public final class ActionStepRunFcliEntry extends AbstractActionStepElement impl
     @JsonProperty(value = "group", required = false) private String group;
     
     @JsonPropertyDescription("""
-        Required SpEL template expression: The fcli command to run. This can be \
-        specified with or without the 'fcli' command itself. Some examples:
+        Required: The fcli command to run, specified either as a string or as an array. \
+        The command can be specified with or without the 'fcli' command itself.
+
+        String form: A SpEL template expression that is evaluated and then split into arguments, \
+        using whitespace as delimiter and double quotes for grouping words. For example:
         
         ssc appversion get --av ${av.id} --embed=attrValuesByName
         
         fcli fod rel ls
+
+        As the evaluated string is parsed, quotes and whitespace in evaluated values affect how the \
+        command is split. Do not interpolate values from untrusted sources, like repository names, \
+        branch names or other values received from external systems, into the string form; use the \
+        array form instead.
+
+        Array form: Each array element is a SpEL template expression, and is processed as follows:
+
+        * Elements that don't contain any `${...}` fragment are static text written by the action \
+        author. These are split into words using the string form rules, and may reference fcli \
+        variables using `::varName::`.
+        * Elements that contain `${...}` fragments are evaluated, and the result becomes exactly one \
+        argument that is passed to the fcli command as-is. Quotes, whitespace, leading `@` or `-` and \
+        `::varName::` have no special meaning in evaluated values.
+        * If an element consists of just a single `${...}` fragment that returns a list or array, the \
+        list entries are added as separate arguments. A `null` result is omitted. Including a list in \
+        a larger text, like `--opt=${list}`, results in an error.
+
+        Positional values that may start with `-` should be preceded by a `--` element. Fcli options \
+        like `--progress` are automatically added before the first `--` element. Some examples:
+
+        cmd: [ssc, appversion, get, '--av=${av.id}', '--embed=attrValuesByName']
+
+        cmd:
+          - fod release create
+          - '${#action.copyParameterArgsFromGroup("rel_create_opts")}'
+          - --
+          - ${cli.release}
         """)
-    @JsonProperty(value = "cmd", required = true) private TemplateExpression cmd;
+    @JsonProperty(value = "cmd", required = true) private TemplateExpressionOrList cmd;
     
     @JsonPropertyDescription("""
         Optional enum value: Specify how to handle output written to stdout by this fcli command:
@@ -193,7 +241,7 @@ public final class ActionStepRunFcliEntry extends AbstractActionStepElement impl
      * each sub-step.
      */
     public final void postLoad(Action action) {
-        Action.checkNotNull("fcli cmd", cmd, this);
+        Action.checkNotNull("fcli cmd", cmd==null || cmd.isEmpty() ? null : cmd, this);
     }
     
     /**

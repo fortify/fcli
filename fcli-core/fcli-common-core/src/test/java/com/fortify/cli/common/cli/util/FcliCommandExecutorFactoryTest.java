@@ -1,0 +1,123 @@
+/*
+ * Copyright 2021-2026 Open Text.
+ *
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
+ * without notice.
+ */
+package com.fortify.cli.common.cli.util;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import com.fortify.cli.common.cli.cmd.AbstractRunnableCommand;
+
+import picocli.CommandLine;
+import picocli.CommandLine.Command;
+import picocli.CommandLine.Option;
+import picocli.CommandLine.Parameters;
+
+class FcliCommandExecutorFactoryTest {
+    @Command(name="dummy")
+    static class DummyCommand extends AbstractRunnableCommand {
+        static volatile String option;
+        static volatile String progress;
+        static volatile List<String> positionals;
+
+        @Option(names="--opt") private String opt;
+        @Option(names="--progress") private String progressOpt;
+        @Parameters(arity="0..*") private List<String> params;
+
+        @Override public Integer call() {
+            option = opt;
+            progress = progressOpt;
+            positionals = params;
+            return 0;
+        }
+    }
+
+    @BeforeAll
+    static void initRootCommandLine() {
+        FcliCommandSpecHelper.setRootCommandLine(new CommandLine(new DummyCommand()));
+    }
+
+    @BeforeEach
+    void reset() {
+        DummyCommand.option = null;
+        DummyCommand.progress = null;
+        DummyCommand.positionals = null;
+    }
+
+    @Test
+    void splitArgsUsesLegacyStringRules() {
+        assertArrayEquals(new String[] {"a", "b c", "--x=y z"}, FcliCommandExecutorFactory.splitArgs("  a \"b c\" \"--x=y z\" "));
+        assertArrayEquals(new String[0], FcliCommandExecutorFactory.splitArgs("   "));
+        assertArrayEquals(new String[0], FcliCommandExecutorFactory.splitArgs(null));
+        assertArrayEquals(new String[] {"fod", "rel", "ls"}, FcliCommandExecutorFactory.parseCommand("fcli fod rel ls"));
+        assertArrayEquals(new String[] {"fod", "rel", "ls"}, FcliCommandExecutorFactory.parseCommand("fod rel ls"));
+    }
+
+    @Test
+    void argumentFileReferencesAreEscapedOnlyWhenNeeded() {
+        assertEquals("@@file", FcliCommandExecutorFactory.escapeAtFileReference("@file"));
+        assertEquals("@", FcliCommandExecutorFactory.escapeAtFileReference("@"));
+        assertEquals("--x=@file", FcliCommandExecutorFactory.escapeAtFileReference("--x=@file"));
+    }
+
+    @Test
+    void literalArgumentsArePassedAsIs() {
+        var values = new String[] {"x\" --opt=injected \"y", "@file", "::var::path", "-n"};
+        var result = FcliCommandExecutorFactory.builder()
+                .literalArgs(Stream.concat(Stream.of("--"), Stream.of(values)).toArray(String[]::new))
+                .build().create().execute();
+        assertEquals(0, result.getExitCode(), result.getErr());
+        assertEquals(List.of(values), DummyCommand.positionals);
+        assertEquals(null, DummyCommand.option);
+    }
+
+    @Test
+    void literalOptionValuesAreNotParsed() {
+        var value = "a \"b\" ::var::path @file";
+        var result = FcliCommandExecutorFactory.builder()
+                .literalArgs("--opt="+value, "--", "-p")
+                .build().create().execute();
+        assertEquals(0, result.getExitCode(), result.getErr());
+        assertEquals(value, DummyCommand.option);
+        assertEquals(List.of("-p"), DummyCommand.positionals);
+    }
+
+    @Test
+    void defaultOptionsAreAddedBeforeEndOfOptionsDelimiter() {
+        var result = FcliCommandExecutorFactory.builder()
+                .literalArgs("--opt=x", "--", "pos")
+                .progressOptionValueIfNotPresent("none")
+                .defaultOptionsIfNotPresent(Map.of())
+                .build().create().execute();
+        assertEquals(0, result.getExitCode(), result.getErr());
+        assertEquals("none", DummyCommand.progress);
+        assertEquals(List.of("pos"), DummyCommand.positionals);
+    }
+
+    @Test
+    void legacyCommandStringsStillResolveQuotesAndArgumentFiles() {
+        var result = FcliCommandExecutorFactory.builder()
+                .cmd("fcli \"--opt=a b\" p1 \"p 2\"")
+                .build().create().execute();
+        assertEquals(0, result.getExitCode(), result.getErr());
+        assertEquals("a b", DummyCommand.option);
+        assertEquals(List.of("p1", "p 2"), DummyCommand.positionals);
+    }
+}

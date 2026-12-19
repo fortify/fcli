@@ -14,11 +14,16 @@ package com.fortify.cli.ai_assist.mcp.unit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.Collections;
+import java.util.List;
+import java.util.ListResourceBundle;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+import com.fortify.cli.ai_assist.mcp.helper.arg.MCPToolArgHandlerQuery;
 import com.fortify.cli.ai_assist.mcp.helper.arg.MCPToolArgHandlers;
+import com.fortify.cli.common.exception.FcliSimpleException;
 
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
@@ -103,7 +108,7 @@ class MCPToolArgHandlersTest {
         );
         
         // Act
-        String cmdArgs = handlers.getFcliCmdArgs(toolArgs);
+        var cmdArgs = handlers.getFcliArgs(toolArgs);
         
         // Assert
         assertNotNull(cmdArgs);
@@ -120,7 +125,7 @@ class MCPToolArgHandlersTest {
         var handlers = new MCPToolArgHandlers(commandSpec);
         
         // Act
-        String cmdArgs = handlers.getFcliCmdArgs(Map.of());
+        var cmdArgs = handlers.getFcliArgs(Map.of());
         
         // Assert - Should not fail, may be empty or contain defaults
         assertNotNull(cmdArgs);
@@ -135,7 +140,7 @@ class MCPToolArgHandlersTest {
         var handlers = new MCPToolArgHandlers(commandSpec);
         
         // Act
-        String cmdArgs = handlers.getFcliCmdArgs(null);
+        var cmdArgs = handlers.getFcliArgs(null);
         
         // Assert - Should not fail
         assertNotNull(cmdArgs);
@@ -167,6 +172,33 @@ class MCPToolArgHandlersTest {
         
         // Assert
         assertFalse(handlers.isPaged());
+    }
+
+    @Test
+    void shouldEscapeSingleQuotesAndPreserveBackslashesInQueryValues() {
+        var handler = new MCPToolArgHandlerQuery(specWithMessages());
+
+        var args = handler.getFcliArgs(Map.of("query", Map.of("name", "a'b\\d+")));
+
+        assertEquals(List.of("--query=name matches 'a''b\\d+'"), args);
+    }
+
+    @Test
+    void shouldRejectInvalidQueryFieldNamesAndNullValues() {
+        var handler = new MCPToolArgHandlerQuery(specWithMessages());
+
+        assertThrows(FcliSimpleException.class,
+                () -> handler.getFcliArgs(Map.of("query", Map.of("name') || true || ('", "x"))));
+        assertThrows(FcliSimpleException.class,
+                () -> handler.getFcliArgs(Map.of("query", Collections.singletonMap("name", null))));
+    }
+
+    private static CommandSpec specWithMessages() {
+        var spec = new CommandLine(new TestListCommand()).getCommandSpec();
+        spec.resourceBundle(new ListResourceBundle() {
+            @Override protected Object[][] getContents() { return new Object[0][]; }
+        });
+        return spec;
     }
     
     // Test command classes

@@ -13,6 +13,7 @@
 package com.fortify.cli.common.action.runner.processor;
 import java.io.PrintStream;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
@@ -36,6 +37,7 @@ import com.fortify.cli.common.cli.util.FcliCommandExecutorFactory;
 import com.fortify.cli.common.cli.util.FcliCommandExecutorFactory.FcliCommandExecutor;
 import com.fortify.cli.common.cli.util.StdioHelper;
 import com.fortify.cli.common.json.JsonHelper;
+import com.fortify.cli.common.spel.wrapper.TemplateExpression;
 import com.fortify.cli.common.util.OutputHelper.OutputType;
 import com.fortify.cli.common.util.OutputHelper.Result;
 
@@ -76,29 +78,55 @@ public class ActionStepProcessorRunFcli extends AbstractActionStepProcessorMapEn
     protected final void process(String name, ActionStepRunFcliEntry entry) {
         if ( isSkipped(entry) ) { return; }
         logStatus(entry, "START");
-        var cmd = getVars().eval(entry.getCmd(), String.class);
-        ctx.getProgressWriter().writeProgress("Executing fcli %s",
-                // Replace all whitespace (including newlines) with single space
-                //   to avoid errors on single-line progress writer
-                // Remove duplicate 'fcli' if included in cmd,
-                asSingleLineString(cmd.replaceAll("^fcli ", "")));
+        var cmd = resolveCmd(entry);
+        ctx.getProgressWriter().writeProgress("Executing fcli %s", asSingleLineString(cmd.displayCmd()));
         var recordConsumer = createFcliRecordConsumer(entry);
         var cmdExecutor = createCmdExecutor(entry, cmd, recordConsumer);
         if ( cmdExecutor!=null ) {
             if ( recordConsumer!=null && !cmdExecutor.canCollectRecords() ) {
-                throw new FcliActionValidationException("Can't use records.for-each on fcli command: "+cmd);
+                throw new FcliActionValidationException("Can't use records.for-each on fcli command: "+cmd.displayCmd());
             }
             cmdExecutor.execute();
         }
     }
 
-    private FcliCommandExecutor createCmdExecutor(ActionStepRunFcliEntry entry, String cmd, FcliRecordConsumer recordConsumer) {
+    private ResolvedCmd resolveCmd(ActionStepRunFcliEntry entry) {
+        var cmdSpec = entry.getCmd();
+        return cmdSpec.isList()
+                ? resolveArrayCmd(cmdSpec.getList())
+                : resolveStringCmd(getVars().eval(cmdSpec.getExpression(), String.class));
+    }
+
+    private ResolvedCmd resolveStringCmd(String cmd) {
+        // Replace all whitespace (including newlines) with single space
+        //   to avoid errors on single-line progress writer
+        // Remove duplicate 'fcli' if included in cmd,
+        var displayCmd = cmd.replaceAll("^fcli ", "").replaceAll("\\R", " ");
+        var cmdWithoutOpts = cmd.replaceAll("\s+-.*", "");
+        return new ResolvedCmd(displayCmd, cmdWithoutOpts.startsWith("fcli") ? cmdWithoutOpts : String.format("fcli %s", cmdWithoutOpts), cmd, null);
+    }
+
+    /**
+     * Resolve the array form of 'cmd'. The progress and error messages only show leading author-written
+     * words that aren't options, to avoid exposing evaluated values.
+     */
+    private ResolvedCmd resolveArrayCmd(List<TemplateExpression> elements) {
+        var resolved = new ActionStepRunFcliCmdResolver(getVars()).resolve(elements);
+        return new ResolvedCmd(resolved.cmdWords(), "fcli "+resolved.cmdWords(), null, resolved.args());
+    }
+    private FcliCommandExecutor createCmdExecutor(
+            ActionStepRunFcliEntry entry, ResolvedCmd cmd, FcliRecordConsumer recordConsumer) {
         var stdoutOutputType = getOutputTypeOrDefault(entry.getStdoutOutputType(), recordConsumer==null ? OutputType.show : OutputType.suppress );
         var stderrOutputType = getOutputTypeOrDefault(entry.getStderrOutputType(), OutputType.show );
         var metadataHolder = new AtomicReference<ObjectNode>();
         try {
-            return FcliCommandExecutorFactory.builder()
-                    .cmd(cmd)
+            var builder = FcliCommandExecutorFactory.builder();
+            if ( cmd.args()==null ) {
+                builder.cmd(cmd.legacyCmd());
+            } else {
+                builder.args(cmd.args()).literalArguments(true);
+            }
+            return builder
                     .progressOptionValueIfNotPresent(ctx.getConfig().getProgressWriter().type())
                     .defaultOptionsIfNotPresent(ctx.getConfig().getDefaultFcliRunOptions())
                     .stdoutOutputType(stdoutOutputType)
@@ -106,7 +134,7 @@ public class ActionStepProcessorRunFcli extends AbstractActionStepProcessorMapEn
                     .onResult(r->onFcliResult(entry, recordConsumer, metadataHolder, r))
                     .onSuccess(r->onFcliSuccess(entry))
                     .onException(e->onFcliException(entry, e))
-                    .onFail(r->onFcliFail(entry, recordConsumer, r))
+                    .onFail(r->onFcliFail(entry, cmd, recordConsumer, r))
                     .recordConsumer(recordConsumer)
                     .metadataConsumer(metadataHolder::set)
                     .build().create();
@@ -158,13 +186,13 @@ public class ActionStepProcessorRunFcli extends AbstractActionStepProcessorMapEn
         }
     }
 
-    private void onFcliFail(ActionStepRunFcliEntry fcli, FcliRecordConsumer recordConsumer, Result result) {
+    private void onFcliFail(ActionStepRunFcliEntry fcli, ResolvedCmd cmd, FcliRecordConsumer recordConsumer, Result result) {
         var onFail = fcli.getOnFail();
         if ( onFail!=null ) {
             processSteps(onFail);
         } else {
             var msg = String.format("'%s' returned non-zero exit code %s", 
-                    getFcliCmdWithoutOpts(fcli), result.getExitCode());
+                    cmd.failureCmd(), result.getExitCode());
             if ( failOnError(fcli) ) {
                 throw new FcliActionStepException(msg).exitCode(result.getExitCode());
             } else {
@@ -179,11 +207,6 @@ public class ActionStepProcessorRunFcli extends AbstractActionStepProcessorMapEn
         statusCheck = statusCheck==null ? statusCheckFromConfig : statusCheck;
         boolean statusCheckPrimitive = statusCheck==null ? fcli.getOnFail()==null : statusCheck;
         return statusCheckPrimitive;
-    }
-
-    private String getFcliCmdWithoutOpts(ActionStepRunFcliEntry fcli) {
-        var result = getVars().eval(fcli.getCmd(), String.class).replaceAll("\s+-.*", "");
-        return result.startsWith("fcli") ? result : String.format("fcli %s", result);
     }
 
     private void onFcliException(ActionStepRunFcliEntry fcli, Throwable t) {
@@ -273,6 +296,16 @@ public class ActionStepProcessorRunFcli extends AbstractActionStepProcessorMapEn
                 ? new FcliRecordConsumer(forEachRecord, collectRecords)
                 : null;
     }
+
+    /**
+     * Resolved fcli command.
+     * @param displayCmd Command to show in progress messages
+     * @param failureCmd Command to show in failure messages
+     * @param legacyCmd Command string to parse for the string form of 'cmd'
+     * @param args Literal arguments for the array form of 'cmd', null for the string form
+     */
+    private record ResolvedCmd(String displayCmd, String failureCmd, String legacyCmd, String[] args) {}
+
     @RequiredArgsConstructor
     private class FcliRecordConsumer implements Consumer<ObjectNode> {
         private final ActionStepFcliForEachDescriptor fcliForEach;

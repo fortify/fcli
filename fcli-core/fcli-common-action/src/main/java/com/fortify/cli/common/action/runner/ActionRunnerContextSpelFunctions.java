@@ -16,7 +16,10 @@ import static com.fortify.cli.common.spel.fn.descriptor.annotation.SpelFunction.
 import static com.fortify.cli.common.spel.fn.descriptor.annotation.SpelFunction.SpelFunctionCategory.internal;
 import static com.fortify.cli.common.spel.fn.descriptor.annotation.SpelFunction.SpelFunctionCategory.workflow;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -47,27 +50,50 @@ public final class ActionRunnerContextSpelFunctions {
         return RUN_ID;
     }
     
-    @SpelFunction(cat=workflow, returns="String listing non-blank command-line options copied from the given `cli.options` group")
+    @SpelFunction(cat=workflow, desc="Legacy string form for use in string-form `run.fcli::cmd`; use `copyParameterArgsFromGroup` in array-form `cmd` to safely pass option values",
+            returns="String listing non-blank command-line options copied from the given `cli.options` group")
     public final String copyParametersFromGroup(
         @SpelFunctionParam(name="group", desc="the `cli.options` group name from which to copy CLI options") String group) 
     {
         StringBuilder result = new StringBuilder();
-        for (var e : ctx.getConfig().getAction().getCliOptions().entrySet()) {
-            var name = e.getKey();
-            var p = e.getValue();
-            if (group == null || group.equals(p.getGroup())) {
-                var val = ctx.getParameterValues().get(name);
-                if (val != null && StringUtils.isNotBlank(val.asText())) {
-                    result
-                        .append("\"--")
-                        .append(name)
-                        .append("=")
-                        .append(val.asText())
-                        .append("\" ");
-                }
+        forEachParameterFromGroup(group, (name, value) -> {
+            var text = value.asText();
+            if (StringUtils.isNotBlank(text)) {
+                result.append("\"--").append(name).append("=").append(text).append("\" ");
             }
-        }
+        });
         return result.toString();
+    }
+
+    @SpelFunction(cat=workflow, desc="Array form of `copyParametersFromGroup`, for use as a standalone element in an array-form `run.fcli::cmd`",
+            returns="List of non-blank command-line arguments copied from the given `cli.options` group")
+    public final List<String> copyParameterArgsFromGroup(
+        @SpelFunctionParam(name="group", desc="the `cli.options` group name from which to copy CLI options") String group)
+    {
+        var result = new ArrayList<String>();
+        forEachParameterFromGroup(group, (name, value) -> {
+            var text = parameterValueAsText(value);
+            if (StringUtils.isNotBlank(text)) {
+                result.add("--"+name+"="+text);
+            }
+        });
+        return result;
+    }
+
+    private void forEachParameterFromGroup(String group, BiConsumer<String, JsonNode> consumer) {
+        ctx.getConfig().getAction().getCliOptions().forEach((name, option) -> {
+            if (group==null || group.equals(option.getGroup())) {
+                var value = ctx.getParameterValues().get(name);
+                if (value!=null) { consumer.accept(name, value); }
+            }
+        });
+    }
+
+    private static String parameterValueAsText(JsonNode value) {
+        if ( !value.isArray() ) { return value.asText(); }
+        var elements = new ArrayList<String>();
+        value.forEach(element->elements.add(element.asText()));
+        return String.join(",", elements);
     }
 
     @SpelFunction(cat=fcli, desc = "Formats the input value using the specified formatter as declared through the `formatters` YAML instruction",
