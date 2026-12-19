@@ -15,8 +15,10 @@ package com.fortify.cli.common.cli.util;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 import com.fortify.cli.common.cli.cmd.AbstractRunnableCommand;
 import com.fortify.cli.common.log.LogMaskHelper;
@@ -27,10 +29,15 @@ import com.fortify.cli.common.log.MaskValue;
 import com.fortify.cli.common.rest.cli.mixin.UnirestContextMixin;
 import com.fortify.cli.common.rest.unirest.RemoteUrlAuthHelper;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Mixin;
+import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
+import picocli.CommandLine.Unmatched;
 
 /**
  * Integration-style test validating that the combined execution strategy automatically
@@ -73,6 +80,14 @@ class InitializationExecutionStrategyTest {
         }
     }
 
+    @Command(name="dummy-action-args")
+    static class DummyActionArgsCommand extends AbstractRunnableCommand {
+        @Option(names = "--opt") private String opt;
+        @Unmatched private String[] actionArgs;
+
+        @Override public Integer call() { return 0; }
+    }
+
     @Test
     void strategyRegistersPositionalLogMaskValues() {
         var source = "https://user:positionalMaskSecret12345@example.com/path";
@@ -97,5 +112,45 @@ class InitializationExecutionStrategyTest {
         assertEquals(0, exitCode);
         assertNotNull(DummyPositionalMaskCommand.maskedValueObservedInCall);
         assertEquals(source, DummyPositionalMaskCommand.maskedValueObservedInCall);
+    }
+
+    @Test
+    void strategyLogsOptionNamesButNotSeparateOptionValues() {
+        var argumentLog = executeAndGetArgumentLog("--opt", "startupOptionSecret12345", "--ado-token", "startupActionSecret12345");
+        assertTrue(argumentLog.contains("options=[--opt]"));
+        assertTrue(argumentLog.contains("unmatchedArgs=2"));
+        assertFalse(argumentLog.contains("startupOptionSecret12345"));
+        assertFalse(argumentLog.contains("startupActionSecret12345"));
+        assertFalse(argumentLog.contains("--ado-token"));
+    }
+
+    @Test
+    void strategyLogsOptionNamesButNotInlineOptionValues() {
+        var argumentLog = executeAndGetArgumentLog("--opt=startupOptionSecret12345", "--ado-token=startupActionSecret12345");
+        assertTrue(argumentLog.contains("options=[--opt]"));
+        assertTrue(argumentLog.contains("unmatchedArgs=1"));
+        assertFalse(argumentLog.contains("startupOptionSecret12345"));
+        assertFalse(argumentLog.contains("startupActionSecret12345"));
+    }
+
+    private static String executeAndGetArgumentLog(String... args) {
+        var logger = (Logger) LoggerFactory.getLogger(FcliExecutionStrategy.class);
+        var appender = new ListAppender<ILoggingEvent>();
+        appender.setContext(logger.getLoggerContext());
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            var cmd = new CommandLine(new DummyActionArgsCommand());
+            FcliExecutionStrategyFactory.configureCommandLine(cmd);
+            assertEquals(0, cmd.execute(args));
+            return appender.list.stream()
+                    .map(ILoggingEvent::getFormattedMessage)
+                    .filter(message -> message.startsWith("fcli arguments:"))
+                    .findFirst()
+                    .orElseThrow();
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
     }
 }
