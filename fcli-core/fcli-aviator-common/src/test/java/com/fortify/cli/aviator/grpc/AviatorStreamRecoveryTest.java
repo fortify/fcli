@@ -26,6 +26,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedDeque;
@@ -39,6 +40,7 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -52,6 +54,7 @@ import com.fortify.aviator.grpc.AuditResult;
 import com.fortify.aviator.grpc.AuditorResponse;
 import com.fortify.aviator.grpc.AuditorServiceGrpc;
 import com.fortify.aviator.grpc.UserPromptRequest;
+import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 import com.fortify.cli.aviator._common.exception.AviatorStreamTimeoutException;
 import com.fortify.cli.aviator.audit.model.AuditOutcome;
 import com.fortify.cli.aviator.audit.model.IssueData;
@@ -345,7 +348,26 @@ class AviatorStreamRecoveryTest {
             call.respond(status);
             assertInstanceOf(SastStreamOutcome.Failed.class, fixture.result.get(5, TimeUnit.SECONDS));
             fixture.scheduler.advanceTo(300_000);
-            assertTrue(fixture.channel.calls.isEmpty(), "Only exact APPLICATION_BUSY may retry initialization");
+            assertTrue(fixture.channel.calls.isEmpty(), "Permanent initialization rejection must not retry");
+        }
+    }
+
+    @Test
+    void firstInitApplicationBusyFailsImmediatelyWithoutRetry() throws Exception {
+        for (var serverMessage : List.of("", "Another audit is already active")) {
+            try (var fixture = new Fixture()) {
+                var call = fixture.channel.nextCall();
+                call.takeRequest();
+                call.respond("APPLICATION_BUSY", serverMessage);
+                var failed = assertInstanceOf(SastStreamOutcome.Failed.class, fixture.result.get(5, TimeUnit.SECONDS));
+                var cause = assertInstanceOf(AviatorSimpleException.class, failed.failure());
+                String expected = serverMessage.isBlank()
+                    ? "Aviator application 'app' is busy: another operation is in progress"
+                    : "Aviator application 'app' is busy: " + serverMessage;
+                assertEquals(expected, cause.getMessage());
+                fixture.scheduler.advanceTo(300_000);
+                assertTrue(fixture.channel.calls.isEmpty(), "First-init APPLICATION_BUSY must not retry");
+            }
         }
     }
 
@@ -505,6 +527,115 @@ class AviatorStreamRecoveryTest {
             assertEquals(Set.of("issue-1"), completed.responses().keySet());
         } finally {
             release.countDown();
+        }
+    }
+
+    @Test
+    void reconnectInitRequestsOnlyRemainingIssuesToPredict() throws Exception {
+        try (var fixture = new Fixture(5)) {
+            var first = fixture.channel.nextCall();
+            var initialInit = first.takeRequest();
+            assertTrue(initialInit.hasInit());
+            assertEquals(5, initialInit.getInit().getTotalReportedIssues());
+            assertEquals(5, initialInit.getInit().getTotalIssuesToPredict());
+
+            first.listener.onMessage(AuditorResponse.newBuilder().setStatus("SUCCESS").setQuota(5).build());
+            // Take all 5 submitted requests (initial window is 10), succeed 2, then fail stream
+            var req1 = first.takeRequest();
+            var req2 = first.takeRequest();
+            first.takeRequest();
+            first.takeRequest();
+            first.takeRequest();
+            for (var req : List.of(req1, req2)) {
+                first.listener.onMessage(AuditorResponse.newBuilder()
+                        .setStatus("SUCCESS")
+                        .setRequestId(req.getAudit().getRequestId())
+                        .setIssueId(req.getAudit().getIssueData().getInstanceId())
+                        .setAuditResult(AuditResult.newBuilder().setTagValue("Audited").build())
+                        .build());
+            }
+            first.fail(Status.UNAVAILABLE.withDescription("Server shutting down"));
+
+            fixture.scheduler.nextRetry();
+            var retry = fixture.channel.nextCall();
+            var retryInit = retry.takeRequest();
+            assertTrue(retryInit.hasInit());
+            assertEquals(5, retryInit.getInit().getTotalReportedIssues());
+            assertEquals(3, retryInit.getInit().getTotalIssuesToPredict());
+
+            retry.listener.onMessage(AuditorResponse.newBuilder().setStatus("SUCCESS").setQuota(3).build());
+            for (int i = 0; i < 3; i++) {
+                var req = retry.takeRequest();
+                retry.listener.onMessage(AuditorResponse.newBuilder()
+                        .setStatus("SUCCESS")
+                        .setRequestId(req.getAudit().getRequestId())
+                        .setIssueId(req.getAudit().getIssueData().getInstanceId())
+                        .setAuditResult(AuditResult.newBuilder().setTagValue("Audited").build())
+                        .build());
+            }
+
+            var completed = assertInstanceOf(SastStreamOutcome.Completed.class, fixture.result.get(5, TimeUnit.SECONDS));
+            assertEquals(Set.of("issue-1", "issue-2", "issue-3", "issue-4", "issue-5"), completed.responses().keySet());
+        }
+    }
+
+    @Test
+    void completedOrEmptyBatchNeverReconnectsWithZeroIssues() throws Exception {
+        try (var empty = new Fixture(0)) {
+            assertInstanceOf(SastStreamOutcome.Completed.class, empty.result.get(5, TimeUnit.SECONDS));
+            assertTrue(empty.channel.calls.isEmpty());
+        }
+        try (var fixture = new Fixture()) {
+            var first = fixture.initialized();
+            first.auditSuccess();
+            assertInstanceOf(SastStreamOutcome.Completed.class, fixture.result.get(5, TimeUnit.SECONDS));
+            first.fail(Status.UNAVAILABLE);
+            fixture.scheduler.advanceTo(300_000);
+            assertTrue(fixture.channel.calls.isEmpty(), "A completed batch must not reconnect");
+        }
+        try (var fixture = new Fixture()) {
+            fixture.initialized().fail(Status.UNAVAILABLE);
+            fixture.scheduler.awaitRetry();
+            var queue = AviatorStreamProcessor.class.getDeclaredField("processingQueue");
+            queue.setAccessible(true);
+            ((Queue<?>) queue.get(fixture.processor)).clear();
+            fixture.scheduler.nextRetry();
+            assertInstanceOf(SastStreamOutcome.Completed.class, fixture.result.get(5, TimeUnit.SECONDS));
+            assertTrue(fixture.channel.calls.isEmpty(), "An empty retry queue must not open another stream");
+        }
+    }
+
+    @Test
+    void unlimitedReconnectDoesNotUseQuotaFromInterruptedInitialization() throws Exception {
+        var firstCall = new AtomicReference<TestCall>();
+        IAviatorLogger logger = new IAviatorLogger() {
+            public void progress(String format, Object... args) {}
+            public void warn(String format, Object... args) {}
+            public void error(String format, Object... args) {}
+            public void info(String format, Object... args) {
+                if ("Stream initialized successfully".equals(format) && firstCall.get() != null) {
+                    firstCall.getAndSet(null).fail(Status.UNAVAILABLE);
+                }
+            }
+        };
+        try (var fixture = new Fixture(3, logger)) {
+            var first = fixture.channel.nextCall();
+            first.takeRequest();
+            firstCall.set(first);
+            first.listener.onMessage(AuditorResponse.newBuilder().setStatus("SUCCESS").setQuota(1).build());
+            fixture.scheduler.nextRetry();
+            var retry = fixture.channel.nextCall();
+            assertEquals(3, retry.takeRequest().getInit().getTotalIssuesToPredict());
+            retry.respond("SUCCESS");
+            for (int i = 0; i < 3; i++) {
+                var request = retry.takeRequest();
+                retry.listener.onMessage(AuditorResponse.newBuilder().setStatus("SUCCESS")
+                        .setRequestId(request.getAudit().getRequestId())
+                        .setIssueId(request.getAudit().getIssueData().getInstanceId())
+                        .setAuditResult(AuditResult.newBuilder().setTagValue("Audited")).build());
+            }
+            var completed = assertInstanceOf(SastStreamOutcome.Completed.class, fixture.result.get(5, TimeUnit.SECONDS));
+            assertEquals(Set.of("issue-1", "issue-2", "issue-3"), completed.responses().keySet());
         }
     }
 
@@ -736,7 +867,10 @@ class AviatorStreamRecoveryTest {
             }
         }
         void fail(Status status) { listener.onClose(status, new Metadata()); }
-        void respond(String status) { listener.onMessage(AuditorResponse.newBuilder().setStatus(status).build()); }
+        void respond(String status) { respond(status, ""); }
+        void respond(String status, String message) {
+            listener.onMessage(AuditorResponse.newBuilder().setStatus(status).setStatusMessage(message).build());
+        }
 
         UserPromptRequest takeRequest() throws Exception {
             var request = requests.poll(5, TimeUnit.SECONDS);
