@@ -32,6 +32,8 @@ import com.fortify.cli.common.crypto.helper.SignatureHelper.SignatureMetadata;
 import com.fortify.cli.common.crypto.helper.SignatureHelper.SignatureStatus;
 import com.fortify.cli.common.exception.FcliBugException;
 import com.fortify.cli.common.json.JsonHelper;
+import com.fortify.cli.common.log.LogSensitivityLevel;
+import com.fortify.cli.common.log.MaskValue;
 
 import lombok.SneakyThrows;
 import picocli.CommandLine.Mixin;
@@ -41,6 +43,7 @@ public abstract class AbstractActionHelpCommand extends AbstractRunnableCommand 
     private static final ActionDescriptionRenderer descriptionRenderer = 
             ActionDescriptionRenderer.create(ActionDescriptionRendererType.PLAINTEXT);
     @Mixin private ActionResolverMixin.RequiredParameter actionResolver;
+    @MaskValue(sensitivity = LogSensitivityLevel.high, description = "ACTION ARGUMENTS")
     @Unmatched private String[] actionArgs; // We explicitly ignore any unknown CLI args, to allow for 
                                             // users to simply switch between run and help commands.
     

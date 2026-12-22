@@ -29,7 +29,6 @@ import com.fortify.cli.common.debricked.DebrickedLoginOptions.DebrickedAuthOptio
 import com.fortify.cli.common.debricked.DebrickedLoginOptions.DebrickedUserCredentialOptions;
 import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.http.proxy.helper.ProxyHelper;
-import com.fortify.cli.common.json.JsonHelper;
 import com.fortify.cli.common.rest.unirest.HttpHeader;
 import com.fortify.cli.common.rest.unirest.RestResponseBodyHelper;
 import com.fortify.cli.common.rest.unirest.config.UnirestJsonHeaderConfigurer;
@@ -111,15 +110,26 @@ public final class DebrickedHelper  {
             ArrayNode data = debrickedUnirest.get("/api/1.0/open/repositories/get-repositories-names-links")
                 .asObject(ArrayNode.class)
                 .getBody();
-            // TODO Improve this to properly handle generics
-            // TODO Get rid of appending empty string to id to convert int to string as expected by SpEL
-            @SuppressWarnings("unchecked")
-            List<String> repositoryIds = JsonHelper.evaluateSpelExpression(data, "?[name == '"+repository+"'].![id+'']", ArrayList.class);
-            switch ( repositoryIds.size() ) {
-                case 0: throw new FcliSimpleException(String.format("Debricked repository with name %s not found; please use full repository name like <org>/<repo>", repository));
-                case 1: return repositoryIds.get(0);
-                default: throw new FcliSimpleException(String.format("Multiple debricked repositories with name %s found; please use repository id instead", repository));
+            return findRepositoryId(data, repository);
+        }
+    }
+
+    static String findRepositoryId(ArrayNode repositories, String repositoryName) {
+        List<String> repositoryIds = new ArrayList<>();
+        if ( repositories!=null ) {
+            for ( JsonNode repositoryNode : repositories ) {
+                var nameNode = repositoryNode.get("name");
+                var idNode = repositoryNode.get("id");
+                if ( nameNode!=null && nameNode.isTextual() && nameNode.asText().equals(repositoryName)
+                        && idNode!=null && !idNode.isNull() ) {
+                    repositoryIds.add(idNode.asText());
+                }
             }
+        }
+        switch ( repositoryIds.size() ) {
+            case 0: throw new FcliSimpleException(String.format("Debricked repository with name %s not found; please use full repository name like <org>/<repo>", repositoryName));
+            case 1: return repositoryIds.get(0);
+            default: throw new FcliSimpleException(String.format("Multiple debricked repositories with name %s found; please use repository id instead", repositoryName));
         }
     }
     

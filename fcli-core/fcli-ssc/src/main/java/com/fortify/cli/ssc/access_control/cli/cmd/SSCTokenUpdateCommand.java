@@ -23,6 +23,8 @@ import com.fortify.cli.common.rest.unirest.config.IUrlConfig;
 import com.fortify.cli.common.rest.unirest.config.IUserCredentialsConfig;
 import com.fortify.cli.common.util.DateTimePeriodHelper;
 import com.fortify.cli.common.util.DateTimePeriodHelper.Period;
+import com.fortify.cli.common.util.DisableTest;
+import com.fortify.cli.common.util.DisableTest.TestType;
 import com.fortify.cli.ssc.access_control.helper.SSCTokenHelper;
 import com.fortify.cli.ssc.access_control.helper.SSCTokenUpdateRequest;
 
@@ -36,6 +38,7 @@ import picocli.CommandLine.Parameters;
 public class SSCTokenUpdateCommand extends AbstractSSCTokenCommand implements IRecordTransformer {
     private static final DateTimePeriodHelper PERIOD_HELPER = DateTimePeriodHelper.byRange(Period.MINUTES, Period.DAYS);
     @Getter @Mixin private OutputHelperMixins.TableNoQuery outputHelper;
+    @DisableTest(TestType.ARG_MASK_VALUE) // Identifier, not a secret
     @EnvSuffix("ID") @Parameters(arity="1", paramLabel = "token-id", descriptionKey = "fcli.ssc.access-control.update-token.token-id") private String tokenId;
     @Option(names="--expire-in") private String expireIn;
     @Option(names="--description") private String description;    

@@ -13,6 +13,8 @@
 package com.fortify.cli.common.cli.mixin;
 
 import java.io.File;
+import java.net.MalformedURLException;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,7 +28,9 @@ import com.fortify.cli.common.exception.FcliBugException;
 import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.log.LogMaskHelper;
 import com.fortify.cli.common.log.LogMaskSource;
+import com.fortify.cli.common.log.LogSensitivityLevel;
 import com.fortify.cli.common.log.MaskValue;
+import com.fortify.cli.common.log.MaskValueDescriptor;
 import com.fortify.cli.common.rest.unirest.RemoteUrlAuthHelper;
 import com.fortify.cli.common.util.EnvHelper;
 
@@ -119,6 +123,40 @@ public class CommonOptionMixins {
     public static abstract class AbstractTextResolverMixin {
         public abstract String getTextSource();
         
+        /**
+         * Register literal text from <code>string:</code> sources for log masking, without resolving
+         * any other source types. This allows for masking such text before the source is resolved.
+         */
+        public static final void registerTextSourceLogMask(MaskValueDescriptor maskDescriptor, String source) {
+            var literalText = TextSources.string.getSourceValue(source);
+            if ( literalText!=null ) {
+                LogMaskHelper.INSTANCE.registerValue(maskDescriptor, LogMaskSource.CLI_OPTION, literalText);
+            }
+        }
+        
+        /**
+         * @return Given text source with literal <code>string:</code> text masked based on the given 
+         *         {@link MaskValueDescriptor}, and credentials masked for <code>url:</code> sources.
+         *         Other sources only reference the actual text, so are returned as-is.
+         */
+        public static final String getMaskedTextSource(MaskValueDescriptor maskDescriptor, String source) {
+            var literalText = TextSources.string.getSourceValue(source);
+            if ( literalText!=null ) {
+                return TextSources.string.prefix()
+                        +LogMaskHelper.INSTANCE.getMaskedValue(maskDescriptor, LogMaskSource.CLI_OPTION, literalText);
+            }
+            var url = TextSources.url.getSourceValue(source);
+            if ( url!=null && LogMaskHelper.INSTANCE.isMaskingNeededForSensitivityLevel(LogSensitivityLevel.high) ) {
+                try {
+                    return TextSources.url.prefix()+RemoteUrlAuthHelper.stripUserInfo(url);
+                } catch ( MalformedURLException | URISyntaxException e ) {
+                    // Can't identify userinfo reliably. Leave reporting the parse error to the resolver.
+                    return TextSources.url.prefix()+"<REDACTED INVALID URL>";
+                }
+            }
+            return source;
+        }
+        
         @RequiredArgsConstructor
         private static enum TextSources {
             file(TextSources::resolveFile), 
@@ -131,12 +169,20 @@ public class CommonOptionMixins {
             public static final String resolve(String source) {
                 if ( source==null ) { return null; }
                 for ( var type : values() ) {
-                    var prefix = type.name()+":";
-                    if ( source.startsWith(prefix) ) {
-                        return type.resolver.apply(source.replaceFirst(prefix, ""));
+                    var sourceValue = type.getSourceValue(source);
+                    if ( sourceValue!=null ) {
+                        return type.resolver.apply(sourceValue);
                     }
                 }
                 return resolveFile(source);
+            }
+            
+            private String prefix() {
+                return name()+":";
+            }
+            
+            private String getSourceValue(String source) {
+                return source!=null && source.startsWith(prefix()) ? source.substring(prefix().length()) : null;
             }
             
             @SneakyThrows

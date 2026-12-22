@@ -21,6 +21,9 @@ import com.fortify.cli.common.ci.CiCommitId;
 import com.fortify.cli.common.ci.CiPullRequest;
 import com.fortify.cli.common.ci.CiRepository;
 import com.fortify.cli.common.ci.CiRepositoryName;
+import com.fortify.cli.common.log.LogMaskHelper;
+import com.fortify.cli.common.log.LogMaskSource;
+import com.fortify.cli.common.log.LogSensitivityLevel;
 import com.fortify.cli.common.util.EnvHelper;
 
 import lombok.Builder;
@@ -137,10 +140,14 @@ public record GitLabEnvironment(
             : CiPullRequest.inactive();
         
         var pipelineIdValue = EnvHelper.env(ENV_PIPELINE_ID);
+        var token = EnvHelper.env(ENV_TOKEN);
+        if (StringUtils.isNotBlank(token)) {
+            LogMaskHelper.INSTANCE.registerValue(LogSensitivityLevel.high, LogMaskSource.ENV_VAR, "GITLAB TOKEN", token, null);
+        }
         
         return GitLabEnvironment.builder()
             .apiV4Url(EnvHelper.env(ENV_API_V4_URL))
-            .token(EnvHelper.env(ENV_TOKEN))
+            .token(token)
             .projectId(projectIdStr)
             .pipelineId(StringUtils.isNotBlank(pipelineIdValue) ? pipelineIdValue : null)
             .ciRepository(ciRepository)

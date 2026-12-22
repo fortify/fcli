@@ -21,6 +21,9 @@ import com.fortify.cli.common.ci.CiCommitId;
 import com.fortify.cli.common.ci.CiPullRequest;
 import com.fortify.cli.common.ci.CiRepository;
 import com.fortify.cli.common.ci.CiRepositoryName;
+import com.fortify.cli.common.log.LogMaskHelper;
+import com.fortify.cli.common.log.LogMaskSource;
+import com.fortify.cli.common.log.LogSensitivityLevel;
 import com.fortify.cli.common.util.EnvHelper;
 
 import lombok.Builder;
@@ -95,6 +98,9 @@ public record BitbucketEnvironment(
         var remoteUrl = StringUtils.firstNonBlank(
             EnvHelper.env(ENV_GIT_HTTP_ORIGIN),
             EnvHelper.env(ENV_GIT_SSH_ORIGIN));
+        registerTokenForMasking("BITBUCKET TOKEN", EnvHelper.env(ENV_TOKEN));
+        registerTokenForMasking("BITBUCKET STEP TOKEN", EnvHelper.env(ENV_STEP_OAUTH_TOKEN));
+        registerTokenForMasking("BITBUCKET APP PASSWORD", EnvHelper.env(ENV_APP_PASSWORD));
 
         var ciRepository = CiRepository.builder()
             .workspaceDir(workDir)
@@ -144,6 +150,12 @@ public record BitbucketEnvironment(
             .ciName(NAME)
             .ciId(ID)
             .build();
+    }
+
+    private static void registerTokenForMasking(String description, String token) {
+        if (StringUtils.isNotBlank(token)) {
+            LogMaskHelper.INSTANCE.registerValue(LogSensitivityLevel.high, LogMaskSource.ENV_VAR, description, token, null);
+        }
     }
 
     public String getQualifiedRepoName() {
