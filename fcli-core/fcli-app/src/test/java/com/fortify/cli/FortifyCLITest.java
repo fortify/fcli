@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -41,6 +42,9 @@ import picocli.CommandLine.Model.PositionalParamSpec;
 import picocli.CommandLine.Spec;
 
 public class FortifyCLITest {
+    private static final Pattern SECRET_LIKE_NAME_PATTERN = Pattern.compile(
+            "(^|-)(password|passwd|passphrase|secret|token|pat|credentials?|authorization)(-|$)|(api|access|client|private|secret)-key");
+    
     /**
      * This test performs multiple checks on the fcli command tree.
      * We iterate the command tree only once for performance reasons,
@@ -114,6 +118,25 @@ public class FortifyCLITest {
         checkMultiValueOption(results, cmdSpec, optionSpec);
         checkOptionArity(results, cmdSpec, optionSpec);
         checkOptionDescription(results, cmdSpec, optionSpec);
+        checkArgMaskValue(results, cmdSpec, optionSpec, optionSpec.names());
+    }
+    
+    private void checkArgMaskValue(Results results, CommandSpec cmdSpec, ArgSpec argSpec, String... names) {
+        if ( isStringValued(argSpec) 
+                && Stream.of(names).anyMatch(this::isSecretLikeName) 
+                && FcliCommandSpecHelper.getMaskValueDescriptor(argSpec)==null ) {
+            results.add(TestType.ARG_MASK_VALUE, Level.ERROR, cmdSpec, argSpec, 
+                "Argument with secret-like name must be annotated with @MaskValue: "+String.join(", ", names));
+        }
+    }
+    
+    private boolean isStringValued(ArgSpec argSpec) {
+        var type = argSpec.isMultiValue() ? argSpec.auxiliaryTypes()[0] : argSpec.type();
+        return type==String.class || type==char[].class;
+    }
+    
+    private boolean isSecretLikeName(String name) {
+        return SECRET_LIKE_NAME_PATTERN.matcher(name.replaceAll("^-+|[<>]", "").toLowerCase()).find();
     }
     
     private void checkOptionNames(Results results, CommandSpec cmdSpec, OptionSpec optionSpec) {
@@ -212,6 +235,7 @@ public class FortifyCLITest {
     
     private void checkParameterSpec(Results results, CommandSpec cmdSpec, PositionalParamSpec paramSpec) {
         checkParameterDescription(results, cmdSpec, paramSpec);
+        checkArgMaskValue(results, cmdSpec, paramSpec, paramSpec.paramLabel());
     }
     
     private void checkParameterDescription(Results results, CommandSpec cmdSpec, PositionalParamSpec paramSpec) {

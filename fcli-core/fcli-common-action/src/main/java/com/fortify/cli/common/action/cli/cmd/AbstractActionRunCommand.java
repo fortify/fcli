@@ -22,6 +22,8 @@ import com.fortify.cli.common.action.runner.ActionRunnerConfig.ActionRunnerConfi
 import com.fortify.cli.common.action.runner.processor.ActionCliOptionsProcessor.ActionOptionHelper;
 import com.fortify.cli.common.cli.cmd.AbstractRunnableCommand;
 import com.fortify.cli.common.cli.util.SimpleOptionsParser.OptionsParseResult;
+import com.fortify.cli.common.log.LogSensitivityLevel;
+import com.fortify.cli.common.log.MaskValue;
 import com.fortify.cli.common.progress.cli.mixin.ProgressWriterFactoryMixin;
 import com.fortify.cli.common.rest.cli.mixin.UnirestContextMixin;
 import com.fortify.cli.common.util.DisableTest;
@@ -41,6 +43,7 @@ public abstract class AbstractActionRunCommand extends AbstractRunnableCommand {
     @Mixin private ProgressWriterFactoryMixin progressWriterFactory;
     @Mixin private UnirestContextMixin unirestContextMixin;
     @Mixin private ActionValidationMixin actionValidationMixin;
+    @MaskValue(sensitivity = LogSensitivityLevel.high, description = "ACTION ARGUMENTS")
     @Unmatched private String[] actionArgs;
     
     @Override @SneakyThrows

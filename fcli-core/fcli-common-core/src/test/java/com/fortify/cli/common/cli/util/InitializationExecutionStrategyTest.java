@@ -15,12 +15,13 @@ package com.fortify.cli.common.cli.util;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 
 import com.fortify.cli.common.cli.cmd.AbstractRunnableCommand;
+import com.fortify.cli.common.cli.mixin.CommonOptionMixins.AbstractTextResolverMixin;
 import com.fortify.cli.common.log.LogMaskHelper;
 import com.fortify.cli.common.log.LogMaskLevel;
 import com.fortify.cli.common.log.LogMessageType;
@@ -44,6 +45,11 @@ import picocli.CommandLine.Unmatched;
  * performs CommandSpec and UnirestContext injections without requiring explicit initialize() calls.
  */
 class InitializationExecutionStrategyTest {
+    @BeforeEach
+    void setLogMaskLevel() {
+        LogMaskHelper.INSTANCE.setLogMaskLevel(LogMaskLevel.high);
+    }
+
     @Command(name="dummy")
     static class DummyCommand extends AbstractRunnableCommand {
         @Mixin UnirestContextMixin unirest;
@@ -82,10 +88,24 @@ class InitializationExecutionStrategyTest {
 
     @Command(name="dummy-action-args")
     static class DummyActionArgsCommand extends AbstractRunnableCommand {
+        static String maskedTextSourceObservedInCall;
         @Option(names = "--opt") private String opt;
+        @Option(names = "--flag") private boolean flag;
+        @Option(names = "--secret") @MaskValue(sensitivity = LogSensitivityLevel.high, description = "TEST SECRET") private String secret;
+        @Mixin private DummyTextResolverMixin token;
+        @MaskValue(sensitivity = LogSensitivityLevel.high, description = "ACTION ARGUMENTS")
         @Unmatched private String[] actionArgs;
 
-        @Override public Integer call() { return 0; }
+        @Override public Integer call() {
+            maskedTextSourceObservedInCall = LogMaskHelper.INSTANCE.mask(LogMessageType.FCLI, "token textSourceSecret12345");
+            return 0;
+        }
+    }
+
+    @MaskValue(sensitivity = LogSensitivityLevel.high, description = "TEST TOKEN")
+    static class DummyTextResolverMixin extends AbstractTextResolverMixin {
+        @Option(names = "--token") private String textSource;
+        @Override public String getTextSource() { return textSource; }
     }
 
     @Test
@@ -115,32 +135,63 @@ class InitializationExecutionStrategyTest {
     }
 
     @Test
-    void strategyLogsOptionNamesButNotSeparateOptionValues() {
-        var argumentLog = executeAndGetArgumentLog("--opt", "startupOptionSecret12345", "--ado-token", "startupActionSecret12345");
-        assertTrue(argumentLog.contains("options=[--opt]"));
-        assertTrue(argumentLog.contains("unmatchedArgs=2"));
+    void strategyLogsArgumentsWithMaskedValues() {
+        var argumentLog = executeAndGetArgumentLog(new DummyActionArgsCommand(), 
+                "--opt", "plain value", "--flag", "--secret", "startupOptionSecret12345", "--ado-token", "startupActionSecret12345");
+        assertEquals("fcli arguments: dummy-action-args --opt='plain value' --flag --secret=<REDACTED TEST SECRET (CLI_OPTION)> "
+                + "<REDACTED ACTION ARGUMENTS (CLI_OPTION)>", argumentLog);
+    }
+
+    @Test
+    void strategyMasksInlineOptionValuesAndUnmatchedArgs() {
+        var argumentLog = executeAndGetArgumentLog(new DummyActionArgsCommand(), 
+                "--secret=startupOptionSecret12345", "--ado-token=startupActionSecret12345");
         assertFalse(argumentLog.contains("startupOptionSecret12345"));
         assertFalse(argumentLog.contains("startupActionSecret12345"));
         assertFalse(argumentLog.contains("--ado-token"));
     }
 
     @Test
-    void strategyLogsOptionNamesButNotInlineOptionValues() {
-        var argumentLog = executeAndGetArgumentLog("--opt=startupOptionSecret12345", "--ado-token=startupActionSecret12345");
-        assertTrue(argumentLog.contains("options=[--opt]"));
-        assertTrue(argumentLog.contains("unmatchedArgs=1"));
-        assertFalse(argumentLog.contains("startupOptionSecret12345"));
-        assertFalse(argumentLog.contains("startupActionSecret12345"));
+    void strategyMasksTextResolverStringSources() {
+        DummyActionArgsCommand.maskedTextSourceObservedInCall = null;
+        var argumentLog = executeAndGetArgumentLog(new DummyActionArgsCommand(), "--token", "string:textSourceSecret12345");
+        assertEquals("fcli arguments: dummy-action-args --token=string:<REDACTED TEST TOKEN (CLI_OPTION)>", argumentLog);
+        assertEquals("token <REDACTED TEST TOKEN (CLI_OPTION)>", DummyActionArgsCommand.maskedTextSourceObservedInCall);
     }
 
-    private static String executeAndGetArgumentLog(String... args) {
+    @Test
+    void strategyLogsTextResolverReferencesButMasksUrlCredentials() {
+        assertEquals("fcli arguments: dummy-action-args --token=env:MY_TOKEN", 
+                executeAndGetArgumentLog(new DummyActionArgsCommand(), "--token", "env:MY_TOKEN"));
+        assertEquals("fcli arguments: dummy-action-args --token=url:https://user:<REDACTED REMOTE URL AUTH VALUE (CLI_OPTION)>@host/token", 
+                executeAndGetArgumentLog(new DummyActionArgsCommand(), "--token", "url:https://user:urlTokenSecret12345@host/token"));
+    }
+
+    @Test
+    void strategyMasksPositionalValuesBasedOnPattern() {
+        var argumentLog = executeAndGetArgumentLog(new DummyPositionalMaskCommand(), "https://user:positionalMaskSecret12345@example.com/path");
+        assertEquals("fcli arguments: dummy-positional https://user:<REDACTED REMOTE URL AUTH VALUE (CLI_OPTION)>@example.com/path", argumentLog);
+    }
+
+    @Test
+    void strategyDoesNotMaskArgumentsIfLogMaskingDisabled() {
+        LogMaskHelper.INSTANCE.setLogMaskLevel(LogMaskLevel.none);
+        try {
+            var argumentLog = executeAndGetArgumentLog(new DummyActionArgsCommand(), "--secret", "startupOptionSecret12345");
+            assertEquals("fcli arguments: dummy-action-args --secret=startupOptionSecret12345", argumentLog);
+        } finally {
+            LogMaskHelper.INSTANCE.setLogMaskLevel(LogMaskLevel.high);
+        }
+    }
+
+    private static String executeAndGetArgumentLog(Object command, String... args) {
         var logger = (Logger) LoggerFactory.getLogger(FcliExecutionStrategy.class);
         var appender = new ListAppender<ILoggingEvent>();
         appender.setContext(logger.getLoggerContext());
         appender.start();
         logger.addAppender(appender);
         try {
-            var cmd = new CommandLine(new DummyActionArgsCommand());
+            var cmd = new CommandLine(command);
             FcliExecutionStrategyFactory.configureCommandLine(cmd);
             assertEquals(0, cmd.execute(args));
             return appender.list.stream()

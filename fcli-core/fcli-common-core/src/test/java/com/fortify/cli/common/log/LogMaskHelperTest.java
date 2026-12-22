@@ -49,4 +49,25 @@ class LogMaskHelperTest {
         assertEquals("token=<REDACTED NULL TEST (ENV_VAR)> other=<REDACTED NULL TEST (ENV_VAR)>",
                 helper.mask(LogMessageType.FCLI, "token=nullTestSecret98765 other=nullTestCollectionSecret"));
     }
+
+    @Test
+    void getMaskedValueMasksFullValueOrPatternGroup() {
+        var helper = LogMaskHelper.INSTANCE;
+        var fullMask = new MaskValueDescriptor(LogSensitivityLevel.high, "secret");
+        var patternMask = new MaskValueDescriptor(LogSensitivityLevel.high, "pwd", "user:([^@]+)@.*", false);
+        assertEquals("<REDACTED SECRET (CLI_OPTION)>", helper.getMaskedValue(fullMask, LogMaskSource.CLI_OPTION, "getMaskedSecret12345"));
+        assertEquals("user:<REDACTED PWD (CLI_OPTION)>@host", helper.getMaskedValue(patternMask, LogMaskSource.CLI_OPTION, "user:getMaskedPwd12345@host"));
+        assertEquals("noPatternMatch12345", helper.getMaskedValue(patternMask, LogMaskSource.CLI_OPTION, "noPatternMatch12345"));
+        assertEquals("abcd", helper.getMaskedValue(fullMask, LogMaskSource.CLI_OPTION, "abcd"));
+        assertEquals("plainValue12345", helper.getMaskedValue(null, LogMaskSource.CLI_OPTION, "plainValue12345"));
+    }
+
+    @Test
+    void getMaskedValueHonorsLogMaskLevel() {
+        var mask = new MaskValueDescriptor(LogSensitivityLevel.medium, "secret");
+        LogMaskHelper.INSTANCE.setLogMaskLevel(LogMaskLevel.low);
+        assertEquals("mediumSecret12345", LogMaskHelper.INSTANCE.getMaskedValue(mask, LogMaskSource.CLI_OPTION, "mediumSecret12345"));
+        LogMaskHelper.INSTANCE.setLogMaskLevel(LogMaskLevel.medium);
+        assertEquals("<REDACTED SECRET (CLI_OPTION)>", LogMaskHelper.INSTANCE.getMaskedValue(mask, LogMaskSource.CLI_OPTION, "mediumSecret12345"));
+    }
 }

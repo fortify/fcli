@@ -14,6 +14,7 @@ package com.fortify.cli.common.action.runner.processor;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,14 +43,16 @@ import com.fortify.cli.common.cli.util.SimpleOptionsParser.OptionsParseResult;
 import com.fortify.cli.common.json.JsonHelper;
 import com.fortify.cli.common.log.LogMaskHelper;
 import com.fortify.cli.common.log.LogMaskSource;
+import com.fortify.cli.common.log.MaskValueDescriptor;
 import com.fortify.cli.common.spel.IConfigurableSpelEvaluator;
 import com.github.freva.asciitable.AsciiTable;
 import com.github.freva.asciitable.Column;
 import com.github.freva.asciitable.HorizontalAlign;
 
 import lombok.Builder;
+import lombok.extern.slf4j.Slf4j;
 
-@Builder
+@Builder @Slf4j
 public final class ActionCliOptionsProcessor {
     private final ActionRunnerConfig config;
     private final IConfigurableSpelEvaluator spelEvaluator;
@@ -61,7 +64,9 @@ public final class ActionCliOptionsProcessor {
         if ( optionsParseResult.hasValidationErrors() ) {
             throw config.getOnValidationErrors().apply(optionsParseResult);
         }
-        config.getAction().getCliOptions().values().forEach(o->addOptionValues(optionsParseResult, o, optionValues));
+        var loggableArgs = new ArrayList<String>();
+        config.getAction().getCliOptions().values().forEach(o->addOptionValues(optionsParseResult, o, optionValues, loggableArgs));
+        log.info("Action arguments: {}", String.join(" ", loggableArgs));
         return optionValues;
     }
     
@@ -99,7 +104,7 @@ public final class ActionCliOptionsProcessor {
         }
     }
 
-    private final void addOptionValues(OptionsParseResult optionsParseResult, ActionCliOption option, ObjectNode optionValues) {
+    private final void addOptionValues(OptionsParseResult optionsParseResult, ActionCliOption option, ObjectNode optionValues, List<String> loggableArgs) {
         var value = getOptionValue(optionsParseResult, option);
         if ( value==null ) {
             var defaultValueExpression = option.getDefaultValue();
@@ -107,16 +112,26 @@ public final class ActionCliOptionsProcessor {
                     ? null 
                     : spelEvaluator.evaluate(defaultValueExpression, optionValues, String.class);
         }
-        var mask = option.getMask(); 
-        if ( mask!=null ) {
-            var description = mask.getDescription();
-            if ( StringUtils.isBlank(description)) {
-                description = option.getKey();
-            }
-            LogMaskHelper.INSTANCE.registerValue(mask.getSensitivityLevel(), LogMaskSource.CLI_OPTION, description, value, mask.getPattern());
+        var maskDescriptor = getMaskValueDescriptor(option);
+        LogMaskHelper.INSTANCE.registerValue(maskDescriptor, LogMaskSource.CLI_OPTION, value);
+        if ( StringUtils.isNotBlank(value) ) {
+            var maskedValue = LogMaskHelper.INSTANCE.getMaskedValue(maskDescriptor, LogMaskSource.CLI_OPTION, value);
+            loggableArgs.add(getLongestName(option)+"="+maskedValue);
         }
         optionValues.set(option.getKey(), convertOptionValue(value, option, optionValues));
     }
+    
+    private static final String getLongestName(ActionCliOption option) {
+        return Arrays.stream(option.getNamesAsArray()).max(Comparator.comparingInt(String::length)).orElse(option.getKey());
+    }
+    
+    private static final MaskValueDescriptor getMaskValueDescriptor(ActionCliOption option) {
+        var mask = option.getMask();
+        if ( mask==null ) { return null; }
+        var description = StringUtils.isBlank(mask.getDescription()) ? option.getKey() : mask.getDescription();
+        return new MaskValueDescriptor(mask.getSensitivityLevel(), description, mask.getPattern());
+    }
+    
     private String getOptionValue(OptionsParseResult parseResult, ActionCliOption option) {
         return parseResult.getOptionValuesById().get(option.getKey());
     }
