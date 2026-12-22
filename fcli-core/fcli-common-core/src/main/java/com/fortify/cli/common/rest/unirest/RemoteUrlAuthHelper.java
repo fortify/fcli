@@ -57,8 +57,7 @@ public final class RemoteUrlAuthHelper {
 
     public static ParsedRemoteUrl parse(String source) throws MalformedURLException {
         var url = new URL(source);
-        var protocol = url.getProtocol();
-        if ( !"http".equalsIgnoreCase(protocol) && !"https".equalsIgnoreCase(protocol) ) {
+        if ( !isHttpProtocol(url.getProtocol()) ) {
             return new ParsedRemoteUrl(source, Collections.emptyMap());
         }
 
@@ -69,6 +68,12 @@ public final class RemoteUrlAuthHelper {
         } catch ( URISyntaxException e ) {
             throw new FcliSimpleException("Invalid URL: "+source, e);
         }
+    }
+
+    /** Strip URL userinfo without decoding credentials, building headers, or opening a connection. */
+    public static String stripUserInfo(String source) throws MalformedURLException, URISyntaxException {
+        var uri = new URL(source).toURI();
+        return StringUtils.contains(uri.getRawAuthority(), '@') ? removeUserInfo(uri) : source;
     }
 
     public static InputStream openStream(String source) throws IOException {
@@ -92,7 +97,7 @@ public final class RemoteUrlAuthHelper {
         return "http".equalsIgnoreCase(protocol) || "https".equalsIgnoreCase(protocol);
     }
 
-    private static String removeUserInfo(URI uri) throws URISyntaxException {
+    private static String removeUserInfo(URI uri) {
         var rawAuthority = uri.getRawAuthority();
         if ( rawAuthority!=null ) {
             var atSignIndex = rawAuthority.lastIndexOf('@');

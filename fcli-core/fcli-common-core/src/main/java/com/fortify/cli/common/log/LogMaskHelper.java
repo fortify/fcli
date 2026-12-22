@@ -97,6 +97,11 @@ public final class LogMaskHelper {
                 ? value 
                 : value.replace(valueToMask, getReplacement(maskDescriptor.description(), source));
     }
+
+    /** @return Whether the configured log mask level covers this sensitivity, regardless of value length. */
+    public final boolean isMaskingNeededForSensitivityLevel(LogSensitivityLevel sensitivityLevel) {
+        return logMaskLevel != null && logMaskLevel.getSensitivityLevels().contains(sensitivityLevel);
+    }
     
     /** @return Value or value substring to be masked, or null if pattern doesn't match and full value shouldn't be masked */
     private final String getValueToMask(String value, String patternString, boolean maskFullValueOnNoMatch) {
@@ -209,14 +214,6 @@ public final class LogMaskHelper {
         return isMaskingNeededForSensitivityLevel(sensitivityLevel)
                 && StringUtils.isNotBlank(valueToMask)
                 && valueToMask.length()>4; // Avoid masking very short values, as these are not considered secure anyway
-    }
-
-    /**
-     * @return true if masking is needed based on comparing the given {@link LogSensitivityLevel}
-     * against the configured {@link LogMaskLevel}, false otherwise.
-     */
-    final boolean isMaskingNeededForSensitivityLevel(LogSensitivityLevel sensitivityLevel) {
-        return logMaskLevel != null && logMaskLevel.getSensitivityLevels().contains(sensitivityLevel);
     }
 
     // -------------------------------------------------------------------------

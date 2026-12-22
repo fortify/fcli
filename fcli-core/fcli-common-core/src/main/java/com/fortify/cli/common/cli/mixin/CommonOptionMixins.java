@@ -13,6 +13,8 @@
 package com.fortify.cli.common.cli.mixin;
 
 import java.io.File;
+import java.net.MalformedURLException;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -119,9 +121,6 @@ public class CommonOptionMixins {
     }
     
     public static abstract class AbstractTextResolverMixin {
-        private static final MaskValueDescriptor URL_AUTH_MASK = new MaskValueDescriptor(LogSensitivityLevel.high, "REMOTE URL AUTH VALUE", 
-                RemoteUrlAuthHelper.URL_USERINFO_AUTH_VALUE_MASK_PATTERN, RemoteUrlAuthHelper.URL_USERINFO_AUTH_VALUE_MASK_FULL_ON_NO_MATCH);
-        
         public abstract String getTextSource();
         
         /**
@@ -147,8 +146,13 @@ public class CommonOptionMixins {
                         +LogMaskHelper.INSTANCE.getMaskedValue(maskDescriptor, LogMaskSource.CLI_OPTION, literalText);
             }
             var url = TextSources.url.getSourceValue(source);
-            if ( url!=null ) {
-                return TextSources.url.prefix()+LogMaskHelper.INSTANCE.getMaskedValue(URL_AUTH_MASK, LogMaskSource.CLI_OPTION, url);
+            if ( url!=null && LogMaskHelper.INSTANCE.isMaskingNeededForSensitivityLevel(LogSensitivityLevel.high) ) {
+                try {
+                    return TextSources.url.prefix()+RemoteUrlAuthHelper.stripUserInfo(url);
+                } catch ( MalformedURLException | URISyntaxException e ) {
+                    // Can't identify userinfo reliably. Leave reporting the parse error to the resolver.
+                    return TextSources.url.prefix()+"<REDACTED INVALID URL>";
+                }
             }
             return source;
         }

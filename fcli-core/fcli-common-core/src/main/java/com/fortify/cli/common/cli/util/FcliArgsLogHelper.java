@@ -61,7 +61,8 @@ public final class FcliArgsLogHelper {
 
     private static void addOption(List<String> result, OptionSpec option) {
         if ( option.arity().max()==0 ) {
-            result.add(option.longestName());
+            var value = option.getValue();
+            result.add(value instanceof Boolean ? option.longestName()+"="+value : option.longestName());
         } else {
             addValues(result, option.longestName(), option);
         }

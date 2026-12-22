@@ -90,7 +90,7 @@ class InitializationExecutionStrategyTest {
     static class DummyActionArgsCommand extends AbstractRunnableCommand {
         static String maskedTextSourceObservedInCall;
         @Option(names = "--opt") private String opt;
-        @Option(names = "--flag") private boolean flag;
+        @Option(names = "--flag", negatable = true) private boolean flag;
         @Option(names = "--secret") @MaskValue(sensitivity = LogSensitivityLevel.high, description = "TEST SECRET") private String secret;
         @Mixin private DummyTextResolverMixin token;
         @MaskValue(sensitivity = LogSensitivityLevel.high, description = "ACTION ARGUMENTS")
@@ -138,8 +138,16 @@ class InitializationExecutionStrategyTest {
     void strategyLogsArgumentsWithMaskedValues() {
         var argumentLog = executeAndGetArgumentLog(new DummyActionArgsCommand(), 
                 "--opt", "plain value", "--flag", "--secret", "startupOptionSecret12345", "--ado-token", "startupActionSecret12345");
-        assertEquals("fcli arguments: dummy-action-args --opt=\"plain value\" --flag --secret=\"<REDACTED TEST SECRET (CLI_OPTION)>\" "
-                + "\"<REDACTED ACTION ARGUMENTS (CLI_OPTION)>\"", argumentLog);
+        assertEquals("fcli arguments: dummy-action-args --opt=\"plain value\" --flag=true "
+                + "--secret=\"<REDACTED TEST SECRET (CLI_OPTION)>\" \"<REDACTED ACTION ARGUMENTS (CLI_OPTION)>\"", argumentLog);
+    }
+
+    @Test
+    void strategyLogsFalseForNegatedAndExplicitFalseFlags() {
+        assertEquals("fcli arguments: dummy-action-args --flag=false",
+                executeAndGetArgumentLog(new DummyActionArgsCommand(), "--no-flag"));
+        assertEquals("fcli arguments: dummy-action-args --flag=false",
+                executeAndGetArgumentLog(new DummyActionArgsCommand(), "--flag=false"));
     }
 
     @Test
@@ -160,11 +168,26 @@ class InitializationExecutionStrategyTest {
     }
 
     @Test
-    void strategyLogsTextResolverReferencesButMasksUrlCredentials() {
+    void strategyLogsTextResolverReferencesWithoutCredentials() {
         assertEquals("fcli arguments: dummy-action-args --token=env:MY_TOKEN",
                 executeAndGetArgumentLog(new DummyActionArgsCommand(), "--token", "env:MY_TOKEN"));
-        assertEquals("fcli arguments: dummy-action-args --token=\"url:https://user:<REDACTED REMOTE URL AUTH VALUE (CLI_OPTION)>@host/token\"",
-                executeAndGetArgumentLog(new DummyActionArgsCommand(), "--token", "url:https://user:urlTokenSecret12345@host/token"));
+        assertEquals("fcli arguments: dummy-action-args --token=url:https://host/token",
+                executeAndGetArgumentLog(new DummyActionArgsCommand(), "--token", "url:https://host/token"));
+    }
+
+    @Test
+    void strategyStripsTextResolverUrlUserInfo() {
+        var expected = "fcli arguments: dummy-action-args --token=url:https://host/token%2Bfile?key=a%2Bb";
+        assertEquals(expected, executeAndGetArgumentLog(new DummyActionArgsCommand(),
+                "--token", "url:HTTPS://demo:sample-value@host/token%2Bfile?key=a%2Bb"));
+        assertEquals(expected, executeAndGetArgumentLog(new DummyActionArgsCommand(),
+                "--token", "url:https://demo@host/token%2Bfile?key=a%2Bb"));
+    }
+
+    @Test
+    void strategyDoesNotLogMalformedTextResolverUrls() {
+        assertEquals("fcli arguments: dummy-action-args --token=\"url:<REDACTED INVALID URL>\"",
+                executeAndGetArgumentLog(new DummyActionArgsCommand(), "--token", "url:https://demo:%wrong@host/token"));
     }
 
     @Test
@@ -180,6 +203,8 @@ class InitializationExecutionStrategyTest {
         try {
             var argumentLog = executeAndGetArgumentLog(new DummyActionArgsCommand(), "--secret", "startupOptionSecret12345");
             assertEquals("fcli arguments: dummy-action-args --secret=startupOptionSecret12345", argumentLog);
+            assertEquals("fcli arguments: dummy-action-args --token=url:https://demo@host/token",
+                    executeAndGetArgumentLog(new DummyActionArgsCommand(), "--token", "url:https://demo@host/token"));
         } finally {
             LogMaskHelper.INSTANCE.setLogMaskLevel(LogMaskLevel.high);
         }
