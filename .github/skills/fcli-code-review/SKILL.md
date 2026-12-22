@@ -41,20 +41,21 @@ Do not ask the reviewer whether this is a first review or a re-review. Work it o
 ## Step 1: Detect context
 - Determine the target branch and base. Default base is `dev/v3.x`; release work targets its feature branch (for example `feat/v3.x/<area>/<release>`).
 - `peer`: check `gh auth status`. If not logged in, ask the user to log in themselves and stop.
-- `peer`: never touch the user's other branches or uncommitted work. Check `git status` first; if the working tree is not clean, use `git worktree add` for the review (or stop and ask).
+- `peer`: never touch the user's checkout, branches or uncommitted work, and never change the chat's workspace. The review runs in a temporary worktree that this skill creates and removes itself (Step 2); the user prepares nothing.
 
 ## Step 2: Get the code
 - `self`: review the current branch in place. Use `git merge-base <base> HEAD`, then list commits and the diff stat. Include uncommitted changes. Do not switch branches.
-- `peer`: always check out the code under review.
-  - Fork branch: `git fetch https://github.com/<owner>/fcli.git <branch>:review/<owner>-<topic>`
-  - PR ref: `pull/<N>/head`
-  - Check out the review branch and confirm with `git branch --show-current`.
-  - Verify local HEAD equals the PR head SHA (`gh pr view <N> --json headRefOid`) so line numbers match the UI.
-  - Find the base with `git merge-base` against the target branch (fetch `upstream` if needed). List commits, authors and the diff stat.
-- Always tell the user which branch is checked out.
+- `peer`: check out the PR head into a temporary worktree with plain `git`, run from the user's existing fcli clone.
+  - Do **not** use host tools that check out a PR or move or switch the chat's workspace (for example `checkout_pr_session`, `set_workspace` or `isolate_session`), even if the host suggests them. The code under review does not need to be part of the workspace: read files and run commands in the worktree by absolute path.
+  - Fetch the head into a review ref, without changing the current branch: `git fetch origin pull/<N>/head:refs/review/pr-<N>` (`--force` on re-review).
+  - Create a detached worktree in the OS temp directory (for example `/tmp/fcli-review-pr-<N>`, or `%TEMP%\fcli-review-pr-<N>` on Windows): `git worktree add --detach <dir> refs/review/pr-<N>`. If it already exists from an earlier review of this PR, reuse it with `git -C <dir> checkout --detach refs/review/pr-<N>`.
+  - Verify the worktree HEAD equals the PR head SHA (`gh pr view <N> --json headRefOid`) so line numbers match the UI.
+  - Find the base with `git merge-base` against the target branch (`git fetch origin <base>` first). List commits, authors and the diff stat.
+  - All later steps (reading standards and code, running Gradle) use this worktree, not the user's checkout.
+- Always tell the user where the code under review is checked out.
 
 ## Step 3: Read the fcli standards first (single source of truth)
-Read, then review explicitly against them. Do not restate their rules; cite them.
+Read, then review explicitly against them. Do not restate their rules; cite them. In `peer` mode, read them from the review worktree.
 - `.github/copilot-instructions.md` (module layout, key rules)
 - `.github/instructions/style.instructions.md` (all changes) and `CODE_STYLE.md`
 - `.github/instructions/java.instructions.md` (Java changes)
@@ -150,12 +151,12 @@ Read, then review explicitly against them. Do not restate their rules; cite them
   - If drafts are unsupported or posting fails, output ready-to-paste comments instead.
 - **Feature branch into `dev/v3.x`**: the block consolidates the entries of all PRs merged into the feature branch. Compare it against `GITHUB_REPOSITORY=fortify/fcli python3 .github/scripts/flow.py feature-changelog --head <feature branch>`, which lists the entries of feature branch commits (skipping back-merged `dev/v3.x` commits, except for older back-merges that were squash-merged) and the commits without entries. Entries for fixes to features introduced on the same feature branch should be dropped or merged into the `feat:` entry.
 - **Review marker and `/merge`** (any target branch except `rel/**`): the `PR merge` workflow requires an approving review or a review marker comment on the current head commit. Only when the user explicitly asks, after their final review, post the marker as a PR comment under their account: `gh pr comment <N> --repo fortify/fcli --body '<!-- pr-reviewed: <full head sha> --> Reviewed <short sha>'`, verifying first that the head SHA didn't change. Likewise, comment `/merge` only on explicit request. Never post either as part of a pending review, and never post `/merge force`.
-  - Finish with the review URL, the comment count and confirmation that the state is PENDING/draft. Remind the user which review branch is checked out and how to return to their previous branch.
+  - Finish with the review URL, the comment count and confirmation that the state is PENDING/draft. Remind the user where the review worktree is, and that it is removed when they are done (see Cleanup).
 
 ## Step 8: Re-review after the author updates the PR
 Run this whenever Step 0 finds earlier comments or a pending review by the current user and the head has moved or a thread has a new reply. The reviewer does not have to ask for it. Its job is to evaluate, comment by comment, whether each earlier point has been fixed correctly, and to catch what the fixes broke.
 
-- Fetch fresh and verify the head SHA before reading anything (local HEAD, the remote branch and the PR head must agree).
+- Fetch fresh into the review ref, update the review worktree (Step 2) and verify the head SHA before reading anything (worktree HEAD and the PR head must agree).
 - For each of my comments, in order: read the author's reply and the commits after the comment, then read the head code and decide fixed, partly fixed, declined with a reason, or still open. Run or add the check that proves it (the test the author says covers it, or a quick run of the changed path). Do not trust the reply text.
 - Report a table: comment, file:line, my concern, author's response, verdict, evidence. Say which conversations the reviewer can resolve in the GitHub UI. Never resolve them yourself.
 - Review the commits compared with the previously reviewed SHA, and the rest of the change for anything the earlier pass missed, including problems the fixes introduce.
@@ -167,4 +168,5 @@ Run this whenever Step 0 finds earlier comments or a pending review by the curre
 - Update the review state note, then recommend Approve, Approve with changes or Request changes, in chat only. Never submit the review.
 
 ## Cleanup
-- Never commit or push from a review checkout. When finished, offer to remove the review branch or worktree and let the user decide.
+- Never commit or push from a review worktree.
+- `peer`: keep the temporary worktree while the review conversation continues, so follow-up questions and re-reviews can reuse it. When the user is done, remove it with `git worktree remove --force <dir>` and `git update-ref -d refs/review/pr-<N>`, then run `git worktree prune`. If a worktree from an earlier session is left over, reuse or remove it without asking.
