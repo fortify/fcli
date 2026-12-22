@@ -25,6 +25,7 @@ import java.nio.file.CopyOption;
 import java.nio.file.FileSystemException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
@@ -177,11 +178,12 @@ public final class FileUtils {
         }
     }
 
-    public static final Function<Path,Path> defaultExtractPathResolver(Path targetPath, Function<Path,Path> sourcePathRewriter) {
+    private static final Function<Path,Path> defaultExtractPathResolver(Path targetPath, Function<Path,Path> sourcePathRewriter) {
         return sourcePath->{
             var newSourcePath = sourcePathRewriter==null ? sourcePath : sourcePathRewriter.apply(sourcePath);
-            var resolvedPath = targetPath.resolve(newSourcePath);
-            if (!resolvedPath.startsWith(targetPath.normalize())) {
+            var normalizedTargetPath = targetPath.toAbsolutePath().normalize();
+            var resolvedPath = normalizedTargetPath.resolve(newSourcePath).normalize();
+            if (!resolvedPath.startsWith(normalizedTargetPath)) {
                 // see: https://snyk.io/research/zip-slip-vulnerability
                 throw new FcliSimpleException("Entry with an illegal path: " + sourcePath);
             }
@@ -189,33 +191,51 @@ public final class FileUtils {
         };
     }
     
-    @SneakyThrows
     public static final void extractZip(File zipFile, Path targetDir) {
-        extractZip(zipFile, defaultExtractPathResolver(targetDir, null));
+        extractZip(zipFile, targetDir, null);
+    }
+
+    /**
+     * Extract the given zip file to the given target directory, optionally rewriting entry paths.
+     * Entries that would end up outside the target directory, including through symbolic links
+     * that already exist inside the target directory, are rejected.
+     */
+    @SneakyThrows
+    public static final void extractZip(File zipFile, Path targetDir, Function<Path,Path> sourcePathRewriter) {
+        var realTargetPath = createRealTargetPath(targetDir);
+        extractZip(zipFile, defaultExtractPathResolver(realTargetPath, sourcePathRewriter), realTargetPath);
     }
     
-    @SneakyThrows
-    public static final void extractZip(File zipFile, Function<Path, Path> extractPathResolver) {
+    private static final void extractZip(File zipFile, Function<Path, Path> extractPathResolver, Path realTargetPath) throws IOException {
         try (FileInputStream fis = new FileInputStream(zipFile); ZipInputStream zipIn = new ZipInputStream(fis)) {
             for (ZipEntry ze; (ze = zipIn.getNextEntry()) != null; ) {
                 Path resolvedPath = extractPathResolver.apply(Path.of(ze.getName())).normalize();
                 if (ze.isDirectory()) {
-                    Files.createDirectories(resolvedPath);
+                    createExtractDirectories(realTargetPath, resolvedPath, ze.getName());
                 } else {
-                    Files.createDirectories(resolvedPath.getParent());
+                    createExtractDirectories(realTargetPath, resolvedPath.getParent(), ze.getName());
                     Files.copy(zipIn, resolvedPath, StandardCopyOption.REPLACE_EXISTING);
                 }
             }
         }
     }
     
-    @SneakyThrows
     public static final void extractTarGZ(File tgzFile, Path targetDir) {
-        extractTarGZ(tgzFile, defaultExtractPathResolver(targetDir, null));
+        extractTarGZ(tgzFile, targetDir, null);
+    }
+
+    /**
+     * Extract the given tar.gz file to the given target directory, optionally rewriting entry paths.
+     * Entries that would end up outside the target directory, including through symbolic links
+     * that already exist inside the target directory, are rejected.
+     */
+    @SneakyThrows
+    public static final void extractTarGZ(File tgzFile, Path targetDir, Function<Path,Path> sourcePathRewriter) {
+        var realTargetPath = createRealTargetPath(targetDir);
+        extractTarGZ(tgzFile, defaultExtractPathResolver(realTargetPath, sourcePathRewriter), realTargetPath);
     }
     
-    @SneakyThrows
-    public static final void extractTarGZ(File tgzFile, Function<Path,Path> extractPathResolver) {
+    private static final void extractTarGZ(File tgzFile, Function<Path,Path> extractPathResolver, Path realTargetPath) throws IOException {
         try (InputStream source = Files.newInputStream(tgzFile.toPath());
                 GZIPInputStream gzip = new GZIPInputStream(source);
                 TarArchiveInputStream tar = new TarArchiveInputStream(gzip)) {
@@ -224,14 +244,42 @@ public final class FileUtils {
             while ((entry = tar.getNextEntry()) != null) {
                 Path extractTo = extractPathResolver.apply(Path.of(entry.getName()));
                 if(entry.isDirectory()) {
-                    Files.createDirectories(extractTo);
+                    createExtractDirectories(realTargetPath, extractTo, entry.getName());
                 } else {
+                    createExtractDirectories(realTargetPath, extractTo.getParent(), entry.getName());
                     Files.copy(tar, extractTo, StandardCopyOption.REPLACE_EXISTING);
                 }
             }
         }
     }
     
+    // A symlinked target directory is legitimate, so the target is resolved to its real path once
+    private static final Path createRealTargetPath(Path targetDir) throws IOException {
+        // Java 17 GA createDirectories() fails on an existing symlink to a directory
+        if ( !Files.isDirectory(targetDir) ) {
+            Files.createDirectories(targetDir);
+        }
+        return targetDir.toRealPath();
+    }
+
+    /**
+     * Create the given directory within realTargetPath one component at a time without following links,
+     * rejecting existing symlinks or non-directories, so we never write outside the target directory
+     * through a pre-existing symlinked directory.
+     */
+    private static final void createExtractDirectories(Path realTargetPath, Path dir, String entryName) throws IOException {
+        var current = realTargetPath;
+        for ( var name : realTargetPath.relativize(dir) ) {
+            current = current.resolve(name);
+            if ( !Files.exists(current, LinkOption.NOFOLLOW_LINKS) ) {
+                Files.createDirectory(current);
+            } else if ( Files.isSymbolicLink(current) || !Files.isDirectory(current, LinkOption.NOFOLLOW_LINKS)
+                    || !current.toRealPath().startsWith(realTargetPath) ) { // Real path check also covers junctions
+                throw new FcliSimpleException("Entry with an illegal path: " + entryName);
+            }
+        }
+    }
+
     /**
      * Recursively delete the given path. As a best practice, this method should
      * only be invoked if {@link #isDirPathInUse(Path)} returns false. The

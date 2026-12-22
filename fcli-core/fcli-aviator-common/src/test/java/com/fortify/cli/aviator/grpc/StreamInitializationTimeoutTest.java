@@ -14,6 +14,7 @@ package com.fortify.cli.aviator.grpc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -64,6 +65,7 @@ import com.fortify.aviator.grpc.CorrelationServerMessage;
 import com.fortify.aviator.grpc.CorrelationServiceGrpc;
 import com.fortify.aviator.grpc.CorrelationValidationResponse;
 import com.fortify.aviator.grpc.UserPromptRequest;
+import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 import com.fortify.cli.aviator._common.exception.AviatorStreamTimeoutException;
 import com.fortify.cli.aviator.audit.model.AuditOutcome;
 import com.fortify.cli.aviator.audit.model.IssueData;
@@ -241,7 +243,9 @@ class StreamInitializationTimeoutTest {
                 assertFalse(invocation.isDone(), "The caller waits for initialization");
                 scheduler.fire();
                 var result = invocation.get(5, TimeUnit.SECONDS);
-                assertThrows(CompletionException.class, result::join);
+                var failure = assertInstanceOf(SastStreamOutcome.Failed.class, result.join());
+                assertInstanceOf(AviatorSimpleException.class, failure.failure());
+                assertTrue(failure.responses().isEmpty());
                 assertTrue(channel.cancelled);
             }
         } finally {
@@ -318,7 +322,9 @@ class StreamInitializationTimeoutTest {
                 "The overall timer must use the requested duration, not the initialization timeout");
             assertFalse(invocation.isDone());
             scheduler.fire();
-            assertThrows(CompletionException.class, invocation.get(5, TimeUnit.SECONDS)::join);
+            var failure = assertInstanceOf(SastStreamOutcome.Failed.class, invocation.get(5, TimeUnit.SECONDS).join());
+            assertInstanceOf(AviatorSimpleException.class, failure.failure());
+            assertTrue(failure.failure().getMessage().contains("initialization timed out"));
             assertTrue(channel.cancelled);
         } finally {
             caller.shutdownNow();
@@ -401,8 +407,10 @@ class StreamInitializationTimeoutTest {
                 assertFalse(invocation.isDone(), "The caller waits for initialization");
                 scheduler.fire();
                 var result = invocation.get(10, TimeUnit.SECONDS);
-                var failure = assertThrows(CompletionException.class, result::join);
-                assertTrue(failure.getCause().getMessage().contains("initialization timed out"));
+                var failure = assertInstanceOf(SastStreamOutcome.Failed.class, result.join());
+                assertInstanceOf(AviatorSimpleException.class, failure.failure());
+                assertTrue(failure.failure().getMessage().contains("initialization timed out"));
+                assertTrue(failure.responses().isEmpty());
             } finally {
                 channel.shutdownNow();
             }
@@ -456,9 +464,12 @@ class StreamInitializationTimeoutTest {
                 var partial = ((AviatorStreamTimeoutException) error.getCause()).getPartialResult(AuditOutcome.class);
                 assertEquals(completed ? Set.of("SAST-1") : Set.of(), partial.getAuditResponses().keySet());
                 assertTrue(channel.cancelled);
-                var taskField = AviatorStreamProcessor.class.getDeclaredField("processingTask");
+                var attemptField = AviatorStreamProcessor.class.getDeclaredField("activeAttempt");
+                attemptField.setAccessible(true);
+                var attempt = attemptField.get(processor);
+                var taskField = attempt.getClass().getDeclaredField("processingTask");
                 taskField.setAccessible(true);
-                assertTrue(((Future<?>) taskField.get(processor)).isCancelled());
+                assertTrue(((Future<?>) taskField.get(attempt)).isCancelled());
                 workers.submit(() -> {}).get(5, TimeUnit.SECONDS);
                 channel.respond(AuditorResponse.newBuilder().setStatus("SUCCESS")
                     .setRequestId(late.getRequestId()).setIssueId("SAST-3")
@@ -651,10 +662,10 @@ class StreamInitializationTimeoutTest {
         var retryStarted = new CountDownLatch(1);
         var retryLogger = new IAviatorLogger() {
             public void progress(String format, Object... args) {}
-            public void info(String format, Object... args) {
-                if (format.startsWith("Retrying stream connection")) retryStarted.countDown();
+            public void info(String format, Object... args) {}
+            public void warn(String format, Object... args) {
+                if (format.startsWith("WARN: Retrying stream connection")) retryStarted.countDown();
             }
-            public void warn(String format, Object... args) {}
             public void error(String format, Object... args) {}
         };
         var workers = Executors.newFixedThreadPool(2);

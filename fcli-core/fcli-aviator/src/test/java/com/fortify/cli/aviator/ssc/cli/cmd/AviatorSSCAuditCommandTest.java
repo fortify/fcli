@@ -201,7 +201,7 @@ class AviatorSSCAuditCommandTest {
     void emitsCompletedAuditAndExitCodeForBothCommandNames(boolean canonical, String status, String failure) throws Exception {
         Path fpr = tempDir.resolve("audited.fpr");
         try (var zip = new ZipOutputStream(Files.newOutputStream(fpr))) {
-            for (String entry : List.of("audit.fvdl", "webinspect.xml")) {
+            for (String entry : List.of("audit.fvdl", "webinspect.xml", "webinspect.old.xml")) {
                 zip.putNextEntry(new ZipEntry(entry));
                 zip.write(entry.getBytes(StandardCharsets.UTF_8));
                 zip.closeEntry();
@@ -229,14 +229,7 @@ class AviatorSSCAuditCommandTest {
         var uploads = new AtomicInteger();
         var uploadedBody = new AtomicReference<String>();
         var server = HttpServer.create(new InetSocketAddress(0), 0);
-        server.createContext("/api/v1/projectVersions/42/customTags", exchange -> {
-            byte[] response = "{}".getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().set("Content-Type", "application/json");
-            exchange.sendResponseHeaders(200, response.length);
-            try (var output = exchange.getResponseBody()) {
-                output.write(response);
-            }
-        });
+        addValidTagContexts(server);
         server.createContext("/api/v1/projectVersions/42/artifacts", exchange -> {
             uploads.incrementAndGet();
             uploadedBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.ISO_8859_1));
@@ -354,6 +347,7 @@ class AviatorSSCAuditCommandTest {
             if (uploadRequired && !"filter".equals(failure)) {
                 assertTrue(uploadedBody.get().contains("audit.fvdl"));
                 assertFalse(uploadedBody.get().contains("webinspect.xml"));
+                assertFalse(uploadedBody.get().contains("webinspect.old.xml"));
             }
             try (var handle = new FprHandle(fpr)) {
                 assertTrue(Files.exists(handle.getPath("/webinspect.xml")));
@@ -368,6 +362,27 @@ class AviatorSSCAuditCommandTest {
             uploadLog.setLevel(previousLevel);
             warnings.stop();
         }
+    }
+
+    static void addValidTagContexts(HttpServer server) {
+        server.createContext("/api/v1/projectVersions/42/customTags", exchange -> {
+            byte[] response = """
+                {"data":[{"id":"1","guid":"87f2364f-dcd4-49e6-861d-f8d3f351686b","primaryTag":true,"valueType":"LIST"},
+                {"guid":"C2D6EC66-CCB3-4FB9-9EE0-0BB02F51008F"},
+                {"guid":"FB7B0462-2C2E-46D9-811A-DCC1F3C83051"}]}
+                """.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, response.length);
+            try (var output = exchange.getResponseBody()) { output.write(response); }
+        });
+        server.createContext("/api/v1/customTags/1", exchange -> {
+            byte[] response = """
+                {"data":{"valueList":[{"lookupValue":"Not an Issue"},{"lookupValue":"Exploitable"},{"lookupValue":"Suspicious"}]}}
+                """.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, response.length);
+            try (var output = exchange.getResponseBody()) { output.write(response); }
+        });
     }
 
     private static final class CompletedAudit {
@@ -409,6 +424,7 @@ class AviatorSSCAuditCommandTest {
             int expectedRequests) throws Exception {
         var requests = new AtomicInteger();
         var server = HttpServer.create(new InetSocketAddress(0), 0);
+        addValidTagContexts(server);
         server.createContext("/api/v1/projectVersions/42/issues", exchange -> {
             requests.incrementAndGet();
             ObjectNode issue = JsonHelper.getObjectMapper().createObjectNode().put("audited", false);
@@ -472,6 +488,7 @@ class AviatorSSCAuditCommandTest {
         av.setApplicationName("TestApp");
         av.setVersionName("1.0");
         var server = HttpServer.create(new InetSocketAddress(0), 0);
+        addValidTagContexts(server);
         server.createContext("/api/v1/projectVersions/42/issues", exchange -> {
             // An empty page before the reported count is reached makes the total unknown.
             byte[] response = "{\"count\":1,\"data\":[]}".getBytes(StandardCharsets.UTF_8);
@@ -586,8 +603,10 @@ class AviatorSSCAuditCommandTest {
         @Override public void writeProgress(String message, Object... args) { messages.add(String.format(message, args)); }
         @Override public void writeInfo(String message, Object... args) {}
         @Override public void writeInfoWithException(String message, Throwable cause, Object... args) {}
-        @Override public void writeWarning(String message, Object... args) {}
-        @Override public void writeWarningWithException(String message, Throwable cause, Object... args) {}
+        @Override public void writeWarning(String message, Object... args) { messages.add(String.format(message, args)); }
+        @Override public void writeWarningWithException(String message, Throwable cause, Object... args) {
+            messages.add(String.format(message, args));
+        }
         @Override public void clearProgress() {}
         @Override public void close() {}
         @Override public String type() { return "test"; }

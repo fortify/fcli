@@ -225,12 +225,12 @@ class StreamResponseAcceptanceTest {
             var callback = callbacks.submit(() -> channel.respond(response));
             assertTrue(progressEntered.await(5, TimeUnit.SECONDS));
             var result = invocation.get(5, TimeUnit.SECONDS).get(5, TimeUnit.SECONDS);
-            assertEquals(Set.of("SAST-1"), result.keySet());
-            assertEquals("Exploitable", result.get("SAST-1").getAuditResult().getTagValue());
+            assertEquals(Set.of("SAST-1"), result.responses().keySet());
+            assertEquals("Exploitable", result.responses().get("SAST-1").getAuditResult().getTagValue());
             releaseProgress.countDown();
             callback.get(5, TimeUnit.SECONDS);
             channel.respond(response);
-            assertEquals(1, result.size());
+            assertEquals(1, result.responses().size());
         } finally {
             releaseProgress.countDown();
             callbacks.shutdownNow();
@@ -250,6 +250,8 @@ class StreamResponseAcceptanceTest {
                 for (var frame : thread.getStackTrace()) {
                     if (frame.getClassName().equals(DastAuditStreamProcessor.class.getName())
                             && frame.getMethodName().equals("handleStreamError")) return;
+                    if (frame.getClassName().equals(DastAuditStreamProcessor.class.getName() + "$ResponseObserver")
+                            && frame.getMethodName().equals("onError")) return;
                 }
             }
             Thread.yield();

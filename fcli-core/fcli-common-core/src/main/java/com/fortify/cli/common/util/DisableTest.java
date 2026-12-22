@@ -94,6 +94,9 @@ public @interface DisableTest {
         // Check positional parameter doesn't have an empty description
         PARAM_EMPTY_DESCRIPTION,
         
+        // Check that options/positional parameters with secret-like names define @MaskValue
+        ARG_MASK_VALUE,
+        
         // Check that mixins don't have @Spec(MIXEE)
         INJECT_MIXEE 
     } 

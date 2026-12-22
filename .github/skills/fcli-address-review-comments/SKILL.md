@@ -24,7 +24,7 @@ Related skills: `fcli-code-review` (the reviewer side), `fcli-story-to-code` (im
 4. **Stop for approval.** Change no code and draft no reply until the developer has approved the decision for each thread.
 5. **Smallest safe change.** Fix what the comment raises, plus anything tightly coupled to it. No unrelated refactors or "while we are here" edits. Do not widen the PR scope.
 6. **Keep contracts intact.** A fix must not break command names and options, output, action YAML or `.proto` copies. Say so if a requested change would.
-7. **Replies are drafts only.** Post replies inside a pending review. Never submit the review, resolve threads, approve or merge. The reviewer resolves their own threads, and the developer submits the pending review.
+7. **Replies are drafts only.** Post replies inside a pending review. Never submit the review, resolve threads, approve or merge, and never post a review marker or `/merge` comment. The reviewer resolves their own threads, and the developer submits the pending review.
 8. **Do not rewrite history.** Add new commits. Never force-push, amend or squash published commits without the developer's explicit approval.
 9. **No filler.** Replies state what was done or why not. No thanks, apologies or praise, and no reply that only says "done" without the commit.
 10. **Use the latest code.** Fetch before starting and before drafting, and confirm the PR head SHA, because someone else may have pushed.

@@ -18,6 +18,8 @@ import org.apache.commons.lang3.StringUtils;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fortify.cli.common.cli.util.CommandGroup;
+import com.fortify.cli.common.log.LogSensitivityLevel;
+import com.fortify.cli.common.log.MaskValue;
 import com.fortify.cli.common.output.cli.mixin.OutputHelperMixins;
 import com.fortify.cli.common.output.transform.IActionCommandResultSupplier;
 import com.fortify.cli.common.output.transform.IRecordTransformer;
@@ -50,6 +52,7 @@ public class FoDUserUpdateCommand extends AbstractFoDJsonNodeOutputCommand imple
     private String lastName;
     @Option(names = {"--phone", "--phone-number"})
     private String phoneNumber;
+    @MaskValue(sensitivity = LogSensitivityLevel.high, description = "USER PASSWORD")
     @Option(names = {"--password"})
     private String password;
     @Option(names = {"--role"})

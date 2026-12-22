@@ -51,10 +51,7 @@ public final class LogMaskHelper {
      * {@link MaskValue} is <code>null</code>, the given value will not be registered for masking.
      */
     public final LogMaskHelper registerValue(MaskValue maskAnnotation, LogMaskSource source, Object value) {
-        if ( maskAnnotation!=null ) {
-            doRegisterValue(maskAnnotation.sensitivity(), source, maskAnnotation.description(), value, maskAnnotation.pattern(), maskAnnotation.maskFullValueOnNoMatch());
-        }
-        return this;
+        return registerValue(MaskValueDescriptor.of(maskAnnotation), source, value);
     }
 
     /**
@@ -77,23 +74,50 @@ public final class LogMaskHelper {
     }
 
     private final LogMaskHelper doRegisterValue(LogSensitivityLevel sensitivityLevel, LogMaskSource source, String description, Object value, String patternString, boolean maskFullValueOnNoMatch) {
+        if ( value==null ) { return this; }
         if ( value instanceof Collection<?> collection ) {
             collection.forEach(item -> doRegisterValue(sensitivityLevel, source, description, item, patternString, maskFullValueOnNoMatch));
             return this;
         }
-        var valueString = valueAsString(value);
-        if ( StringUtils.isNotBlank(patternString) ) {
-            var matcher = Pattern.compile(patternString).matcher(valueString);
-            if ( matcher.matches() ) {
-                if ( matcher.groupCount()!=1 ) {
-                    throw new FcliBugException("Pattern string passed to LogMaskHelper::registerValue must contain exactly one capturing group");
-                }
-                valueString = matcher.group(1);
-            } else if ( !maskFullValueOnNoMatch ) {
-                return this; // Pattern didn't match; configured to skip masking on no match
+        var valueToMask = getValueToMask(valueAsString(value), patternString, maskFullValueOnNoMatch);
+        return valueToMask==null ? this 
+                : registerValue(sensitivityLevel, valueToMask, getReplacement(description, source));
+    }
+    
+    /**
+     * Return the given value with the sensitive part, as identified by the given {@link MaskValueDescriptor},
+     * replaced by the same replacement text as used for log masking. This allows for explicitly logging masked
+     * values without depending on whether masks have already been registered. The value is returned as-is if
+     * the descriptor is null, or if masking isn't needed based on the configured log mask level.
+     */
+    public final String getMaskedValue(MaskValueDescriptor maskDescriptor, LogMaskSource source, String value) {
+        if ( maskDescriptor==null || value==null ) { return value; }
+        var valueToMask = getValueToMask(value, maskDescriptor.pattern(), maskDescriptor.maskFullValueOnNoMatch());
+        return valueToMask==null || !isMaskingNeeded(maskDescriptor.sensitivity(), valueToMask) 
+                ? value 
+                : value.replace(valueToMask, getReplacement(maskDescriptor.description(), source));
+    }
+
+    /** @return Whether the configured log mask level covers this sensitivity, regardless of value length. */
+    public final boolean isMaskingNeededForSensitivityLevel(LogSensitivityLevel sensitivityLevel) {
+        return logMaskLevel != null && logMaskLevel.getSensitivityLevels().contains(sensitivityLevel);
+    }
+    
+    /** @return Value or value substring to be masked, or null if pattern doesn't match and full value shouldn't be masked */
+    private final String getValueToMask(String value, String patternString, boolean maskFullValueOnNoMatch) {
+        if ( StringUtils.isBlank(patternString) ) { return value; }
+        var matcher = Pattern.compile(patternString).matcher(value);
+        if ( matcher.matches() ) {
+            if ( matcher.groupCount()!=1 ) {
+                throw new FcliBugException("Pattern string passed to LogMaskHelper::registerValue must contain exactly one capturing group");
             }
+            return matcher.group(1);
         }
-        return registerValue(sensitivityLevel, valueString, String.format("<REDACTED %s (%s)>", description.toUpperCase(), source));
+        return maskFullValueOnNoMatch ? value : null;
+    }
+    
+    private static final String getReplacement(String description, LogMaskSource source) {
+        return String.format("<REDACTED %s (%s)>", StringUtils.defaultIfBlank(description, "DATA").toUpperCase(), source);
     }
 
     private final String valueAsString(Object value) {
@@ -190,14 +214,6 @@ public final class LogMaskHelper {
         return isMaskingNeededForSensitivityLevel(sensitivityLevel)
                 && StringUtils.isNotBlank(valueToMask)
                 && valueToMask.length()>4; // Avoid masking very short values, as these are not considered secure anyway
-    }
-
-    /**
-     * @return true if masking is needed based on comparing the given {@link LogSensitivityLevel}
-     * against the configured {@link LogMaskLevel}, false otherwise.
-     */
-    final boolean isMaskingNeededForSensitivityLevel(LogSensitivityLevel sensitivityLevel) {
-        return logMaskLevel != null && logMaskLevel.getSensitivityLevels().contains(sensitivityLevel);
     }
 
     // -------------------------------------------------------------------------

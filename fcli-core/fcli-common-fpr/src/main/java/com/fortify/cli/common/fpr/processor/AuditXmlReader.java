@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.ParserConfigurationException;
@@ -107,12 +108,15 @@ public final class AuditXmlReader {
         NodeList tagNodes = issueElement.getElementsByTagNameNS(AUDIT_NAMESPACE_URI, "Tag");
         for (int j = 0; j < tagNodes.getLength(); j++) {
             Element tagElement = (Element) tagNodes.item(j);
+            if (tagElement.getParentNode() != issueElement) {
+                continue;
+            }
             String tagId = tagElement.getAttribute("id");
             String tagValue = Optional.ofNullable(getTagValue(tagElement)).orElse("");
             tags.put(tagId, tagValue);
         }
         auditIssueBuilder.tags(tags);
-        auditIssueBuilder.lastTagUsernames(lastTagUsernames(issueElement));
+        auditIssueBuilder.lastTagUsernames(lastTagUsernames(issueElement, tags));
 
         List<AuditIssue.Comment> threadedComments = new ArrayList<>();
         NodeList commentNodes = issueElement.getElementsByTagNameNS(AUDIT_NAMESPACE_URI, "Comment");
@@ -130,8 +134,8 @@ public final class AuditXmlReader {
         return auditIssueBuilder.build();
     }
 
-    private Map<String, String> lastTagUsernames(Element issueElement) {
-        Map<String, String> lastTagUsernames = new HashMap<>();
+    private Map<String, String> lastTagUsernames(Element issueElement, Map<String, String> currentTags) {
+        Map<String, String> lastTagUsernames = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         NodeList tagHistories = issueElement.getElementsByTagNameNS(AUDIT_NAMESPACE_URI, "TagHistory");
         for (int index = 0; index < tagHistories.getLength(); index++) {
             Element tagHistory = (Element) tagHistories.item(index);
@@ -142,7 +146,9 @@ public final class AuditXmlReader {
             String tagId = ((Element) tags.item(0)).getAttribute("id");
             String username = Optional.ofNullable(getFirstElementContentNS(tagHistory, "Username")).orElse("");
             if (tagId != null && !tagId.isBlank()) {
-                lastTagUsernames.put(tagId, username);
+                String currentValue = currentTags.entrySet().stream()
+                        .filter(entry -> tagId.equalsIgnoreCase(entry.getKey())).map(Map.Entry::getValue).findFirst().orElse(null);
+                lastTagUsernames.put(tagId, getTagValue((Element) tags.item(0)).equals(currentValue) ? username : "");
             }
         }
         return lastTagUsernames;

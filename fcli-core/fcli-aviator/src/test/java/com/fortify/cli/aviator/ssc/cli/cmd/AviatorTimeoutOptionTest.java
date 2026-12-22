@@ -17,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.net.InetSocketAddress;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -49,7 +50,10 @@ import com.fortify.cli.common.fpr.Vulnerability;
 import com.fortify.cli.common.fpr.dast.DastIssue;
 import com.fortify.cli.common.fpr.dast.DastSession;
 import com.fortify.cli.common.progress.helper.IProgressWriter;
+import com.fortify.cli.common.rest.unirest.UnirestHelper;
+import com.fortify.cli.common.rest.unirest.config.UnirestJsonHeaderConfigurer;
 import com.fortify.cli.ssc.appversion.helper.SSCAppVersionDescriptor;
+import com.sun.net.httpserver.HttpServer;
 
 import io.grpc.CallOptions;
 import io.grpc.ClientCall;
@@ -148,10 +152,21 @@ class AviatorTimeoutOptionTest {
         var appVersion = new SSCAppVersionDescriptor();
         appVersion.setApplicationName("app");
         appVersion.setVersionName("1");
-        for (var command : List.of(canonical, alias)) {
-            parse(command, value);
-            command.processFpr(null, appVersion, "unused", "unused", new AviatorLoggerImpl(new NoopProgressWriter()), fpr);
-            assertEquals(expected(value), captured.get().getAviatorTimeout());
+        appVersion.setVersionId("42");
+        var server = HttpServer.create(new InetSocketAddress(0), 0);
+        AviatorSSCAuditCommandTest.addValidTagContexts(server);
+        server.start();
+        try (var unirest = UnirestHelper.createUnirestInstance(instance -> {
+            UnirestJsonHeaderConfigurer.configure(instance);
+            instance.config().defaultBaseUrl("http://localhost:" + server.getAddress().getPort());
+        })) {
+            for (var command : List.of(canonical, alias)) {
+                parse(command, value);
+                command.processFpr(unirest, appVersion, "unused", "unused", new AviatorLoggerImpl(new NoopProgressWriter()), fpr);
+                assertEquals(expected(value), captured.get().getAviatorTimeout());
+            }
+        } finally {
+            server.stop(0);
         }
     }
 

@@ -21,6 +21,8 @@ import org.slf4j.LoggerFactory;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fortify.cli.common.cli.util.CommandGroup;
+import com.fortify.cli.common.log.LogSensitivityLevel;
+import com.fortify.cli.common.log.MaskValue;
 import com.fortify.cli.fod._common.output.cli.mixin.FoDOutputHelperMixins;
 import com.fortify.cli.fod._common.scan.helper.FoDScanAssessmentTypeDescriptor;
 import com.fortify.cli.fod._common.scan.helper.FoDScanHelper;
@@ -67,6 +69,7 @@ public class FoDDastAutomatedScanSetupWebsiteCommand extends AbstractFoDDastAuto
     private FoDEnums.DynamicScanNetworkAuthenticationType networkAuthenticationType;
     @Option(names = {"-u", "--network-username"})
     private String username;
+    @MaskValue(sensitivity = LogSensitivityLevel.high, description = "NETWORK PASSWORD")
     @Option(names = {"-p", "--network-password"})
     private String password;
     @Option(names = {"--false-positive-removal"})
@@ -75,10 +78,12 @@ public class FoDDastAutomatedScanSetupWebsiteCommand extends AbstractFoDDastAuto
     private Boolean createLoginMacro;
     @Option(names = {"--macro-primary-username"})
     private String macroPrimaryUsername;
+    @MaskValue(sensitivity = LogSensitivityLevel.high, description = "MACRO PASSWORD")
     @Option(names = {"--macro-primary-password"})
     private String macroPrimaryPassword;
     @Option(names = {"--macro-secondary-username"})
     private String macroSecondaryUsername;
+    @MaskValue(sensitivity = LogSensitivityLevel.high, description = "MACRO PASSWORD")
     @Option(names = {"--macro-secondary-password"})
     private String macroSecondaryPassword;
     @Option(names = {"--vpn"})

@@ -27,6 +27,9 @@ import com.fortify.cli.common.ci.CiPullRequest;
 import com.fortify.cli.common.ci.CiRepository;
 import com.fortify.cli.common.ci.CiRepositoryName;
 import com.fortify.cli.common.json.JsonHelper;
+import com.fortify.cli.common.log.LogMaskHelper;
+import com.fortify.cli.common.log.LogMaskSource;
+import com.fortify.cli.common.log.LogSensitivityLevel;
 import com.fortify.cli.common.util.EnvHelper;
 
 import lombok.Builder;
@@ -137,10 +140,14 @@ public record GitHubEnvironment(
         var pullRequest = isPr 
             ? CiPullRequest.active(prInfo != null ? prInfo.toString() : null, targetBranch)
             : CiPullRequest.inactive();
+        var token = EnvHelper.env(ENV_TOKEN);
+        if (StringUtils.isNotBlank(token)) {
+            LogMaskHelper.INSTANCE.registerValue(LogSensitivityLevel.high, LogMaskSource.ENV_VAR, "GITHUB TOKEN", token, null);
+        }
         
         return GitHubEnvironment.builder()
             .apiUrl(EnvHelper.env(ENV_API_URL))
-            .token(EnvHelper.env(ENV_TOKEN))
+            .token(token)
             .repositoryOwner(repoParts.length > 1 ? repoParts[0] : null)
             .repository(repo)
             .jobSummaryFile(EnvHelper.env(ENV_STEP_SUMMARY))

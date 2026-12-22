@@ -1,5 +1,19 @@
 # Changelog
 
+## [3.31.1](https://github.com/fortify/fcli/compare/v3.31.0...v3.31.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* `fcli aviator ssc audit-dast`: Resume unresolved findings after transient stream failures ([557def4](https://github.com/fortify/fcli/commit/557def4a735aa2cd7a41d74c9eeaedf9ca757eb2))
+* `fcli aviator ssc audit-sast`: Keep reconnecting for up to 150 seconds after a connection loss ([557def4](https://github.com/fortify/fcli/commit/557def4a735aa2cd7a41d74c9eeaedf9ca757eb2))
+* `fcli aviator ssc audit-sast`: Preserve usable results after terminal stream failures ([557def4](https://github.com/fortify/fcli/commit/557def4a735aa2cd7a41d74c9eeaedf9ca757eb2))
+* `fcli aviator ssc audit`: Use the primary tag from SSC metadata instead of assuming Analysis ([1c7d8d4](https://github.com/fortify/fcli/commit/1c7d8d41dbaa5c5a712ec0e02e6518e6d231489c))
+* `fcli aviator ssc audit`: Validate mapped output tags and preserve existing human-written values ([1c7d8d4](https://github.com/fortify/fcli/commit/1c7d8d41dbaa5c5a712ec0e02e6518e6d231489c))
+* `fcli aviator ssc correlate-sast-dast`: Resume unresolved correlation requests after transient stream failures ([557def4](https://github.com/fortify/fcli/commit/557def4a735aa2cd7a41d74c9eeaedf9ca757eb2))
+* `fcli aviator`: Standardize warnings and reduce diagnostic noise ([93618da](https://github.com/fortify/fcli/commit/93618da9e37785184372d67ae569ce4cd7a52ff6))
+* `fcli`: Prevent console output from overlapping progress ([93618da](https://github.com/fortify/fcli/commit/93618da9e37785184372d67ae569ce4cd7a52ff6))
+
 ## [3.31.0](https://github.com/fortify/fcli/compare/v3.30.1...v3.31.0) (2026-12-03)
 
 

@@ -1,11 +1,13 @@
 package com.fortify.cli.ftest.config
 
 import com.fortify.cli.ftest._common.Fcli
+import com.fortify.cli.ftest._common.KnownFlaky
 import com.fortify.cli.ftest._common.spec.FcliBaseSpec
 import com.fortify.cli.ftest._common.spec.Prefix
 
 import spock.lang.Stepwise
 
+@KnownFlaky("Depends on external badssl.com availability; can affect the entire spec, needs investigation")
 @Prefix("config.truststore.trusted-url") @Stepwise
 class ConfigTrustStoreTrustedUrlSpec extends FcliBaseSpec {
     private static final String SELF_SIGNED_URL = "https://self-signed.badssl.com/"

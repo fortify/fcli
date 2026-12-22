@@ -35,4 +35,11 @@ public class MaskValueDescriptor {
     public MaskValueDescriptor(LogSensitivityLevel sensitivity, String description, String pattern) {
         this(sensitivity, description, pattern, true);
     }
+    
+    /** @return {@link MaskValueDescriptor} for the given {@link MaskValue} annotation, or null if annotation is null */
+    public static MaskValueDescriptor of(MaskValue annotation) {
+        return annotation==null ? null 
+                : new MaskValueDescriptor(annotation.sensitivity(), annotation.description(), 
+                        annotation.pattern(), annotation.maskFullValueOnNoMatch());
+    }
 }

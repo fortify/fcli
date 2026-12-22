@@ -34,6 +34,7 @@ Fcli is a modular Java 17 CLI (Picocli + Gradle) for Fortify products (FoD, SSC,
 
 - Use `fcli-dev` agent for implementation work, tests, and simple edits.
 - Use `/fcli-code-review` skill for local review (self) and PR review (peer).
+- Use `/fcli-release` skill to release a new fcli version. PRs to `dev/v3.x` need a ```` ```changelog ```` block and are merged through `/merge` comments; see the Release Process section in `fcli-other/fcli-doc/src/docs/asciidoc/static/dev-info.adoc`.
 - If the active agent is not a good fit for the task, switch to the matching agent before continuing.
 - Before handoff on non-trivial changes, do a quick self-review for: command/business logic split, long argument lists that need a builder or data object, package/type mismatches, dead code or unused APIs, and security/input validation gaps.
 - If the change is broad or security-sensitive, use `/fcli-code-review` skill before you finalize the response.

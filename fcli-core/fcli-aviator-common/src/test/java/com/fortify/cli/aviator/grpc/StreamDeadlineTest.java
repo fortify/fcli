@@ -32,6 +32,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 import com.fortify.cli.aviator._common.exception.AviatorStreamTimeoutException;
@@ -87,16 +89,23 @@ class StreamDeadlineTest {
         assertSame(beforeCall.cause, afterCall.cause);
     }
 
-    @Test
-    void timeoutSnapshotSerializesWithAConcurrentCompletedResultPublication() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void timeoutSnapshotSerializesWithAConcurrentCompletedResultPublication(boolean sharedLifecycleLock) throws Exception {
         var clock = new AtomicLong();
-        var deadline = new StreamDeadline<List<String>>(Duration.ofNanos(10), "test", null, clock::get);
+        var lifecycleLock = sharedLifecycleLock ? new Object() : null;
+        var deadline = new StreamDeadline<List<String>>(Duration.ofNanos(10), "test", null, clock::get, lifecycleLock);
+        var publicationLock = sharedLifecycleLock ? lifecycleLock : deadline;
         var results = new ArrayList<String>();
-        deadline.onTimeoutSnapshot(() -> List.copyOf(results));
+        deadline.onTimeoutSnapshot(() -> {
+            assertTrue(Thread.holdsLock(publicationLock));
+            return List.copyOf(results);
+        });
+        deadline.whenComplete((result, error) -> assertTrue(Thread.holdsLock(publicationLock)));
         var attempted = new CountDownLatch(1);
         var executor = Executors.newSingleThreadExecutor();
         try {
-            synchronized (deadline) {
+            synchronized (publicationLock) {
                 executor.submit(() -> {
                     attempted.countDown();
                     deadline.isActive();

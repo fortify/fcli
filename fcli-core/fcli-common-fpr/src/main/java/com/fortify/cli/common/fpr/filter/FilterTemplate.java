@@ -32,4 +32,16 @@ public class FilterTemplate {
     private List<TagDefinition> tagDefinitions;
     private PrimaryTag primaryTag;
     private List<FilterSet> filterSets;
+
+    /**
+     * Returns the primary GUID only when it identifies exactly one defined tag.
+     * Names (including "Analysis") do not identify the primary tag.
+     */
+    public String getPrimaryTagId() {
+        String guid = primaryTag == null ? null : primaryTag.getPrimaryTagGUID();
+        if (guid == null || guid.isBlank() || tagDefinitions == null) {
+            return null;
+        }
+        return tagDefinitions.stream().filter(tag -> guid.equalsIgnoreCase(tag.getId())).count() == 1 ? guid : null;
+    }
 }

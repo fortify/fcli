@@ -22,6 +22,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fortify.cli.common.cli.util.CommandGroup;
 import com.fortify.cli.common.exception.FcliSimpleException;
+import com.fortify.cli.common.log.LogSensitivityLevel;
+import com.fortify.cli.common.log.MaskValue;
 import com.fortify.cli.fod._common.output.cli.mixin.FoDOutputHelperMixins;
 import com.fortify.cli.fod._common.scan.helper.FoDScanAssessmentTypeDescriptor;
 import com.fortify.cli.fod._common.scan.helper.FoDScanHelper;
@@ -55,6 +57,7 @@ public class FoDDastAutomatedScanSetupApiCommand extends AbstractFoDDastAutomate
     @Option(names = {"--url", "--api-url"})
     private String apiUrl;
 
+    @MaskValue(sensitivity = LogSensitivityLevel.high, description = "API KEY")
     @Option(names = {"--key", "--api-key"})
     private String apiKey;
     @Option(names = {"--scheme-type"})
@@ -74,6 +77,7 @@ public class FoDDastAutomatedScanSetupApiCommand extends AbstractFoDDastAutomate
     private FoDEnums.DynamicScanNetworkAuthenticationType networkAuthenticationType;
     @Option(names = {"-u", "--network-username"})
     private String username;
+    @MaskValue(sensitivity = LogSensitivityLevel.high, description = "NETWORK PASSWORD")
     @Option(names = {"-p", "--network-password"})
     private String password;
     @Option(names = {"--false-positive-removal"})
