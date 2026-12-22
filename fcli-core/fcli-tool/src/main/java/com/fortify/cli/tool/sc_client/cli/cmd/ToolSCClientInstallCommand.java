@@ -174,9 +174,9 @@ public class ToolSCClientInstallCommand extends AbstractToolInstallCommand {
             Files.createDirectories(targetPath);
             var artifactName = jreArtifactDescriptor.getName();
             if (artifactName.endsWith("gz") || artifactName.endsWith(".tar.gz")) {
-                FileUtils.extractTarGZ(downloadedFile, FileUtils.defaultExtractPathResolver(targetPath, this::rewriteExtractSourcePath));
+                FileUtils.extractTarGZ(downloadedFile, targetPath, this::rewriteExtractSourcePath);
             } else if (artifactName.endsWith("zip")) {
-                FileUtils.extractZip(downloadedFile, FileUtils.defaultExtractPathResolver(targetPath, this::rewriteExtractSourcePath)); 
+                FileUtils.extractZip(downloadedFile, targetPath, this::rewriteExtractSourcePath);
             }
             downloadedFile.delete();
         }

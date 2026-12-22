@@ -213,7 +213,8 @@ public final class FcliVariableHelper {
         }
         return FcliDataHelper.listDirsInDir(path, true)
                 .map(Path::getFileName)
-                .map(Path::toString);
+                .map(Path::toString)
+                .filter(name->variableNamePattern.matcher(name).matches()); // Skip stray directories with invalid variable names
     }
     
     public static final ArrayNode listDescriptors() {
@@ -246,6 +247,7 @@ public final class FcliVariableHelper {
     }
     
     private static final Path getVariablePath(String variableName) {
+        checkVariableName(variableName);
         return getVariablesPath().resolve(variableName);
     }
     
