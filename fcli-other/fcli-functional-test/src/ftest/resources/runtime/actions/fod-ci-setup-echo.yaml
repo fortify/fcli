@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://fortify.github.io/fcli/schemas/action/fcli-action-schema-dev-2.x.json
+author: ftest
+usage:
+  header: Show the options received by FoD CI release setup
+  description: Require and print the generated options without connecting to FoD.
+
+cli.options:
+  rel: {names: --rel, description: Target release, required: true}
+  scan-types: {names: --scan-types, description: Scan types, required: true}
+  copy-from: {names: --copy-from, description: Source release, required: true}
+  assessment-type: {names: --assessment-type, description: Assessment type, required: true}
+  use-aviator: {names: --use-aviator, description: Enable Aviator, required: true}
+  oss: {names: --oss, description: Enable open source scan, required: true}
+  override-sast-settings: {names: --override-sast-settings, description: Override SAST settings, required: true}
+
+steps:
+  - out.write:
+      stdout: |
+        copy-from=${cli['copy-from']}
+        assessment-type=${cli['assessment-type']}
+        use-aviator=${cli['use-aviator']}
+        oss=${cli.oss}
+        override-sast-settings=${cli['override-sast-settings']}

@@ -77,19 +77,19 @@ steps:
           setup.extraOpts: ${#env('SETUP_EXTRA_OPTS')?:''}
       - if: ${!setup.extraOpts.contains('--copy-from') && !#isBlank(#env('COPY_FROM_RELEASE'))}
         var.set:
-          setup.conditionalOpts..: --copy-from=${#env('COPY_FROM_RELEASE')}
+          setupConditionalOpts..: --copy-from=${#env('COPY_FROM_RELEASE')}
       - if: ${!setup.extraOpts.contains('--assessment-type') && !#isBlank(#env('SAST_ASSESSMENT_TYPE'))}
         var.set:
-          setup.conditionalOpts..: --assessment-type=${#env('SAST_ASSESSMENT_TYPE')}
+          setupConditionalOpts..: --assessment-type=${#env('SAST_ASSESSMENT_TYPE')}
       - if: ${!setup.extraOpts.contains('--use-aviator')}
         var.set:
-          setup.conditionalOpts..: --use-aviator=${#env('DO_AVIATOR_AUDIT')=='true'}
+          setupConditionalOpts..: --use-aviator=${#env('DO_AVIATOR_AUDIT')=='true'}
       - if: ${!setup.extraOpts.contains('--oss')}
         var.set:
-          setup.conditionalOpts..: --oss=${#env('DO_SCA_SCAN')=='true'}
+          setupConditionalOpts..: --oss=${#env('DO_SCA_SCAN')=='true'}
       - if: ${!setup.extraOpts.contains('--override-sast-settings')}
         var.set:
-          setup.conditionalOpts..: --override-sast-settings=${#env('OVERRIDE_SAST_SETTINGS')=='true'}
+          setupConditionalOpts..: --override-sast-settings=${#env('OVERRIDE_SAST_SETTINGS')=='true'}
       
   # Run the fcli commands that make up this CI pipeline. Note that by default, pipeline will
   # continue to run on failures due to config:run.fcli.status.check.default being set to false.
@@ -114,7 +114,7 @@ steps:
           - '${#actionCmdArgs(''SETUP'', ''fod'', ''setup-release'')}'
           - --rel=${global.ci.rel}
           - --scan-types=sast
-          - '${setup.conditionalOpts}'
+          - '${setupConditionalOpts}'
         status.check: true       # Fail immediately if this step fails, as it doesn't make sense to continue
         skip.if-reason:
           - ${setup.skipReason}

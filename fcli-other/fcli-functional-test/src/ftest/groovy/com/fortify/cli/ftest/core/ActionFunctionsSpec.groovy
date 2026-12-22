@@ -13,6 +13,7 @@ class ActionFunctionsSpec extends FcliBaseSpec {
     @Shared @TestResource("runtime/actions/run-fcli-shared-state-parent.yaml") String runFcliSharedStateParentActionPath
     @Shared @TestResource("runtime/actions/run-fcli-shared-state-child.yaml") String runFcliSharedStateChildActionPath
     @Shared @TestResource("runtime/actions/run-fcli-array-cmd.yaml") String runFcliArrayCmdActionPath
+    @Shared @TestResource("runtime/actions/fod-ci-setup-echo.yaml") String fodCiSetupActionPath
     
     def "fn-call-spel"() {
         when:
@@ -88,5 +89,30 @@ class ActionFunctionsSpec extends FcliBaseSpec {
                 it.any { it.contains("cannot convert '"+value+"'") }
             }
             !new File("injected.txt").exists()
+    }
+
+    def "FoD CI forwards generated release setup options"() {
+        when:
+            def result = Fcli.run("fod action run ci --progress=none", [
+                FOD_RELEASE: "Sample App:Current Release",
+                DO_SETUP: "true",
+                SETUP_ACTION: fodCiSetupActionPath,
+                SETUP_EXTRA_OPTS: "--on-unsigned=ignore --on-invalid-version=ignore",
+                COPY_FROM_RELEASE: "Sample App:Previous Release",
+                SAST_ASSESSMENT_TYPE: "Static Assessment",
+                DO_AVIATOR_AUDIT: "true",
+                DO_SCA_SCAN: "false",
+                OVERRIDE_SAST_SETTINGS: "true",
+                DO_SAST_SCAN: "false",
+                DO_WAIT: "false"
+            ])
+        then:
+            result.stdout.containsAll([
+                "copy-from=Sample App:Previous Release",
+                "assessment-type=Static Assessment",
+                "use-aviator=true",
+                "oss=false",
+                "override-sast-settings=true"
+            ])
     }
 }
