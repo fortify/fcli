@@ -224,6 +224,9 @@ jobs:
       version_patch: ${{ env.VERSION_PATCH }}
       branch: ${{ env.BRANCH }}
 
+  # Native images for all platforms are only needed for (dev) releases; other builds, like PR builds,
+  # only build the Linux x64 native image, which is also used for functional tests. The
+  # native-release job reuses the steps of this job through YAML anchors.
   native:
     name: native-image-${{ matrix.name }}
     needs: build
@@ -242,54 +245,17 @@ jobs:
           - name: linux
             runner: ubuntu-22.04
             asset: fcli-linux.tgz
+            shell: bash
             musl: true
             upx: true
             native_image_opts: >-
               --static --libc=musl -Djansi.disable=true
               --initialize-at-build-time=com.fortify.cli.common.util.JAnsiConfig
               -H:ExcludeResources="org/fusesource/jansi/internal/native/.*"
-          # GraalVM doesn't support fully static (musl) native images on aarch64, so for Linux arm64
-          # we build a mostly-static image that statically links everything except glibc. As this
-          # requires glibc on the target system, the resulting binary can't be used on musl-based
-          # distributions like Alpine, nor in 'FROM scratch' Docker images. The build host glibc
-          # version (ubuntu-22.04) determines the minimum glibc version required on target systems.
-          # For consistency with the Linux x64 image, we disable Jansi and exclude Jansi native libraries.
-          - name: linux-arm64
-            runner: ubuntu-22.04-arm
-            asset: fcli-linux-arm64.tgz
-            upx: true
-            native_image_opts: >-
-              --static-nolibc -Djansi.disable=true
-              --initialize-at-build-time=com.fortify.cli.common.util.JAnsiConfig
-              -H:ExcludeResources="org/fusesource/jansi/internal/native/.*"
-          # For MacOS, we build a dynamically linked image. Jansi by default provides a resource-config.json
-          # file to include native libraries for all platforms; we override this to include only the MacOS
-          # libraries. We don't compress the MacOS binary, as compressed binaries crash on macOS Ventura or above.
-          - name: mac
-            runner: macos-latest
-            asset: fcli-mac.tgz
-            native_image_opts: >-
-              -H:ExcludeResources="org/fusesource/jansi/internal/native/Windows/.*"
-              -H:ExcludeResources="org/fusesource/jansi/internal/native/Linux/.*"
-              -H:ExcludeResources="org/fusesource/jansi/internal/native/FreeBSD/.*"
-          # For Windows, we build a dynamically linked image. Jansi by default provides a resource-config.json
-          # file to include native libraries for all platforms; we override this to include only the 64-bit
-          # Windows library. We don't compress the Windows binary for now as this is incompatible with current
-          # Graal version; see https://github.com/fortify/fcli/issues/148. Native image is run from cmd, as
-          # native-image.cmd can't be invoked from bash; native-image automatically sets up the Visual Studio
-          # build environment.
-          - name: windows
-            runner: windows-2022
-            asset: fcli-windows.zip
-            shell: cmd
-            native_image_opts: >-
-              -H:ExcludeResources="org/fusesource/jansi/internal/native/Mac/.*"
-              -H:ExcludeResources="org/fusesource/jansi/internal/native/Linux/.*"
-              -H:ExcludeResources="org/fusesource/jansi/internal/native/FreeBSD/.*"
-    defaults:
+    defaults: &native-defaults
       run:
         shell: ${{ matrix.shell || 'bash' }}
-    steps:
+    steps: &native-steps
       - name: Check-out source code
         uses: fortify/shared-github/actions/3rdparty/actions/checkout/v6@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
 
@@ -350,8 +316,63 @@ jobs:
           path: ./artifacts/**/${{ matrix.asset }}
           name: fcli-${{ matrix.name }}
 
+  native-release:
+    name: native-image-${{ matrix.name }}
+    needs: build
+    if: needs.build.outputs.do_release == 'true'
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # GraalVM doesn't support fully static (musl) native images on aarch64, so for Linux arm64
+          # we build a mostly-static image that statically links everything except glibc. As this
+          # requires glibc on the target system, the resulting binary can't be used on musl-based
+          # distributions like Alpine, nor in 'FROM scratch' Docker images. The build host glibc
+          # version (ubuntu-22.04) determines the minimum glibc version required on target systems.
+          # For consistency with the Linux x64 image, we disable Jansi and exclude Jansi native libraries.
+          - name: linux-arm64
+            runner: ubuntu-22.04-arm
+            asset: fcli-linux-arm64.tgz
+            musl: false
+            upx: true
+            native_image_opts: >-
+              --static-nolibc -Djansi.disable=true
+              --initialize-at-build-time=com.fortify.cli.common.util.JAnsiConfig
+              -H:ExcludeResources="org/fusesource/jansi/internal/native/.*"
+          # For MacOS, we build a dynamically linked image. Jansi by default provides a resource-config.json
+          # file to include native libraries for all platforms; we override this to include only the MacOS
+          # libraries. We don't compress the MacOS binary, as compressed binaries crash on macOS Ventura or above.
+          - name: mac
+            runner: macos-latest
+            asset: fcli-mac.tgz
+            native_image_opts: >-
+              -H:ExcludeResources="org/fusesource/jansi/internal/native/Windows/.*"
+              -H:ExcludeResources="org/fusesource/jansi/internal/native/Linux/.*"
+              -H:ExcludeResources="org/fusesource/jansi/internal/native/FreeBSD/.*"
+          # For Windows, we build a dynamically linked image. Jansi by default provides a resource-config.json
+          # file to include native libraries for all platforms; we override this to include only the 64-bit
+          # Windows library. We don't compress the Windows binary for now as this is incompatible with current
+          # Graal version; see https://github.com/fortify/fcli/issues/148. Native image is run from cmd, as
+          # native-image.cmd can't be invoked from bash; native-image automatically sets up the Visual Studio
+          # build environment.
+          - name: windows
+            runner: windows-2022
+            asset: fcli-windows.zip
+            shell: cmd
+            native_image_opts: >-
+              -H:ExcludeResources="org/fusesource/jansi/internal/native/Mac/.*"
+              -H:ExcludeResources="org/fusesource/jansi/internal/native/Linux/.*"
+              -H:ExcludeResources="org/fusesource/jansi/internal/native/FreeBSD/.*"
+    defaults: *native-defaults
+    steps: *native-steps
+
   combine-artifacts:
-    needs: [build, native]
+    needs: [build, native, native-release]
+    # Run if native-release was skipped because no release is being published
+    if: >-
+      !cancelled() && needs.build.result == 'success' && needs.native.result == 'success'
+      && contains(fromJSON('["success", "skipped"]'), needs.native-release.result)
     runs-on: ubuntu-latest
     steps:
       - name: Download artifacts
@@ -401,10 +422,12 @@ jobs:
           else
             ref="${GITHUB_REF}"
           fi
-          gh workflow run verify-release.yml --ref "${ref}" -f runId=${GITHUB_RUN_ID}
+          gh workflow run verify-release.yml --ref "${ref}" -f runId=${GITHUB_RUN_ID} -f nativePlatforms="${NATIVE_PLATFORMS}"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BUILD_BRANCH: ${{ needs.build.outputs.branch }}
+          # Native platforms built by the native and native-release jobs
+          NATIVE_PLATFORMS: ${{ needs.build.outputs.do_release == 'true' && 'linux,linux-arm64,mac,windows' || 'linux' }}
         
   release:
     name: release
