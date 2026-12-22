@@ -275,8 +275,12 @@ formatters:
               `AVIATOR_REMEDIATIONS_*` variables are set) and Aviator remediations are available, those remediations
               will be applied to the local source code and committed to a new branch. On GitHub and Azure Pipelines,
               the fcli-provided actionRef:_:github-remediations-pr or actionRef:_:ado-remediations-pr action pushes the
-              branch and creates a Pull Request. On Azure Pipelines, packaging runs before pushing by default; use
-              `--verify-build=false` in `AVIATOR_REMEDIATIONS_EXTRA_OPTS` to skip this check. On Azure Pipelines, map
+              branch and creates a Pull Request.\n\nBy default, the Azure Pipelines remediation action uses ScanCentral to
+              build a fresh package from the edited source before pushing. The scan can still reuse an existing package
+              through `USE_PACKAGE`, but the remediation check ignores that setting because reusing a package would skip
+              checking the edits. If packaging fails, fcli logs a warning and does not push the branch or open a Pull
+              Request. This check is not a substitute for your build and tests. To skip it, add `--verify-build=false`
+              to `AVIATOR_REMEDIATIONS_EXTRA_OPTS`.\n\nOn Azure Pipelines, map
               `SYSTEM_ACCESSTOKEN: $(System.AccessToken)` in the task `env` section and grant the pipeline's Build Service
               identity Contribute, Create branch, and Contribute to pull requests permissions on the repository; see
               actionRef:_:ado-remediations-pr for details. On other CI systems,
@@ -479,8 +483,12 @@ formatters:
               `AVIATOR_REMEDIATIONS_*` variables are set) and Aviator remediations are available, those remediations
               will be applied to the local source code and committed to a new branch. On GitHub and Azure Pipelines,
               the fcli-provided actionRef:_:github-remediations-pr or actionRef:_:ado-remediations-pr action pushes the
-              branch and creates a Pull Request. On Azure Pipelines, packaging runs before pushing by default; use
-              `--verify-build=false` in `AVIATOR_REMEDIATIONS_EXTRA_OPTS` to skip this check. On Azure Pipelines, map
+              branch and creates a Pull Request.\n\nBy default, the Azure Pipelines remediation action uses ScanCentral to
+              build a fresh package from the edited source before pushing. The scan can still reuse an existing package
+              through `USE_PACKAGE`, but the remediation check ignores that setting because reusing a package would skip
+              checking the edits. If packaging fails, fcli logs a warning and does not push the branch or open a Pull
+              Request. This check is not a substitute for your build and tests. To skip it, add `--verify-build=false`
+              to `AVIATOR_REMEDIATIONS_EXTRA_OPTS`.\n\nOn Azure Pipelines, map
               `SYSTEM_ACCESSTOKEN: $(System.AccessToken)` in the task `env` section and grant the pipeline's Build Service
               identity Contribute, Create branch, and Contribute to pull requests permissions on the repository; see
               actionRef:_:ado-remediations-pr for details. On other CI systems,

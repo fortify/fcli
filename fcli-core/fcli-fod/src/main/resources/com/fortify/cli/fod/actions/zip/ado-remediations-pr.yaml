@@ -9,7 +9,8 @@ usage:
     request into the target branch. PR validation builds are skipped. If no remediation changes are
     available, no branch or pull request is created. Before pushing, ScanCentral
     packages the remediated code by default using --package-extra-opts, or
-    PACKAGE_EXTRA_OPTS if that option isn't specified. Use --verify-build=false
+    PACKAGE_EXTRA_OPTS if that option isn't specified. This check ignores
+    USE_PACKAGE so it packages the remediated source. Use --verify-build=false
     to skip this check. If packaging fails, the action logs a pipeline warning,
     pushes no branch, and creates no pull request.
 
@@ -65,7 +66,9 @@ cli.options:
     default: "${#env('BRANCH_NAME')?:'aviator/remediations/'+#formatDateTime('yyyyMMdd-HHmmss-SSS')}"
   target-branch:
     names: --target-branch
-    description: Branch to target with the pull request.
+    description: |
+      Branch to target with the pull request. Defaults to REMEDIATION_TARGET_BRANCH,
+      the Azure Pipelines source branch, or the checked-out Git branch, in that order.
     required: false
     default: "${#env('REMEDIATION_TARGET_BRANCH')?:''}"
   project:
@@ -105,11 +108,18 @@ steps:
       - exit: 0
   - if: "${#isBlank(cli['ado-token'])}"
     throw: An Azure Pipelines access token is required to create a pull request.
-  # Option defaults are evaluated before cli exists; resolve dependent defaults here.
   - var.set:
-      targetBranch: "${cli['target-branch']?:#git.localRepo(cli['source-dir'])?.branch?.short}"
+      pipelineSourceRef: ${#ado.env.ciBranch?.full}
+      targetBranch: ${cli['target-branch']}
+  - if: "${#isBlank(targetBranch) && pipelineSourceRef?.startsWith('refs/heads/')==true}"
+    var.set:
+      targetBranch: ${pipelineSourceRef}
   - if: "${#isBlank(targetBranch)}"
-    throw: The PR target branch could not be determined.
+    do:
+      - var.set:
+          targetBranch: ${#git.localRepo(cli['source-dir'])?.branch?.full}
+      - if: "${targetBranch?.startsWith('refs/heads/')!=true}"
+        throw: The PR target branch could not be determined. Specify --target-branch.
 
   - var.set:
       sourceRefName: "${'refs/heads/'+cli['branch-name']}"
@@ -151,7 +161,10 @@ steps:
           remediationBuildFailed: false
       - run.fcli:
           VERIFY_REMEDIATION_BUILD:
-            cmd: fod action run package "--source-dir=${cli['source-dir']}" "--rel=${cli.release}" "--output=${#env('AGENT_TEMPDIRECTORY')?:'.'}/aviator-remediation-build.zip" "--progress=none" ${#opt('--extra-opts', cli['package-extra-opts'])}
+            cmd: >-
+              fod action run package --use-package= "--source-dir=${cli['source-dir']}" "--rel=${cli.release}"
+              "--output=${#env('AGENT_TEMPDIRECTORY')?:'.'}/aviator-remediation-build.zip" "--progress=none"
+              ${#opt('--extra-opts', cli['package-extra-opts'])}
             status.check: false
             on.fail:
               - var.set:

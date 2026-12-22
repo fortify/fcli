@@ -9,13 +9,14 @@ usage:
     branch. PR validation builds are skipped.
     If no remediation changes are available, no branch or pull request is
     created. Before pushing, ScanCentral packages the remediated code by default.
+    This check ignores USE_PACKAGE so it packages the remediated source.
     Use --verify-build=false to skip this check. ScanCentral uses the options from
     --package-extra-opts, or from the PACKAGE_EXTRA_OPTS environment variable
     if that option isn't specified; if that fails, the action logs a pipeline
     warning and pushes no branch and creates no pull request.
 
     The action is intended for Azure Pipelines. It uses the organization,
-    project, repository, PR source branch, and access token detected or
+    project, repository, source branch, and access token detected or
     provided by Azure Pipelines.
     The request body is rendered through an fcli formatter so branch references
     and pull request text are sent as JSON.
@@ -67,9 +68,8 @@ cli.options:
     default: "${#env('BRANCH_NAME')?:'aviator/remediations/'+#formatDateTime('yyyyMMdd-HHmmss-SSS')}"
   target-branch:
     names: --target-branch
-    description: Branch to target with the PR. Defaults to the PR source branch, or the checked-out branch.
+    description: Branch to target with the PR. Defaults to the Azure Pipelines source branch, or the checked-out Git branch.
     required: false
-    default: "${#env('SYSTEM_PULLREQUEST_SOURCEBRANCH')?:''}"
   project:
     names: --project
     description: Azure DevOps project name.
@@ -107,11 +107,18 @@ steps:
       - exit: 0
   - if: "${#isBlank(cli['ado-token'])}"
     throw: An Azure Pipelines access token is required to create a pull request.
-  # Option defaults are evaluated before cli exists; resolve dependent defaults here.
   - var.set:
-      targetBranch: "${cli['target-branch']?:#git.localRepo(cli['source-dir'])?.branch?.short}"
+      pipelineSourceRef: ${#ado.env.ciBranch?.full}
+      targetBranch: ${cli['target-branch']}
+  - if: "${#isBlank(targetBranch) && pipelineSourceRef?.startsWith('refs/heads/')==true}"
+    var.set:
+      targetBranch: ${pipelineSourceRef}
   - if: "${#isBlank(targetBranch)}"
-    throw: The PR target branch could not be determined.
+    do:
+      - var.set:
+          targetBranch: ${#git.localRepo(cli['source-dir'])?.branch?.full}
+      - if: "${targetBranch?.startsWith('refs/heads/')!=true}"
+        throw: The PR target branch could not be determined. Specify --target-branch.
 
   - var.set:
       sourceRefName: "${'refs/heads/'+cli['branch-name']}"
@@ -153,7 +160,10 @@ steps:
           remediationBuildFailed: false
       - run.fcli:
           VERIFY_REMEDIATION_BUILD:
-            cmd: ssc action run package "--source-dir=${cli['source-dir']}" "--output=${#env('AGENT_TEMPDIRECTORY')?:'.'}/aviator-remediation-build.zip" "--progress=none" ${#opt('--extra-opts', cli['package-extra-opts'])}
+            cmd: >-
+              ssc action run package --use-package= "--source-dir=${cli['source-dir']}"
+              "--output=${#env('AGENT_TEMPDIRECTORY')?:'.'}/aviator-remediation-build.zip" "--progress=none"
+              ${#opt('--extra-opts', cli['package-extra-opts'])}
             status.check: false
             on.fail:
               - var.set:
