@@ -1,0 +1,221 @@
+# yaml-language-server: $schema=https://fortify.github.io/fcli/schemas/action/fcli-action-schema-dev-2.x.json
+
+author: Fortify
+usage:
+  header: Apply FoD Aviator remediations and raise an Azure DevOps pull request
+  description: |
+    This action applies Aviator-generated remediations for a FoD release,
+    pushes the changes to a new branch, and creates an Azure DevOps pull
+    request into the target branch. PR validation builds are skipped. If no remediation changes are
+    available, no branch or pull request is created. Before pushing, ScanCentral
+    packages the remediated code by default using --package-extra-opts, or
+    PACKAGE_EXTRA_OPTS if that option isn't specified. This check ignores
+    USE_PACKAGE so it packages the remediated source. Use --verify-build=false
+    to skip this check. If packaging fails, the action logs a pipeline warning,
+    pushes no branch, and creates no pull request.
+
+    The action is intended for Azure Pipelines. It uses the organization,
+    project, repository, and access token detected or provided by Azure
+    Pipelines.
+
+    Under Project Settings > Repositories > <target repository> > Security,
+    grant the Build Service identity used by the pipeline job token:
+      - Contribute and Create branch, to push the remediation branch.
+      - Contribute to pull requests, to open the remediation PR.
+
+    For project-scoped jobs, use <Project> Build Service (<Organization>).
+    For collection-scoped jobs, use Project Collection Build Service
+    (<Organization>). Grant permissions on the target repository, not to the
+    broader Build Service Accounts group. Force push and policy bypass are
+    not required.
+
+config:
+  mcp: exclude
+  output: immediate
+  rest.target.default: fod
+
+cli.options:
+  source-dir:
+    names: --source-dir, -s
+    description: Source directory containing the checked-out repository.
+    required: false
+    default: .
+  verify-build:
+    names: --verify-build
+    description: Package remediations before pushing (enabled by default; use --verify-build=false to skip).
+    type: boolean
+    required: false
+    default: true
+  package-extra-opts:
+    names: --package-extra-opts
+    description: |
+      Extra 'scancentral package' options for --verify-build, for example
+      '-bt dotnet -bf src/MyApp/MyApp.csproj'. Defaults to the
+      PACKAGE_EXTRA_OPTS environment variable. Use PACKAGE_EXTRA_OPTS for
+      options that contain quoted values.
+    required: false
+  release:
+    names: --release, --rel
+    description: FoD release ID or application and release name.
+    required: true
+    default: "${#env('FOD_RELEASE')}"
+  branch-name:
+    names: --branch-name
+    description: Local branch name to create and push.
+    required: false
+    default: "${#env('BRANCH_NAME')?:'aviator/remediations/'+#formatDateTime('yyyyMMdd-HHmmss-SSS')}"
+  target-branch:
+    names: --target-branch
+    description: |
+      Branch to target with the pull request. Defaults to REMEDIATION_TARGET_BRANCH,
+      the Azure Pipelines source branch, or the checked-out Git branch, in that order.
+    required: false
+    default: "${#env('REMEDIATION_TARGET_BRANCH')?:''}"
+  project:
+    names: --project
+    description: Azure DevOps project name.
+    required: true
+    default: "${#ado.env?.project}"
+  repository-id:
+    names: --repository-id
+    description: Azure DevOps repository ID or name.
+    required: true
+    default: "${#ado.env?.repositoryId}"
+  ado-token:
+    names: --ado-token
+    description: Azure Pipelines access token used to create the pull request.
+    required: false
+    default: "${#ado.env?.token?:#env('SYSTEM_ACCESSTOKEN')?:''}"
+    mask:
+      sensitivity: high
+  title:
+    names: --title
+    description: Azure DevOps pull request title.
+    required: false
+    default: "${#env('PR_TITLE')?:'fix: Fortify Aviator remediations'}"
+  body:
+    names: --body
+    description: Azure DevOps pull request description.
+    required: false
+    default: "${#env('PR_BODY')?:'This pull request contains changes applied by Fortify Remediation Aviator.'}"
+
+steps:
+  - if: "${#isBlank(#ado.env?.organization)}"
+    throw: This action must run in an Azure Pipelines job with organization context.
+  - if: "${#ado.env.pullRequest?.active==true}"
+    do:
+      - log.info: Skipping remediation pull request creation during PR validation.
+      - exit: 0
+  - if: "${#isBlank(cli['ado-token'])}"
+    throw: An Azure Pipelines access token is required to create a pull request.
+  - var.set:
+      pipelineSourceRef: ${#ado.env.ciBranch?.full}
+      targetBranch: ${cli['target-branch']}
+  - if: "${#isBlank(targetBranch) && pipelineSourceRef?.startsWith('refs/heads/')==true}"
+    var.set:
+      targetBranch: ${pipelineSourceRef}
+  - if: "${#isBlank(targetBranch)}"
+    do:
+      - var.set:
+          targetBranch: ${#git.localRepo(cli['source-dir'])?.branch?.full}
+      - if: "${targetBranch?.startsWith('refs/heads/')!=true}"
+        throw: The PR target branch could not be determined. Specify --target-branch.
+
+  - var.set:
+      sourceRefName: "${'refs/heads/'+cli['branch-name']}"
+      targetRefName: "${targetBranch.startsWith('refs/')?targetBranch:'refs/heads/'+targetBranch}"
+
+  - rest.target:
+      ado:
+        baseUrl: "${#ado.env.organization.replaceAll('/+$','')}"
+        headers:
+          Authorization: "Bearer ${cli['ado-token']}"
+          'Content-Type': 'application/json'
+
+  # Same steps as the built-in push-remediations action, with an optional build check.
+  - var.set:
+      snapshot: ${#git.status(cli['source-dir'])}
+
+  - run.fcli:
+      APPLY_REMEDIATIONS:
+        cmd: fod aviator apply-remediations "--rel=${cli.release}" "--source-dir=${cli['source-dir']}" "--progress=none"
+        status.check: true
+
+  - var.set:
+      commitSha: "${#git.commitChangesSince(cli['source-dir'], snapshot, cli['branch-name'], 'fix: apply automated fixes [generated by fcli aviator]', 'fcli-aviator[bot]', 'fcli-aviator@opentext.com')}"
+    on.fail:
+      - throw:
+          msg: Failed to commit Aviator remediations
+          cause: ${lastException}
+
+  - if: "${#isBlank(commitSha)}"
+    do:
+      - log.info: No remediation changes were applied; skipping pull request creation.
+      - exit: 0
+
+  # Without --package-extra-opts, the package action reads PACKAGE_EXTRA_OPTS itself,
+  # which preserves quoted values that a nested fcli command line can't pass.
+  - if: "${cli['verify-build']}"
+    do:
+      - var.set:
+          remediationBuildFailed: false
+      - run.fcli:
+          VERIFY_REMEDIATION_BUILD:
+            cmd: >-
+              fod action run package --use-package= "--source-dir=${cli['source-dir']}" "--rel=${cli.release}"
+              "--output=${#env('AGENT_TEMPDIRECTORY')?:'.'}/aviator-remediation-build.zip" "--progress=none"
+              ${#opt('--extra-opts', cli['package-extra-opts'])}
+            status.check: false
+            on.fail:
+              - var.set:
+                  remediationBuildFailed: true
+                  VERIFY_REMEDIATION_BUILD.exitCode: 0
+
+      - if: "${remediationBuildFailed}"
+        do:
+          - log.info: "##vso[task.logissue type=warning]Aviator remediation packaging failed; skipped the remediation pull request. See the 'Run Fortify scan' log."
+          - exit: 0
+
+  - var.set:
+      pushedRef: ${#git.push(cli['source-dir'], cli['branch-name'])}
+    on.fail:
+      - throw:
+          msg: "Failed to push branch '${cli['branch-name']}': ${lastException.pojo.cause?.message ?: lastException.message}"
+          cause: ${lastException}
+
+  - var.set:
+      prRequestBody: {fmt: prRequestBody}
+
+  # Previous direct REST implementation, retained for reference:
+  # - rest.call:
+  #     createPR:
+  #       method: POST
+  #       uri: "/${#urlEncode(cli.project)}/_apis/git/repositories/${#urlEncode(cli['repository-id'])}/pullrequests"
+  #       target: ado
+  #       query:
+  #         'api-version': '7.1'
+  #       body: ${prRequestBody}
+  - var.set:
+      createPR: ${#ado.projectFromTarget('ado', cli.project).createPullRequest(cli['repository-id'], prRequestBody)}
+    on.fail:
+      - throw:
+          msg: "Failed to create Azure DevOps pull request from '${sourceRefName}' to '${targetRefName}'"
+          cause: ${lastException}
+
+  - if: "${createPR.pullRequestId==null}"
+    throw: Azure DevOps pull request creation did not return a pull request ID.
+  - var.set:
+      prWebUrl: "${#ado.env.organization.replaceAll('/+$','')}/${#urlEncode(cli.project)}/_git/${#urlEncode(createPR.repository?.name?:cli['repository-id'])}/pullrequest/${createPR.pullRequestId}"
+  - log.info: "Created Azure DevOps pull request ${createPR.pullRequestId}: ${prWebUrl}"
+  # publish-fcli-summary.js reads these short lines to show the PR on the pipeline run;
+  # fcli wraps long log lines, so keep each value on its own line.
+  - log.info: "Aviator remediation pull request: ${createPR.pullRequestId}"
+  - log.info: "Aviator remediation branch: ${cli['branch-name']}"
+  - log.info: "Aviator remediation target: ${targetRefName.replaceFirst('^refs/heads/','')}"
+
+formatters:
+  prRequestBody:
+    sourceRefName: ${sourceRefName}
+    targetRefName: ${targetRefName}
+    title: ${cli.title}
+    description: ${cli.body}

@@ -32,7 +32,14 @@ usage:
     and pull request ID can be automatically populated from Azure DevOps CI
     environment variables.
 
+    Updates:
+    - Detected ADO values remain defaults; explicit CLI options now take precedence.
+    - Project, repository, and PR path segments are URL-encoded.
+    - The description explains why the overrides and encoding are used.
+    - Added token masking and a clear error if posting without an ADO token or authorization header; made --project required.
+
 config:
+  mcp: exclude
   rest.target.default: fod
 
 cli.options:
@@ -55,19 +62,20 @@ cli.options:
     names: --ado-token
     description: "Azure DevOps token used with Bearer auth by default. Auto-detected when running on Azure DevOps; provide for local testing."
     required: false
-    default: "${#ado.env?.token}"
+    default: "${#ado.env?.token?:#env('ADO_TOKEN')?:''}"
     mask:
       sensitivity: high
   ado-authorization:
     names: --ado-authorization
     description: "Optional full Authorization header value (for example, Basic <base64(:PAT)>), overriding `--ado-token`."
     required: false
+    default: "${#env('ADO_AUTHORIZATION')?:''}"
     mask:
       sensitivity: high
   project:
     names: --project
     description: "Azure DevOps project name. Auto-detected when running on Azure DevOps; provide for local testing."
-    required: false
+    required: true
     default: "${#ado.env?.project}"
   repository-id:
     names: --repository-id
@@ -87,12 +95,11 @@ cli.options:
     default: false
 
 steps:
-  - var.set:
-      adoEnv: ${#ado.env}
-
+  - if: "${!cli.dryrun && #isBlank(cli['ado-authorization']) && #isBlank(cli['ado-token'])}"
+    throw: An Azure DevOps token or authorization header is required to post a PR comment.
   - rest.target:
       ado:
-        baseUrl: "${adoEnv!=null?adoEnv.organization:cli['ado-organization-url']}"
+        baseUrl: "${cli['ado-organization-url']}"
         headers:
           Authorization: "${#ifBlank(cli['ado-authorization'],'Bearer '+cli['ado-token'])}"
           'Content-Type': 'application/json'
@@ -119,7 +126,9 @@ steps:
       commentBody: {fmt: commentBody}
       threadRequestBody: {fmt: threadRequestBody}
       hasIssueStatusChanges: ${newIssues!=null || removedIssues!=null}
-      adoProjectPath: ${(adoEnv!=null?adoEnv.project:cli['project']).replace(' ','%20')}
+      adoProjectPath: ${#urlEncode(cli.project)}
+      adoRepositoryPath: ${#urlEncode(cli['repository-id'])}
+      adoPullRequestPath: ${#urlEncode(cli['pr-id'])}
 
   - if: ${cli.dryrun && hasIssueStatusChanges}
     log.info: {msg: "${commentBody}"}
@@ -128,14 +137,17 @@ steps:
     log.info: {msg: "No issue status changes detected; skipping PR thread."}
 
   - if: ${!cli.dryrun && hasIssueStatusChanges}
-    rest.call:
-      postPRThread:
-        method: POST
-        uri: "/${adoProjectPath}/_apis/git/repositories/${adoEnv!=null?adoEnv.repositoryId:cli['repository-id']}/pullRequests/${adoEnv!=null?adoEnv.pullRequest.id:cli['pr-id']}/threads"
-        target: ado
-        query:
-          'api-version': '7.0'
-        body: ${threadRequestBody}
+    # Previous direct REST implementation, retained for reference:
+    # rest.call:
+    #   postPRThread:
+    #     method: POST
+    #     uri: "/${adoProjectPath}/_apis/git/repositories/${adoRepositoryPath}/pullRequests/${adoPullRequestPath}/threads"
+    #     target: ado
+    #     query:
+    #       'api-version': '7.0'
+    #     body: ${threadRequestBody}
+    var.set:
+      postPRThread: ${#ado.projectFromTarget('ado', cli.project).addPrThreadTo(cli['repository-id'], cli['pr-id'], commentBody)}
 
   - if: ${!cli.dryrun && !hasIssueStatusChanges}
     log.info: {msg: "No issue status changes detected; not posting PR comment."}

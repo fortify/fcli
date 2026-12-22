@@ -53,15 +53,32 @@ public class ActionAdoProject {
             returns="Created thread object")
     public ObjectNode addPrThread(
             @SpelFunctionParam(name="comment", desc="comment text") String comment) {
-        if (!env.pullRequest().active()) {
+        if (env == null || !env.pullRequest().active()) {
             throw new FcliSimpleException("Not running in pull request context. Build.SourceBranch does not indicate a PR.");
         }
         return project.createPullRequestThread(requireRepositoryId("addPrThread"), 
                                                env.pullRequest().id(), comment);
     }
+
+    @SpelFunction(cat=ci, desc="(PREVIEW) Adds a comment thread to the specified Azure DevOps pull request. With #ado.projectFromTarget(), uses the URL and credentials configured by the action's rest.target and does not require a CI environment.",
+            returns="Created thread object")
+    public ObjectNode addPrThreadTo(
+            @SpelFunctionParam(name="repositoryId", desc="repository ID or name") String repositoryId,
+            @SpelFunctionParam(name="pullRequestId", desc="pull request ID") String pullRequestId,
+            @SpelFunctionParam(name="comment", desc="comment text") String comment) {
+        return project.createPullRequestThread(repositoryId, pullRequestId, comment);
+    }
+
+    @SpelFunction(cat=ci, desc="(PREVIEW) Creates an Azure DevOps pull request in the specified repository. With #ado.projectFromTarget(), uses the URL and credentials configured by the action's rest.target.",
+            returns="Created pull request object")
+    public ObjectNode createPullRequest(
+            @SpelFunctionParam(name="repositoryId", desc="repository ID or name") String repositoryId,
+            @SpelFunctionParam(name="body", desc="Azure DevOps pull request creation body") ObjectNode body) {
+        return project.createPullRequest(repositoryId, body);
+    }
     
     private String requireBuildId(String operation) {
-        var buildId = env.buildId();
+        var buildId = env == null ? null : env.buildId();
         if (StringUtils.isBlank(buildId)) {
             throw new FcliSimpleException(
                 "Operation '" + operation + "' requires Build.BuildId to be available in the environment.");

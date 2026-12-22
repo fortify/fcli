@@ -18,11 +18,13 @@ import org.apache.commons.lang3.StringUtils;
 
 import com.formkiq.graalvm.annotations.Reflectable;
 import com.fortify.cli.common.action.runner.ActionRunnerContextLocal;
+import com.fortify.cli.common.ci.ado.AdoProject;
 import com.fortify.cli.common.ci.ado.AdoRestHelper;
 import com.fortify.cli.common.ci.ado.AdoUnirestInstanceSupplier;
 import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.spel.fn.descriptor.annotation.RenderSubFunctionsMode;
 import com.fortify.cli.common.spel.fn.descriptor.annotation.SpelFunction;
+import com.fortify.cli.common.spel.fn.descriptor.annotation.SpelFunctionParam;
 import com.fortify.cli.common.spel.fn.descriptor.annotation.SpelFunctionPrefix;
 
 /**
@@ -88,6 +90,18 @@ public class ActionAdoSpelFunctions extends ActionAdoCiInfoSpelFunctions {
             ), 
             env
         );
+    }
+
+    @SpelFunction(cat=ci, desc="(PREVIEW) Returns an Azure DevOps project client using an explicitly configured action REST target. Use the target's rest.target entry to configure the Azure DevOps organization URL and Authorization header.",
+            returns="ADO project client for the specified project",
+            renderSubFunctions=RenderSubFunctionsMode.INLINE)
+    public ActionAdoProject projectFromTarget(
+            @SpelFunctionParam(name="target", desc="name of the configured Azure DevOps rest.target") String target,
+            @SpelFunctionParam(name="project", desc="Azure DevOps project name or ID") String project) {
+        if (StringUtils.isBlank(target)) {
+            throw new FcliSimpleException("An Azure DevOps REST target name is required.");
+        }
+        return new ActionAdoProject(new AdoProject(ctx.getRequestHelper(target).getUnirestInstance(), project), env);
     }
     
     /**

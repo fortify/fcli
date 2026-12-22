@@ -240,6 +240,10 @@ class DetectEnvSpec extends FcliBaseSpec {
                 it.any { it.contains("prId: 456") }
                 it.any { it.contains("prTarget: main") }
                 it.any { it.contains("prTerminology: Pull Request") }
+                it.any { it.contains("fod_prCommentAction: ado-pr-comment") }
+                it.any { it.contains("ssc_prCommentAction: ado-pr-comment") }
+                it.any { it.contains("fod_aviatorRemediationsAction: ado-remediations-pr") }
+                it.any { it.contains("ssc_aviatorRemediationsAction: ado-remediations-pr") }
             }
     }
     
