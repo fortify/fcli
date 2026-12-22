@@ -20,6 +20,8 @@ import com.fortify.cli.common.cli.mixin.CommonOptionMixins;
 import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.http.ssl.truststore.helper.TrustStoreConfigDescriptor;
 import com.fortify.cli.common.http.ssl.truststore.helper.TrustStoreConfigHelper;
+import com.fortify.cli.common.log.LogSensitivityLevel;
+import com.fortify.cli.common.log.MaskValue;
 import com.fortify.cli.common.output.cli.cmd.AbstractOutputCommand;
 import com.fortify.cli.common.output.cli.cmd.IJsonNodeSupplier;
 import com.fortify.cli.common.output.cli.mixin.OutputHelperMixins;
@@ -38,6 +40,7 @@ public class TrustStoreSetCommand extends AbstractOutputCommand implements IJson
     
     @Mixin CommonOptionMixins.RequiredFile fileMixin;
     
+    @MaskValue(sensitivity = LogSensitivityLevel.high, description = "TRUSTSTORE PASSWORD")
     @Option(names = {"-p", "--password"})
     private String trustStorePassword;
     

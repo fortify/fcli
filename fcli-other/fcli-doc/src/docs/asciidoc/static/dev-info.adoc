@@ -12,6 +12,8 @@ As both `dev/v3.x` and `rel/v3.x` only move forward through these workflows, the
 
 Changes are never merged into the `rel/v3.x` branch directly; the PR merge workflow only merges PRs targeting `dev/v3.x`. If an urgent bug fix needs to be released while `dev/v3.x` contains unreleased features that aren't ready for release yet, an admin needs to handle this manually, for example by temporarily reverting those features on `dev/v3.x`.
 
+The older `dev/v2.x`, `rel/v2.x` and `rel/v1.x` branches are archived and read-only; active development and releases use the v3 branches above. Their workflow definitions have been removed, and an active ruleset blocks all updates, including PR merges. An administrator would need to disable the ruleset before updating one of these branches. The prior branch contents are preserved by the `v2.12.3` and `v1.3.3` release tags.
+
 Apart from the branches listed above, there's also a `gh-pages` branch that is used to publish documentation to https://fortify.github.io/fcli. Most of the files in this branch are either static or automatically generated during fcli builds, so other than changing documentation structure or performing cleanup (like removing documentation for outdated fcli versions), in general this branch shouldn't be touched.
 
 == Certificate Distrust Policy

@@ -7,6 +7,11 @@ on:
         description: 'Required "Build and release" workflow run id (see id in browser URL for selected run) from which to get artifacts to be tested'
         required: true
         type: number
+      nativePlatforms:
+        description: 'Comma-separated native platforms to test (linux, linux-arm64, mac, windows)'
+        required: true
+        default: 'linux,linux-arm64,mac,windows'
+        type: string
 
 permissions:
   contents: read
@@ -41,6 +46,19 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN_ID: ${{ inputs.runId }}
 
+      - name: Validate native platforms
+        shell: bash
+        run: |
+          IFS=',' read -r -a platforms <<< "${NATIVE_PLATFORMS}"
+          for platform in "${platforms[@]}"; do
+            case "${platform}" in
+              linux|linux-arm64|mac|windows) ;;
+              *) echo "Unsupported native platform: ${platform}" >&2; exit 1 ;;
+            esac
+          done
+        env:
+          NATIVE_PLATFORMS: ${{ inputs.nativePlatforms }}
+
       - name: Set pending functional-tests status
         run: |
           gh api "repos/${GITHUB_REPOSITORY}/statuses/${SHA}" -f state=pending -f context=functional-tests \
@@ -59,25 +77,33 @@ jobs:
         type: [jar, native]
         include:
           - os: ubuntu-latest
+            platform: linux
             native_artifact: fcli-linux
           - os: ubuntu-24.04-arm
+            platform: linux-arm64
             native_artifact: fcli-linux-arm64
           - os: windows-latest
+            platform: windows
             native_artifact: fcli-windows
           - os: macos-latest
+            platform: mac
             native_artifact: fcli-mac
     
     runs-on: ${{ matrix.os }}
+    env:
+      SKIP_NATIVE: ${{ matrix.type == 'native' && !contains(format(',{0},', inputs.nativePlatforms), format(',{0},', matrix.platform)) }}
 
     steps:
       # Java is required for running the functional tests
       - name: Setup Java
+        if: env.SKIP_NATIVE != 'true'
         uses: fortify/shared-github/actions/3rdparty/actions/setup-java/v5@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           distribution: 'temurin'
           java-version: '17'
 
       - name: Download release artifact
+        if: env.SKIP_NATIVE != 'true'
         uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           run-id: ${{ inputs.runId }}
@@ -86,6 +112,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download fcli-ftest.jar
+        if: env.SKIP_NATIVE != 'true'
         uses: fortify/shared-github/actions/3rdparty/actions/download-artifact/v8@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           run-id: ${{ inputs.runId }}
@@ -94,6 +121,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           
       - name: Run Tests
+        if: env.SKIP_NATIVE != 'true'
         shell: bash
         run: |
           find ./artifacts -type f -exec mv {} . \;
@@ -112,12 +140,12 @@ jobs:
           NATIVE_ARTIFACT: ${{ matrix.native_artifact }}
             
       - name: Rename test log
-        if: always()
+        if: always() && env.SKIP_NATIVE != 'true'
         shell: bash
         run: mv test.log "test-${{ matrix.os }}-${{ matrix.type }}.log"
 
       - name: Publish known-flaky test failures
-        if: always() && hashFiles('known-flaky.txt') != ''
+        if: always() && env.SKIP_NATIVE != 'true' && hashFiles('known-flaky.txt') != ''
         uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           name: known-flaky-${{ matrix.os }}-${{ matrix.type }}
@@ -125,7 +153,7 @@ jobs:
           retention-days: 7
         
       - name: Publish test logs
-        if: failure()
+        if: failure() && env.SKIP_NATIVE != 'true'
         uses: fortify/shared-github/actions/3rdparty/actions/upload-artifact/v7@90fe3e2f613a5ed8f030e5ab117ba58ce847e133
         with:
           name: test-log-${{ matrix.os }}-${{ matrix.type }}

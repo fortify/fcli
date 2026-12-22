@@ -23,6 +23,8 @@ import org.apache.commons.lang3.StringUtils;
 
 import com.fortify.cli.common.crypto.helper.SignatureHelper;
 import com.fortify.cli.common.exception.FcliSimpleException;
+import com.fortify.cli.common.log.LogSensitivityLevel;
+import com.fortify.cli.common.log.MaskValue;
 import com.fortify.cli.common.output.cli.mixin.OutputHelperMixins;
 import com.fortify.cli.common.rest.unirest.UnirestHelper;
 import com.fortify.cli.common.tool.definitions.helper.ToolDefinitionArtifactDescriptor;
@@ -47,6 +49,7 @@ import picocli.CommandLine.Option;
 @Command(name = OutputHelperMixins.Install.CMD_NAME)
 public class ToolSCClientInstallCommand extends AbstractToolInstallCommand {
     @Getter @Mixin private OutputHelperMixins.Install outputHelper;
+    @MaskValue(sensitivity = LogSensitivityLevel.high, description = "SC CLIENT AUTH TOKEN")
     @Option(names= {"-t", "--client-auth-token"}) private String clientAuthToken; 
     @Option(names= {"--with-jre"}, negatable = true) private Boolean withJre;
     @Option(names= {"--jre-platform"}) private String jrePlatform;
@@ -174,9 +177,9 @@ public class ToolSCClientInstallCommand extends AbstractToolInstallCommand {
             Files.createDirectories(targetPath);
             var artifactName = jreArtifactDescriptor.getName();
             if (artifactName.endsWith("gz") || artifactName.endsWith(".tar.gz")) {
-                FileUtils.extractTarGZ(downloadedFile, FileUtils.defaultExtractPathResolver(targetPath, this::rewriteExtractSourcePath));
+                FileUtils.extractTarGZ(downloadedFile, targetPath, this::rewriteExtractSourcePath);
             } else if (artifactName.endsWith("zip")) {
-                FileUtils.extractZip(downloadedFile, FileUtils.defaultExtractPathResolver(targetPath, this::rewriteExtractSourcePath)); 
+                FileUtils.extractZip(downloadedFile, targetPath, this::rewriteExtractSourcePath);
             }
             downloadedFile.delete();
         }

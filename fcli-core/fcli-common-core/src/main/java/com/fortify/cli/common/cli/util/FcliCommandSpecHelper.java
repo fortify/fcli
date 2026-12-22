@@ -14,6 +14,7 @@ package com.fortify.cli.common.cli.util;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.AccessibleObject;
+import java.lang.reflect.Field;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
@@ -25,9 +26,11 @@ import java.util.stream.Stream;
 
 import org.apache.commons.lang3.StringUtils;
 
+import com.fortify.cli.common.cli.mixin.CommonOptionMixins.AbstractTextResolverMixin;
 import com.fortify.cli.common.exception.FcliBugException;
 import com.fortify.cli.common.log.LogSensitivityLevel;
 import com.fortify.cli.common.log.MaskValue;
+import com.fortify.cli.common.log.MaskValueDescriptor;
 import com.fortify.cli.common.mcp.MCPExclude;
 import com.fortify.cli.common.mcp.MCPInclude;
 import com.fortify.cli.common.output.cli.cmd.IOutputHelperSupplier;
@@ -250,6 +253,26 @@ public class FcliCommandSpecHelper {
     public static final boolean isSensitive(ArgSpec as) {
         return (as.interactive() && !as.echo()) 
             || ReflectionHelper.getAnnotationValue(as.userObject(), MaskValue.class, MaskValue::sensitivity, ()->null)==LogSensitivityLevel.high;
+    }
+    
+    /**
+     * @return {@link MaskValueDescriptor} based on the {@link MaskValue} annotation on the given option or 
+     *         positional parameter, or on the declaring {@link AbstractTextResolverMixin} class for text resolver
+     *         sources. Non-echoed interactive arguments are always considered sensitive. Returns null if the
+     *         given argument doesn't need to be masked.
+     */
+    public static final MaskValueDescriptor getMaskValueDescriptor(ArgSpec as) {
+        var annotation = getAnnotation(as, MaskValue.class);
+        if ( annotation==null && isTextResolverSource(as) ) {
+            annotation = ((Field)as.userObject()).getDeclaringClass().getAnnotation(MaskValue.class);
+        }
+        if ( annotation!=null ) { return MaskValueDescriptor.of(annotation); }
+        return as.interactive() && !as.echo() ? new MaskValueDescriptor(LogSensitivityLevel.high, "SENSITIVE VALUE") : null;
+    }
+    
+    /** @return true if the given argument represents an {@link AbstractTextResolverMixin} text source */
+    public static final boolean isTextResolverSource(ArgSpec as) {
+        return as.userObject() instanceof Field field && AbstractTextResolverMixin.class.isAssignableFrom(field.getDeclaringClass());
     }
     
     /**

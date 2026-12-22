@@ -235,5 +235,60 @@ sources:
   #    #env("MYCOMPANY_AZURE_DEVOPS_TOKEN")
   #  organizations:
   #  - name: org1
-                                    
+
+  # Optionally configure one or more Bitbucket Data Center (formerly Bitbucket
+  # Server/Stash) sources. Bitbucket Cloud is not supported by this source type.
+  #bitbucket:
+    # Required Bitbucket Data Center base URL, including context path if 
+    # applicable. Note that this should not include the '/rest/api' path.
+  #- baseUrl: https://bitbucket.mycompany.com
+    # Optional token expression to authenticate with the given Bitbucket instance.
+    # See GitHub comments above for different ways to retrieve the token value.
+    # By default, the token is sent as a bearer token. Token requirements:
+    # - Personal HTTP access token (recommended): requires 'Project read'
+    #   permission. The NCD report will include all projects (or the configured
+    #   projects) that the token owner has access to.
+    # - Project HTTP access token: requires 'Project read' permission. Such tokens
+    #   only provide access to the project for which they were created, so that
+    #   project key should be explicitly configured under 'projects' below.
+    # - Repository HTTP access tokens are not supported, as these don't allow
+    #   for listing project repositories ('Project read' permission is required
+    #   for listing project repositories, and 'Project view' permission for
+    #   listing projects).
+    # If not specified, only projects and repositories that allow anonymous
+    # access will be loaded.
+  #  tokenExpression: >
+  #    #env("BITBUCKET_TOKEN")
+    # Optional username expression. If specified, basic authentication will be
+    # used, with the value of tokenExpression as the password. Note that recent
+    # Bitbucket versions may have basic authentication disabled by default; using
+    # an HTTP access token without username is the recommended approach.
+  #  usernameExpression: >
+  #    #env("BITBUCKET_USERNAME")
+  
+    # Optionally override the global includeForks setting for this 
+    # Bitbucket instance.
+    # includeForks: true 
     
+    # Optional repository include expression, evaluated on the repository JSON 
+    # representation as returned by Bitbucket, for example:
+    # - Include only repositories for which the name doesn't contain 'test':
+    #   !(name matches "(?i).*test.*")
+    # - Include only repositories with specific slugs:
+    #   slug matches "repo1|repo2"
+    # repositoryIncludeExpression: > 
+    #   !(name matches "(?i).*test.*")
+    
+    # Optionally configure one or more Bitbucket projects to be processed. If no
+    # projects are configured, all projects accessible by the configured token 
+    # will be processed. Personal repositories can be included by specifying
+    # '~username' as project key.
+  #  projects:
+      # Required project key
+  #  - key: PROJ1
+      # Optionally override the includeForks and repositoryIncludeExpression 
+      # settings for this project
+      # includeForks: false
+      # repositoryIncludeExpression: > 
+      #   slug matches "repo1|repo2"
+  #  - key: ~jdoe

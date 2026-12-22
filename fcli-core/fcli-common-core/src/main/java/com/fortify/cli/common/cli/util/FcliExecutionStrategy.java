@@ -13,12 +13,13 @@
 package com.fortify.cli.common.cli.util;
 
 import java.lang.reflect.Field;
+import java.util.stream.Stream;
 
+import com.fortify.cli.common.cli.mixin.CommonOptionMixins.AbstractTextResolverMixin;
 import com.fortify.cli.common.cli.mixin.ICommandAware;
 import com.fortify.cli.common.exception.FcliBugException;
 import com.fortify.cli.common.log.LogMaskHelper;
 import com.fortify.cli.common.log.LogMaskSource;
-import com.fortify.cli.common.log.LogMessageType;
 import com.fortify.cli.common.log.MaskValue;
 import com.fortify.cli.common.util.FcliBuildProperties;
 import com.fortify.cli.common.util.FcliDockerHelper;
@@ -27,6 +28,7 @@ import com.fortify.cli.common.util.JavaHelper;
 import lombok.extern.slf4j.Slf4j;
 import picocli.CommandLine;
 import picocli.CommandLine.IExecutionStrategy;
+import picocli.CommandLine.Model.ArgSpec;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.ParseResult;
 
@@ -150,30 +152,25 @@ public final class FcliExecutionStrategy implements IExecutionStrategy {
 
     private static void logVersionAndArgs(CommandSpec commandSpec) {
         log.info("fcli version: {} ", FcliBuildProperties.INSTANCE.getFcliBuildInfo());
-        var args = commandSpec.commandLine().getParseResult().expandedArgs().toString();
-        var maskedArgs = LogMaskHelper.INSTANCE.mask(LogMessageType.FCLI, args);
-        log.info("fcli arguments: {} {} ", commandSpec.qualifiedName(), maskedArgs.replaceAll("\\R", " "));
+        // Values are masked explicitly based on MaskValue annotations, as action-defined masks haven't been registered yet
+        log.info("fcli arguments: {}", FcliArgsLogHelper.getLoggableArgs(commandSpec));
         log.debug("Running in Docker container: {}", FcliDockerHelper.isRunningInContainer());
     }
 
     private static void registerLogMasks(CommandSpec commandSpec) {
-        for ( var option : commandSpec.options() ) {
-            var value = option.getValue();
-            if ( value!=null ) {
-                JavaHelper.as(option.userObject(), Field.class)
-                    .ifPresent(field->registerLogMask(field, value));
-            }
-        }
-        for ( var positionalParameter : commandSpec.positionalParameters() ) {
-            var value = positionalParameter.getValue();
-            if ( value!=null ) {
-                JavaHelper.as(positionalParameter.userObject(), Field.class)
-                    .ifPresent(field->registerLogMask(field, value));
-            }
-        }
+        Stream.concat(commandSpec.options().stream(), commandSpec.positionalParameters().stream())
+            .forEach(FcliExecutionStrategy::registerLogMask);
     }
 
-    private static void registerLogMask(Field field, Object value) {
-        LogMaskHelper.INSTANCE.registerValue(field.getAnnotation(MaskValue.class), LogMaskSource.CLI_OPTION, value);
+    private static void registerLogMask(ArgSpec argSpec) {
+        var value = argSpec.getValue();
+        if ( value==null ) { return; }
+        JavaHelper.as(argSpec.userObject(), Field.class)
+            .ifPresent(field->LogMaskHelper.INSTANCE.registerValue(field.getAnnotation(MaskValue.class), LogMaskSource.CLI_OPTION, value));
+        if ( FcliCommandSpecHelper.isTextResolverSource(argSpec) ) {
+            // Other text sources are masked once resolved, but string: values may be logged before that
+            var maskDescriptor = FcliCommandSpecHelper.getMaskValueDescriptor(argSpec);
+            AbstractTextResolverMixin.registerTextSourceLogMask(maskDescriptor, value.toString());
+        }
     }
 }

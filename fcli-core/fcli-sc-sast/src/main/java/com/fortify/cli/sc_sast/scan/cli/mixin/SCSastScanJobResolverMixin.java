@@ -18,6 +18,8 @@ import java.util.stream.Stream;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fortify.cli.common.cli.util.EnvSuffix;
+import com.fortify.cli.common.util.DisableTest;
+import com.fortify.cli.common.util.DisableTest.TestType;
 import com.fortify.cli.sc_sast.scan.helper.SCSastScanJobDescriptor;
 import com.fortify.cli.sc_sast.scan.helper.SCSastScanJobHelper;
 import com.fortify.cli.sc_sast.scan.helper.SCSastScanJobHelper.StatusEndpointVersion;
@@ -60,6 +62,7 @@ public class SCSastScanJobResolverMixin {
     }
     
     public static class PositionalParameter extends AbstractSCSastScanJobResolverMixin {
+        @DisableTest(TestType.ARG_MASK_VALUE) // Identifier, not a secret
         @EnvSuffix("JOB_TOKEN") @Parameters(index = "0", arity = "1", paramLabel="scan-job-token", descriptionKey = "fcli.sc-sast.scan-job.resolver.jobToken")
         @Getter private String scanJobToken;
     }
