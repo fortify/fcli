@@ -403,8 +403,11 @@ jobs:
   ftest:
     name: Trigger functional tests
     needs: [build, native, combine-artifacts]
-    # GITHUB_TOKEN is read-only for PRs from forks, so we can't trigger functional tests for those
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # GITHUB_TOKEN is read-only for PRs from forks, so we can't trigger functional tests for those.
+    # Explicit result check is needed, as implicit success() fails if native-release was skipped.
+    if: >-
+      !cancelled() && needs.combine-artifacts.result == 'success'
+      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     permissions:
       actions: write
