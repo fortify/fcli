@@ -52,7 +52,9 @@ public final class FcliArgsLogHelper {
         parseResult.matchedPositionals().stream().distinct().forEach(p->addValues(result, null, p));
         var unmatched = parseResult.unmatched();
         if ( !unmatched.isEmpty() ) {
-            result.add(getMaskedValue(getUnmatchedMaskValueDescriptor(commandSpec), String.join(" ", unmatched)));
+            var unmatchedValue = String.join(" ", unmatched);
+            var maskedValue = getMaskedValue(getUnmatchedMaskValueDescriptor(commandSpec), unmatchedValue);
+            result.add(formatValue(unmatchedValue, maskedValue));
         }
         return String.join(" ", result);
     }
@@ -72,9 +74,21 @@ public final class FcliArgsLogHelper {
             var maskedValue = isTextResolverSource
                     ? AbstractTextResolverMixin.getMaskedTextSource(maskDescriptor, value)
                     : getMaskedValue(maskDescriptor, value);
-            var loggableValue = needsQuotes(value) ? "'"+maskedValue+"'" : maskedValue;
+            var loggableValue = formatValue(value, maskedValue);
             result.add(optionName==null ? loggableValue : optionName+"="+loggableValue);
         }
+    }
+
+    /**
+     * Formats a value for the single-line command argument log. Values are quoted only when
+     * necessary, and use JSON-style escaping so embedded quotes and control characters are
+     * unambiguous. The original value determines whether quoting is needed, while the displayed
+     * value is also checked so multi-word mask placeholders remain unambiguous.
+     */
+    public static String formatValue(String originalValue, String displayedValue) {
+        return needsQuotes(originalValue) || needsQuotes(displayedValue)
+                ? "\""+escape(displayedValue)+"\""
+                : displayedValue;
     }
     
     private static String getMaskedValue(MaskValueDescriptor maskDescriptor, String value) {
@@ -82,7 +96,34 @@ public final class FcliArgsLogHelper {
     }
     
     private static boolean needsQuotes(String value) {
-        return value.isEmpty() || value.chars().anyMatch(Character::isWhitespace);
+        return value.isEmpty() || value.chars().anyMatch(c ->
+                Character.isWhitespace(c) || Character.isSpaceChar(c) || Character.isISOControl(c) || c=='"' || c=='\\');
+    }
+
+    private static String escape(String value) {
+        var result = new StringBuilder(value.length());
+        for ( var c : value.toCharArray() ) {
+            switch ( c ) {
+                case '"' -> result.append("\\\"");
+                case '\\' -> result.append("\\\\");
+                case '\b' -> result.append("\\b");
+                case '\f' -> result.append("\\f");
+                case '\n' -> result.append("\\n");
+                case '\r' -> result.append("\\r");
+                case '\t' -> result.append("\\t");
+                default -> {
+                    if ( Character.isISOControl(c) || c=='\u2028' || c=='\u2029' ) {
+                        result.append("\\u");
+                        for ( var shift = 12; shift>=0; shift-=4 ) {
+                            result.append(Character.forDigit((c >> shift) & 0xf, 16));
+                        }
+                    } else {
+                        result.append(c);
+                    }
+                }
+            }
+        }
+        return result.toString();
     }
 
     private static MaskValueDescriptor getUnmatchedMaskValueDescriptor(CommandSpec commandSpec) {

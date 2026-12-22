@@ -36,6 +36,7 @@ import com.fortify.cli.common.action.model.Action;
 import com.fortify.cli.common.action.model.ActionCliOption;
 import com.fortify.cli.common.action.model.FcliActionValidationException;
 import com.fortify.cli.common.action.runner.ActionRunnerConfig;
+import com.fortify.cli.common.cli.util.FcliArgsLogHelper;
 import com.fortify.cli.common.cli.util.SimpleOptionsParser;
 import com.fortify.cli.common.cli.util.SimpleOptionsParser.IOptionDescriptor;
 import com.fortify.cli.common.cli.util.SimpleOptionsParser.OptionDescriptor;
@@ -116,7 +117,7 @@ public final class ActionCliOptionsProcessor {
         LogMaskHelper.INSTANCE.registerValue(maskDescriptor, LogMaskSource.CLI_OPTION, value);
         if ( StringUtils.isNotBlank(value) ) {
             var maskedValue = LogMaskHelper.INSTANCE.getMaskedValue(maskDescriptor, LogMaskSource.CLI_OPTION, value);
-            loggableArgs.add(getLongestName(option)+"="+maskedValue);
+            loggableArgs.add(getLongestName(option)+"="+FcliArgsLogHelper.formatValue(value, maskedValue));
         }
         optionValues.set(option.getKey(), convertOptionValue(value, option, optionValues));
     }

@@ -55,12 +55,13 @@ class ActionCliOptionsProcessorTest {
         appender.start();
         logger.addAppender(appender);
         try {
-            processor.parseOptionValues(new String[] {"-u", "someUser", "-t", "actionTokenSecret12345"});
+            processor.parseOptionValues(new String[] {"-u", "it's \"quoted\"", "-t", "actionTokenSecret12345"});
             var actionArgsLog = appender.list.stream()
                     .map(ILoggingEvent::getFormattedMessage)
                     .filter(message -> message.startsWith("Action arguments:"))
                     .findFirst().orElseThrow();
-            assertEquals("Action arguments: --user=someUser --token=<REDACTED TOKEN (CLI_OPTION)>", actionArgsLog);
+            assertEquals("Action arguments: --user=\"it's \\\"quoted\\\"\" --token=\"<REDACTED TOKEN (CLI_OPTION)>\"",
+                    actionArgsLog);
         } finally {
             logger.detachAppender(appender);
             appender.stop();

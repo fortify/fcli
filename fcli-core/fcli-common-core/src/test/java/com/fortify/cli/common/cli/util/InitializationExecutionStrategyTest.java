@@ -138,8 +138,8 @@ class InitializationExecutionStrategyTest {
     void strategyLogsArgumentsWithMaskedValues() {
         var argumentLog = executeAndGetArgumentLog(new DummyActionArgsCommand(), 
                 "--opt", "plain value", "--flag", "--secret", "startupOptionSecret12345", "--ado-token", "startupActionSecret12345");
-        assertEquals("fcli arguments: dummy-action-args --opt='plain value' --flag --secret=<REDACTED TEST SECRET (CLI_OPTION)> "
-                + "<REDACTED ACTION ARGUMENTS (CLI_OPTION)>", argumentLog);
+        assertEquals("fcli arguments: dummy-action-args --opt=\"plain value\" --flag --secret=\"<REDACTED TEST SECRET (CLI_OPTION)>\" "
+                + "\"<REDACTED ACTION ARGUMENTS (CLI_OPTION)>\"", argumentLog);
     }
 
     @Test
@@ -155,22 +155,23 @@ class InitializationExecutionStrategyTest {
     void strategyMasksTextResolverStringSources() {
         DummyActionArgsCommand.maskedTextSourceObservedInCall = null;
         var argumentLog = executeAndGetArgumentLog(new DummyActionArgsCommand(), "--token", "string:textSourceSecret12345");
-        assertEquals("fcli arguments: dummy-action-args --token=string:<REDACTED TEST TOKEN (CLI_OPTION)>", argumentLog);
+        assertEquals("fcli arguments: dummy-action-args --token=\"string:<REDACTED TEST TOKEN (CLI_OPTION)>\"", argumentLog);
         assertEquals("token <REDACTED TEST TOKEN (CLI_OPTION)>", DummyActionArgsCommand.maskedTextSourceObservedInCall);
     }
 
     @Test
     void strategyLogsTextResolverReferencesButMasksUrlCredentials() {
-        assertEquals("fcli arguments: dummy-action-args --token=env:MY_TOKEN", 
+        assertEquals("fcli arguments: dummy-action-args --token=env:MY_TOKEN",
                 executeAndGetArgumentLog(new DummyActionArgsCommand(), "--token", "env:MY_TOKEN"));
-        assertEquals("fcli arguments: dummy-action-args --token=url:https://user:<REDACTED REMOTE URL AUTH VALUE (CLI_OPTION)>@host/token", 
+        assertEquals("fcli arguments: dummy-action-args --token=\"url:https://user:<REDACTED REMOTE URL AUTH VALUE (CLI_OPTION)>@host/token\"",
                 executeAndGetArgumentLog(new DummyActionArgsCommand(), "--token", "url:https://user:urlTokenSecret12345@host/token"));
     }
 
     @Test
     void strategyMasksPositionalValuesBasedOnPattern() {
         var argumentLog = executeAndGetArgumentLog(new DummyPositionalMaskCommand(), "https://user:positionalMaskSecret12345@example.com/path");
-        assertEquals("fcli arguments: dummy-positional https://user:<REDACTED REMOTE URL AUTH VALUE (CLI_OPTION)>@example.com/path", argumentLog);
+        assertEquals("fcli arguments: dummy-positional \"https://user:<REDACTED REMOTE URL AUTH VALUE (CLI_OPTION)>@example.com/path\"",
+                argumentLog);
     }
 
     @Test
