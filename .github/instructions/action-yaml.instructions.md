@@ -57,7 +57,7 @@ In `on.fail` blocks: `lastException.type`, `lastException.message`, `lastExcepti
 - `cmd` accepts a string or an array. Always use the **array form** if any element contains a value that isn't constant (CLI options, CI/repository/branch names, SSC/FoD data); the string form is re-split on whitespace/quotes after evaluation, so such values can inject extra fcli options.
 - Array form: elements without `${...}` are author-written text, split into words (`::var::` and `@file` allowed); each element with `${...}` becomes exactly one argument, never parsed. An element that is just `${...}` returning a list is spread; `null` is omitted; a list embedded in text (`--x=${list}`) fails.
 - Use `--opt=${value}` where possible; write `--` yourself before positionals that may start with `-`. Fcli adds its own options (like `--progress`) before the first `--`.
-- Use list-returning functions in array elements: `#actionCmdArgs`, `#fcliCmdArgs`, `#splitArgs` (only for pipeline-owner supplied option strings like `*_EXTRA_OPTS`), `#optArg`, `#fcliVar`, `#action.copyParameterArgsFromGroup`. Don't use the string-returning `#actionCmd`, `#fcliCmd`, `#opt` or `#action.copyParametersFromGroup` in array elements.
+- Use these functions in array elements: `#actionCmdArgs`, `#extraOptsArgs`, `#optArg`, `#action.copyParameterArgsFromGroup`, and `#var('name::property.path')` for a single fcli variable property. Use `#splitArgs` only for trusted author- or pipeline-owner-supplied option strings. Don't use the legacy string-returning `#actionCmd`, `#fcliCmd`, `#opt` or `#action.copyParametersFromGroup` in array elements; they're only meant for string-only contexts.
 
 ## Validation
 

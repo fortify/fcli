@@ -33,6 +33,7 @@ import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.json.JsonHelper;
 import com.fortify.cli.common.spel.IConfigurableSpelEvaluator;
 import com.fortify.cli.common.spel.SpelEvaluator;
+import com.fortify.cli.common.spel.SpelHelper;
 import com.fortify.cli.common.variable.FcliVariableHelper;
 
 class ActionVariableSpelFunctionTest {
@@ -78,20 +79,29 @@ class ActionVariableSpelFunctionTest {
         else { System.setProperty(STATE_DIR_PROPERTY, previousStateDir); }
     }
 
-    private JsonNode eval(String expression) {
-        return evaluator.evaluate(expression, JsonHelper.getObjectMapper().createObjectNode(), JsonNode.class);
+    private Object eval(String expression) {
+        return evaluator.evaluate(expression, JsonHelper.getObjectMapper().createObjectNode(), Object.class);
+    }
+
+    private String evalTemplate(String template) {
+        return evaluator.evaluate(SpelHelper.parseTemplateExpression(template), JsonHelper.getObjectMapper().createObjectNode(), String.class);
     }
 
     @Test
     void returnsWholeJsonAndTypedNestedValues() {
         assertEquals(contents, eval("#var('typed')"));
-        var number = eval("#var('typed::nested.number')");
-        assertTrue(number.isNumber());
-        assertEquals(42, number.intValue());
-        assertTrue(eval("#var('typed::nested.boolean')").isBoolean());
-        assertTrue(eval("#var('typed::nested.object')").isObject());
-        assertTrue(eval("#var('typed::nested.array')").isArray());
-        assertEquals("default-value", eval("#var('typed::')").textValue());
+        assertEquals(42, eval("#var('typed::nested.number')"));
+        assertEquals(Boolean.TRUE, eval("#var('typed::nested.boolean')"));
+        assertTrue(((JsonNode)eval("#var('typed::nested.object')")).isObject());
+        assertTrue(((JsonNode)eval("#var('typed::nested.array')")).isArray());
+        assertEquals("default-value", eval("#var('typed::')"));
+    }
+
+    @Test
+    void scalarPropertiesBehaveAsPlainValuesInTemplatesAndComparisons() {
+        assertEquals("--x=default-value", evalTemplate("--x=${#var('typed::')}"));
+        assertEquals(Boolean.TRUE, eval("#var('typed::nested.default')=='default-value'"));
+        assertEquals(Boolean.TRUE, eval("#var('typed::nested.number')>40"));
     }
 
     @Test
@@ -112,6 +122,7 @@ class ActionVariableSpelFunctionTest {
     void malformedNamesExpressionsAndCorruptContentsAreNotTreatedAsMissing() throws Exception {
         assertThrows(FcliSimpleException.class, () -> eval("#var('bad-name', false)"));
         assertThrows(SpelEvaluationException.class, () -> eval("#var('typed::nested[', false)"));
+        assertThrows(SpelEvaluationException.class, () -> eval("#var('absent::nested[', false)"));
 
         var contentsPath = FcliVariableHelper.getVariablesPath().resolve(VARIABLE_NAME).resolve("contents.json");
         Files.writeString(contentsPath, "not-json");

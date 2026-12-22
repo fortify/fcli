@@ -50,7 +50,14 @@ public final class ActionRunnerContextSpelFunctions {
         return RUN_ID;
     }
     
-    @SpelFunction(cat=workflow, desc="Legacy string form for use in string-form `run.fcli::cmd`; use `copyParameterArgsFromGroup` in array-form `cmd` to safely pass option values",
+    @SpelFunction(cat=workflow, desc="""
+            Legacy string form of `#action.copyParameterArgsFromGroup(...)`, for use in string-only contexts \
+            like a string-form `run.fcli::cmd`. Each option is rendered as `"--name=value" `, and the result is \
+            re-split on whitespace and quotes when run, so values containing quotes may change the command \
+            arguments. For backward compatibility, options of `type: array` are omitted; \
+            `#action.copyParameterArgsFromGroup(...)` passes them as comma-separated values. \
+            Prefer `#action.copyParameterArgsFromGroup(...)` in an array-form `run.fcli::cmd`.
+            """,
             returns="String listing non-blank command-line options copied from the given `cli.options` group")
     public final String copyParametersFromGroup(
         @SpelFunctionParam(name="group", desc="the `cli.options` group name from which to copy CLI options") String group) 
@@ -65,7 +72,7 @@ public final class ActionRunnerContextSpelFunctions {
         return result.toString();
     }
 
-    @SpelFunction(cat=workflow, desc="Array form of `copyParametersFromGroup`, for use as a standalone element in an array-form `run.fcli::cmd`",
+    @SpelFunction(cat=workflow, desc="Array form of `#action.copyParametersFromGroup(...)`, for use as a standalone element in an array-form `run.fcli::cmd`",
             returns="List of non-blank command-line arguments copied from the given `cli.options` group")
     public final List<String> copyParameterArgsFromGroup(
         @SpelFunctionParam(name="group", desc="the `cli.options` group name from which to copy CLI options") String group)

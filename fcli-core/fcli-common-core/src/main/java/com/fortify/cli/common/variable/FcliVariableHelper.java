@@ -24,6 +24,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.expression.Expression;
 import org.springframework.expression.spel.SpelEvaluationException;
 import org.springframework.expression.spel.SpelMessage;
 
@@ -37,6 +38,7 @@ import com.fortify.cli.common.crypto.helper.EncryptionHelper;
 import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.json.JsonHelper;
 import com.fortify.cli.common.json.JsonNodeHolder;
+import com.fortify.cli.common.spel.SpelHelper;
 import com.fortify.cli.common.util.FcliDataHelper;
 
 import lombok.AllArgsConstructor;
@@ -164,6 +166,8 @@ public final class FcliVariableHelper {
      */
     public static final JsonNode resolveVariableValue(String variableName, String propertyPath, boolean failIfUnavailable) {
         checkVariableName(variableName);
+        // Parse explicit property paths up front, so malformed paths are reported even if the variable is missing
+        Expression propertyExpression = StringUtils.isBlank(propertyPath) ? null : SpelHelper.parseSimpleExpression(propertyPath);
         if ( Files.notExists(getVariablePath(variableName)) ) {
             if ( !failIfUnavailable ) { return null; }
             throw new FcliSimpleException("Variable "+variableName+" not found");
@@ -173,16 +177,17 @@ public final class FcliVariableHelper {
         if ( propertyPath==null ) { return contents; }
 
         String resolvedPropertyPath = propertyPath;
-        if ( StringUtils.isBlank(resolvedPropertyPath) ) {
+        if ( propertyExpression==null ) {
             resolvedPropertyPath = getVariableDescriptor(variableName, true).getDefaultPropertyName();
             if ( StringUtils.isBlank(resolvedPropertyPath) ) {
                 if ( !failIfUnavailable ) { return null; }
                 throw new FcliSimpleException("No property name specified for variable "+variableName+", and no default property name available");
             }
+            propertyExpression = SpelHelper.parseSimpleExpression(resolvedPropertyPath);
         }
 
         try {
-            JsonNode value = JsonHelper.evaluateSpelExpression(contents, resolvedPropertyPath, JsonNode.class);
+            JsonNode value = JsonHelper.evaluateSpelExpression(contents, propertyExpression, JsonNode.class);
             if ( value==null && failIfUnavailable ) {
                 throw new FcliSimpleException(String.format("Property path '%s' for variable '%s' resolves to null", resolvedPropertyPath, variableName));
             }

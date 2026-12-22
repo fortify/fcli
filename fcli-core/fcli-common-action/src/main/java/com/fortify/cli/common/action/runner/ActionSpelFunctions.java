@@ -239,7 +239,12 @@ public class ActionSpelFunctions {
     }
 
     @SpelFunction(cat=workflow, desc= """
-            Constructs an fcli command for running an fcli action based on function arguments combined with
+            Legacy string form of `#actionCmdArgs(...)`, for use in string-only contexts like a string-form \
+            `run.fcli::cmd`. The returned command is re-split on whitespace and quotes when run, so values \
+            containing whitespace or quotes may change its arguments. Prefer `#actionCmdArgs(...)` in an \
+            array-form `run.fcli::cmd`.
+
+            Constructs an fcli command for running an fcli action based on function arguments combined with \
             user-supplied environment variables. Example environment variable names:
 
             * If `envPrefix` is `SETUP`, we look for `SETUP_ACTION` and `SETUP_EXTRA_OPTS`
@@ -251,18 +256,14 @@ public class ActionSpelFunctions {
             PACKAGE_EXTRA_OPTS (on the `scancentral package` command), and PACKAGE_ACTION_EXTRA_OPTS \
             (on the `fcli * action run package` command).
 
-            This legacy string-form helper returns an fcli command like
-            `fcli <module> action run <action> <extra-opts>`. The command is re-split after evaluation, so values
-            containing whitespace or quotes can change its arguments. Use `#actionCmdArgs(...)` and
-            `#extraOptsArgs(...)` in array-form `run.fcli::cmd` when passing dynamic values.
-            The resulting command contains:
+            The resulting command `fcli <module> action run "<action>" <extra-opts>` contains:
 
             * `<module>` is taken from the corresponding function argument
             * `<action>` is taken from either environment variable (if defined) or function argument, \
-            allowing the user to run a custom    fcli action instead of built-in action
+            allowing the user to run a custom fcli action instead of built-in action
             * `<extra-opts>` is taken from environment variable
             """,
-            returns="`fcli <module> action run <action> <extra-opts>`")
+            returns="`fcli <module> action run \"<action>\" <extra-opts>`")
     public static final String actionCmd(
             @SpelFunctionParam(name="envPrefix", desc="environment variable prefix") String envPrefix,
             @SpelFunctionParam(name="moduleName", desc="fcli module name") String moduleName,
@@ -272,10 +273,13 @@ public class ActionSpelFunctions {
     }
 
     @SpelFunction(cat=workflow, desc = """
-            Returns the given fcli command, amended with extra options specified in an optional,
-            user-supplied environment variable named `<envPrefix>_EXTRA_OPTS`. This legacy string-form
-            helper is re-split after evaluation, so values containing whitespace or quotes can change its
-            arguments. Use an array-form `run.fcli::cmd` for dynamic values.
+            Legacy string form for use in string-only contexts like a string-form `run.fcli::cmd`. The \
+            returned command is re-split on whitespace and quotes when run, so values containing whitespace \
+            or quotes may change its arguments. Prefer an array-form `run.fcli::cmd` that lists the command \
+            arguments, followed by `${#extraOptsArgs(envPrefix)}` as a separate element.
+
+            Returns the given fcli command, amended with extra options specified in an optional, \
+            user-supplied environment variable named `<envPrefix>_EXTRA_OPTS`.
             """,
             returns="`<cmd> <extra-opts>`")
     public static final String fcliCmd(
