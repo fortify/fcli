@@ -29,6 +29,9 @@ import io.grpc.StatusRuntimeException;
  * lock and retain ownership of replay, request-level retries, transport cancellation and result contracts.
  */
 final class StreamConnectionRecovery {
+    static final String APPLICATION_BUSY_STATUS = "APPLICATION_BUSY";
+    private static final String DEFAULT_APPLICATION_BUSY_DETAIL = "another operation is in progress";
+
     private final ScheduledExecutorService scheduler;
     private final Object lifecycleLock;
     private final LongSupplier nanoTime;
@@ -82,6 +85,16 @@ final class StreamConnectionRecovery {
     static long retryDelayMs(int attempt) {
         long delay = Constants.STREAM_RETRY_BASE_DELAY_MS * (1L << Math.min(Math.max(0, attempt - 1), 10));
         return Math.min(delay, Constants.STREAM_RETRY_MAX_DELAY_MS) + ThreadLocalRandom.current().nextLong(1000);
+    }
+
+    static String applicationBusyMessage(String applicationName, String statusMessage) {
+        String prefix = applicationName != null && !applicationName.isBlank()
+            ? "Aviator application '" + applicationName + "' is busy: "
+            : "Aviator application is busy: ";
+        String detail = statusMessage != null && !statusMessage.isBlank()
+            ? statusMessage
+            : DEFAULT_APPLICATION_BUSY_DETAIL;
+        return prefix + detail;
     }
 
     static boolean isRetryable(Throwable error) {

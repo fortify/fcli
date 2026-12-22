@@ -15,9 +15,8 @@ package com.fortify.cli.aviator.ssc.helper;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ResourceBundle;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 
 import org.apache.commons.lang3.exception.ExceptionUtils;
@@ -139,7 +138,7 @@ public final class AviatorSSCFprTransferHelper {
             appVersion.getVersionId(),
             engine,
             logger,
-            candidate -> AviatorSSCFprFilterHelper.filterEngineSpecificFprInPlace(candidate, engine),
+            (source, target) -> AviatorSSCFprFilterHelper.filterEngineSpecificFpr(source, target, engine),
             candidate -> uploadFpr(unirest, appVersion, candidate, progressWriter));
     }
 
@@ -148,15 +147,14 @@ public final class AviatorSSCFprTransferHelper {
             String versionId,
             AviatorSSCFprFilterHelper.Engine engine,
             IAviatorLogger logger,
-            Consumer<Path> pruneFpr,
+            BiConsumer<Path, Path> createFilteredFpr,
             Function<Path, String> uploadFpr) {
         Path candidate = null;
         Path fprToUpload = fprPath;
         try {
             String prefix = "aviator_" + versionId + "_";
             candidate = Files.createTempFile(fprPath.toAbsolutePath().getParent(), prefix, ".fpr");
-            Files.copy(fprPath, candidate, StandardCopyOption.REPLACE_EXISTING);
-            pruneFpr.accept(candidate);
+            createFilteredFpr.accept(fprPath, candidate);
             fprToUpload = candidate;
         } catch (Exception e) {
             LOG.warn("WARN: Failed to prune {} FPR for SSC upload; uploading the full original FPR including all engines",
