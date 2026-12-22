@@ -19,6 +19,7 @@ import java.util.stream.Stream;
 import org.apache.commons.lang3.StringUtils;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fortify.cli.common.ci.bitbucket.BitbucketDcPagingHelper.PagedItemAction;
 import com.fortify.cli.common.ci.bitbucket.BitbucketDcRestHelper;
 import com.fortify.cli.common.ci.bitbucket.BitbucketUnirestInstanceSupplier;
 import com.fortify.cli.common.exception.FcliSimpleException;
@@ -38,12 +39,14 @@ import com.fortify.cli.license.ncd_report.generator.AbstractNcdReportResultsGene
  *
  * <p>Contrary to other sources, the Bitbucket Data Center commits API doesn't
  * support filtering by date. Commits are returned newest-first (git log order),
- * so we filter on committer timestamp and stop iterating once a number of
- * consecutive commits older than the report start date have been seen. Like
- * git's own --since handling, this allows for some clock skew between commits.</p>
+ * so we filter on committer timestamp and stop loading further pages once a number
+ * of consecutive commits older than the report start date have been seen. The
+ * remainder of the current (already loaded) page is still processed, so in-range
+ * commits below a run of older-dated commits (rebased or imported history, clock
+ * skew) on that page are still reported, at no extra network cost.</p>
  */
 public class NcdReportBitbucketResultsGenerator extends AbstractNcdReportResultsGenerator<NcdReportBitbucketSourceConfig> {
-    /** Number of consecutive commits older than start date after which we stop loading commits for a branch */
+    /** Number of consecutive commits older than start date after which we stop loading further commit pages for a branch */
     private static final int OLD_COMMITS_THRESHOLD = 10;
     private final BitbucketDcRestHelper restHelper;
 
@@ -124,14 +127,18 @@ public class NcdReportBitbucketResultsGenerator extends AbstractNcdReportResults
                 var commitDescriptor = JsonHelper.treeToValue(commit, NcdReportBitbucketCommitDescriptor.class);
                 long timestamp = getFilterTimestamp(commitDescriptor);
                 if ( timestamp < since ) {
-                    return ++state.consecutiveOldCommits >= OLD_COMMITS_THRESHOLD ? Break.TRUE : Break.FALSE;
+                    // Finish the already loaded page, as it may still contain in-range
+                    // commits below a run of older-dated commits, but don't load more pages
+                    return ++state.consecutiveOldCommits >= OLD_COMMITS_THRESHOLD
+                            ? PagedItemAction.STOP_AFTER_PAGE
+                            : PagedItemAction.CONTINUE;
                 }
                 state.consecutiveOldCommits = 0;
                 if ( timestamp <= until ) {
                     state.found = true;
                     addCommit(branchCommitCollector, repoDescriptor, branchDescriptor, commit, false);
                 }
-                return Break.FALSE;
+                return PagedItemAction.CONTINUE;
             });
             commitsFound |= state.found;
         }
@@ -174,9 +181,9 @@ public class NcdReportBitbucketResultsGenerator extends AbstractNcdReportResults
             var commitDescriptor = JsonHelper.treeToValue(commit, NcdReportBitbucketCommitDescriptor.class);
             if ( getFilterTimestamp(commitDescriptor) <= until ) {
                 result.add(commit);
-                return Break.TRUE;
+                return PagedItemAction.STOP;
             }
-            return Break.FALSE;
+            return PagedItemAction.CONTINUE;
         });
         return result.isEmpty() ? null : result.get(0);
     }

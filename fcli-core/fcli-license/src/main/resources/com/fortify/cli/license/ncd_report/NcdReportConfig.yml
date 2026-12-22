@@ -244,10 +244,19 @@ sources:
   #- baseUrl: https://bitbucket.mycompany.com
     # Optional token expression to authenticate with the given Bitbucket instance.
     # See GitHub comments above for different ways to retrieve the token value.
-    # By default, the token is sent as a bearer token, which works for Bitbucket
-    # HTTP access tokens (personal, project or repository tokens), which require
-    # at least 'Project read' or 'Repository read' permissions. If not specified, 
-    # only repositories that allow anonymous access will be loaded.
+    # By default, the token is sent as a bearer token. Token requirements:
+    # - Personal HTTP access token (recommended): requires 'Project read'
+    #   permission. The NCD report will include all projects (or the configured
+    #   projects) that the token owner has access to.
+    # - Project HTTP access token: requires 'Project read' permission. Such tokens
+    #   only provide access to the project for which they were created, so that
+    #   project key should be explicitly configured under 'projects' below.
+    # - Repository HTTP access tokens are not supported, as these don't allow
+    #   for listing project repositories ('Project read' permission is required
+    #   for listing project repositories, and 'Project view' permission for
+    #   listing projects).
+    # If not specified, only projects and repositories that allow anonymous
+    # access will be loaded.
   #  tokenExpression: >
   #    #env("BITBUCKET_TOKEN")
     # Optional username expression. If specified, basic authentication will be

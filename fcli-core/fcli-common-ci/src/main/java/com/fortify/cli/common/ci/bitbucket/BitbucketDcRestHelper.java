@@ -16,6 +16,7 @@ import java.util.function.Function;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.formkiq.graalvm.annotations.Reflectable;
+import com.fortify.cli.common.ci.bitbucket.BitbucketDcPagingHelper.PagedItemAction;
 import com.fortify.cli.common.util.Break;
 
 import kong.unirest.UnirestInstance;
@@ -132,17 +133,20 @@ public class BitbucketDcRestHelper {
          * by Bitbucket (newest first). Bitbucket Data Center doesn't support
          * date-based filtering, so callers are responsible for filtering on
          * commit dates and for stopping iteration once older commits are reached.
+         * As commit dates aren't strictly ordered, the processor may return
+         * {@link PagedItemAction#STOP_AFTER_PAGE} to process the remaining commits
+         * on the current (already loaded) page without loading any further pages.
          *
          * @param untilRef Ref (branch id or commit id) to list commits for
-         * @param processor Function that returns Break.TRUE to stop processing
+         * @param processor Function that returns the {@link PagedItemAction} to take
          */
-        public void processCommits(String untilRef, Function<JsonNode, Break> processor) {
+        public void processCommits(String untilRef, Function<JsonNode, PagedItemAction> processor) {
             var request = unirest.get(API_PATH + "/projects/{projectKey}/repos/{repoSlug}/commits")
                 .routeParam("projectKey", projectKey)
                 .routeParam("repoSlug", repoSlug)
                 .queryString("until", untilRef)
                 .queryString("limit", PAGE_SIZE);
-            BitbucketDcPagingHelper.processPagedItems(unirest, request, processor);
+            BitbucketDcPagingHelper.processPagedItemsWithPageControl(unirest, request, processor);
         }
     }
 }

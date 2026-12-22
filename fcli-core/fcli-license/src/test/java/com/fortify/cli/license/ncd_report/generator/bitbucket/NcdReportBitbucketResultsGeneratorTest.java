@@ -113,7 +113,9 @@ class NcdReportBitbucketResultsGeneratorTest {
         var commits = reportWriter.records("details/commits-by-branch.csv").stream()
             .map(r -> r.get("repositoryName").asText()+":"+r.get("branchName").asText()+":"+r.get("commitId").asText())
             .sorted().toList();
-        assertEquals(List.of("PROJ/active:feature:f1", "PROJ/active:main:m1", "PROJ/active:main:m2", "PROJ/dormant:main:d1"), commits);
+        assertEquals(List.of("PROJ/active:feature:f1", "PROJ/active:main:m1", "PROJ/active:main:m2", "PROJ/dormant:main:d1",
+                "PROJ/rebased:main:r1"), commits);
+        assertEquals("false", repos.get("PROJ/rebased").get("dormant").asText());
 
         var contributors = reportWriter.records("contributors.csv").toString();
         assertTrue(contributors.contains("alice@example.com") && contributors.contains("\"Alice\""), contributors);
@@ -122,6 +124,7 @@ class NcdReportBitbucketResultsGeneratorTest {
 
         // Commit loading for main branch must stop after threshold of old commits, i.e. not request the next page
         assertTrue(requests.stream().noneMatch(r -> r.contains("/active/commits") && r.contains("start=")), requests::toString);
+        assertTrue(requests.stream().noneMatch(r -> r.contains("/rebased/commits") && r.contains("start=")), requests::toString);
     }
 
     private NcdReportConfig createConfig(String projectKey) {
@@ -142,7 +145,18 @@ class NcdReportBitbucketResultsGeneratorTest {
 
     private void registerResponses() {
         responses.put(API, page(false, 2, repo("active", true, false), repo("forked", false, true)));
-        responses.put(API+"&start=2", page(true, null, repo("dormant", false, false)));
+        responses.put(API+"&start=2", page(true, null, repo("dormant", false, false), repo("rebased", false, false)));
+        responses.put(API+"/rebased/branches", page(true, null, branch("main")));
+        // In-range commit below a run of 10 older-dated commits (for example rebased or
+        // imported history) on the same page; this must still be reported, but the next
+        // page must not be loaded.
+        var rebasedCommits = new ArrayList<ObjectNode>();
+        for ( int i=0; i<10; i++ ) {
+            rebasedCommits.add(commit("rold"+i, "Old", "old@example.com", BEFORE_START-i));
+        }
+        rebasedCommits.add(commit("r1", "Dan", "dan@example.com", IN_RANGE));
+        rebasedCommits.add(commit("rold10", "Old", "old@example.com", BEFORE_START-10));
+        responses.put(API+"/rebased/commits?until=refs/heads/main", page(false, 12, rebasedCommits.toArray(ObjectNode[]::new)));
         responses.put(API+"/active/branches", page(true, null, branch("main"), branch("feature")));
         responses.put(API+"/dormant/branches", page(true, null, branch("main")));
         var mainCommits = new ArrayList<ObjectNode>();

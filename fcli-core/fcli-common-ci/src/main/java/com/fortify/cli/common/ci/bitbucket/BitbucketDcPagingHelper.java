@@ -55,15 +55,47 @@ public final class BitbucketDcPagingHelper {
      * @param itemProcessor Function to process each item, returns Break.TRUE to stop
      */
     public static void processPagedItems(UnirestInstance unirest, HttpRequest<?> request, Function<JsonNode, Break> itemProcessor) {
+        processPagedItemsWithPageControl(unirest, request,
+            item -> itemProcessor.apply(item).doBreak() ? PagedItemAction.STOP : PagedItemAction.CONTINUE);
+    }
+
+    /**
+     * Process items from a paged Bitbucket Data Center API response, allowing the
+     * item processor to either stop immediately, or to finish processing the current
+     * (already loaded) page without loading any further pages. Once an item processor
+     * has returned {@link PagedItemAction#STOP_AFTER_PAGE}, the remaining items on the
+     * current page are still passed to the item processor, but no further pages will
+     * be loaded, even if the item processor returns {@link PagedItemAction#CONTINUE}
+     * for any of the remaining items.
+     *
+     * @param unirest UnirestInstance for making requests
+     * @param request Initial request
+     * @param itemProcessor Function to process each item, returning the {@link PagedItemAction} to take
+     */
+    public static void processPagedItemsWithPageControl(UnirestInstance unirest, HttpRequest<?> request, Function<JsonNode, PagedItemAction> itemProcessor) {
         PagingHelper.processPagesWithBreak(unirest, request, nextPageUrlProducer(), response -> {
-            var items = response.getBody().path("values");
-            for ( var item : items ) {
-                if ( itemProcessor.apply(item).doBreak() ) {
+            boolean stopAfterPage = false;
+            for ( var item : response.getBody().path("values") ) {
+                var action = itemProcessor.apply(item);
+                if ( action==PagedItemAction.STOP ) {
                     return Break.TRUE;
                 }
+                stopAfterPage |= action==PagedItemAction.STOP_AFTER_PAGE;
             }
-            return Break.FALSE;
+            return stopAfterPage ? Break.TRUE : Break.FALSE;
         });
+    }
+
+    /**
+     * Action to be taken after processing a single item from a paged response.
+     */
+    public enum PagedItemAction {
+        /** Continue processing items, loading next pages as needed */
+        CONTINUE,
+        /** Stop processing immediately */
+        STOP,
+        /** Process remaining items on the current page, but don't load any further pages */
+        STOP_AFTER_PAGE
     }
 
     static String withStartParam(String url, String start) {
