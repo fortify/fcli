@@ -106,10 +106,21 @@ steps:
   # new, module-specific session.
   - with:
       sessions:
-        - login: ${#fcliCmd(loginEnvPrefix, loginCmd)} "--${module}-session=${sessionName}" ${#optsFromEnv(loginOpts)}
-          logout: ${#fcliCmd(logoutEnvPrefix, logoutCmd)} "--${module}-session=${sessionName}" ${#optsFromEnv(logoutOpts)}
+        - login: >-
+            ${#fcli.cmd(loginCmd)
+              .option('--'+module+'-session', sessionName)
+              .optionsFromEnv(loginOpts)
+              .envPrefix(loginEnvPrefix)}
+          logout: >-
+            ${#fcli.cmd(logoutCmd)
+              .option('--'+module+'-session', sessionName)
+              .optionsFromEnv(logoutOpts)
+              .envPrefix(logoutEnvPrefix)}
       do:
         - run.fcli: 
-            ci: ${#actionCmd(ciEnvPrefix, module, 'ci')} "--${module}-session=${sessionName}"
+            ci: >-
+              ${#fcli.action(module, 'ci')
+                .option('--'+module+'-session', sessionName)
+                .envPrefix(ciEnvPrefix)}
       
       

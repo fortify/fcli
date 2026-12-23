@@ -71,9 +71,7 @@ steps:
       - if: "${#isNotBlank(cli.rel) && !cli.extraOpts.contains('-oss') && !cli.extraOpts.contains(\"'-oss'\") && !cli.extraOpts.contains('\"-oss\"')}"
         run.fcli:
           DETECT_OSS_ENABLED:
-            cmd:
-              - fod sast get-config
-              - '--rel=${cli.rel}'
+            cmd: ${#fcli.cmd('fod sast get-config').option('--rel', cli.rel)}
             records.for-each:
               record.var-name: sastConfig
               do:
@@ -93,18 +91,14 @@ steps:
           effectiveExtraOpts: ${cli.extraOpts}${package.ossEnabled?' -oss':''}
       - run.fcli:
           SETUP_TOOLS:
-            cmd:
-              - tool env init
-              - '--tools=sc-client:${cli.scClientVersion}'
-              - '${#optArg(''--tool-definitions'', cli.toolDefinitions)}'
+            cmd: >-
+              ${#fcli.cmd('tool env init')
+                .option('--tools', 'sc-client:'+cli.scClientVersion)
+                .option('--tool-definitions', cli.toolDefinitions)}
           RUN_SC_CLIENT:
-            cmd:
-              - tool sc-client run
-              - '--workdir=${cli.sourceDir}'
-              - --logdir=.
-              - --
-              - package
-              - -o
-              - '${global.package.output}'
-              - '${#splitArgs(effectiveExtraOpts)}'
+            cmd: >-
+              ${#fcli.cmd('tool sc-client run --logdir=.')
+                .option('--workdir', cli.sourceDir)
+                .params({'package', '-o', global.package.output})
+                .splitParams(effectiveExtraOpts)}
       

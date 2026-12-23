@@ -2,8 +2,8 @@
 
 author: ftest
 usage:
-  header: Ftest run.fcli array-form cmd
-  description: Verifies that evaluated values in array-form run.fcli cmd are passed as single, unparsed arguments
+  header: Ftest run.fcli command builder
+  description: Verifies that values passed to a run.fcli command builder are passed as single, unparsed arguments
 
 cli.options:
   value:
@@ -14,9 +14,7 @@ cli.options:
 steps:
   - run.fcli:
       LIST:
-        cmd:
-          - util all-commands list
-          - --query=${cli.value}
+        cmd: ${#fcli.cmd('util all-commands list').option('--query', cli.value)}
         status.check: false
         stderr: collect
   - out.write:

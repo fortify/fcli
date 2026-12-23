@@ -16,10 +16,7 @@ import static com.fortify.cli.common.spel.fn.descriptor.annotation.SpelFunction.
 import static com.fortify.cli.common.spel.fn.descriptor.annotation.SpelFunction.SpelFunctionCategory.internal;
 import static com.fortify.cli.common.spel.fn.descriptor.annotation.SpelFunction.SpelFunctionCategory.workflow;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.UUID;
-import java.util.function.BiConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -51,56 +48,32 @@ public final class ActionRunnerContextSpelFunctions {
     }
     
     @SpelFunction(cat=workflow, desc="""
-            Legacy string form of `#action.copyParameterArgsFromGroup(...)`, for use in string-only contexts \
-            like a string-form `run.fcli::cmd`. Each option is rendered as `"--name=value" `, and the result is \
-            re-split on whitespace and quotes when run, so values containing quotes may change the command \
-            arguments. For backward compatibility, options of `type: array` are omitted; \
-            `#action.copyParameterArgsFromGroup(...)` passes them as comma-separated values. \
-            Prefer `#action.copyParameterArgsFromGroup(...)` in an array-form `run.fcli::cmd`.
+            Legacy string form of `#fcli.cmd(...).optionsFromGroup(...)`. Each option is rendered as \
+            `"--name=value" `, and the result is re-split on whitespace and quotes when run as part of a \
+            command string, so values containing quotes may change the command arguments. Options of \
+            `type: array` are omitted. Prefer `.optionsFromGroup(...)` on a command builder.
             """,
             returns="String listing non-blank command-line options copied from the given `cli.options` group")
     public final String copyParametersFromGroup(
         @SpelFunctionParam(name="group", desc="the `cli.options` group name from which to copy CLI options") String group) 
     {
         StringBuilder result = new StringBuilder();
-        forEachParameterFromGroup(group, (name, value) -> {
-            var text = value.asText();
-            if (StringUtils.isNotBlank(text)) {
-                result.append("\"--").append(name).append("=").append(text).append("\" ");
+        for (var e : ctx.getConfig().getAction().getCliOptions().entrySet()) {
+            var name = e.getKey();
+            var p = e.getValue();
+            if (group == null || group.equals(p.getGroup())) {
+                var val = ctx.getParameterValues().get(name);
+                if (val != null && StringUtils.isNotBlank(val.asText())) {
+                    result
+                        .append("\"--")
+                        .append(name)
+                        .append("=")
+                        .append(val.asText())
+                        .append("\" ");
+                }
             }
-        });
+        }
         return result.toString();
-    }
-
-    @SpelFunction(cat=workflow, desc="Array form of `#action.copyParametersFromGroup(...)`, for use as a standalone element in an array-form `run.fcli::cmd`",
-            returns="List of non-blank command-line arguments copied from the given `cli.options` group")
-    public final List<String> copyParameterArgsFromGroup(
-        @SpelFunctionParam(name="group", desc="the `cli.options` group name from which to copy CLI options") String group)
-    {
-        var result = new ArrayList<String>();
-        forEachParameterFromGroup(group, (name, value) -> {
-            var text = parameterValueAsText(value);
-            if (StringUtils.isNotBlank(text)) {
-                result.add("--"+name+"="+text);
-            }
-        });
-        return result;
-    }
-
-    private void forEachParameterFromGroup(String group, BiConsumer<String, JsonNode> consumer) {
-        ctx.getConfig().getAction().getCliOptions().forEach((name, option) -> {
-            if (group==null || group.equals(option.getGroup())) {
-                var value = ctx.getParameterValues().get(name);
-                if (value!=null) { consumer.accept(name, value); }
-            }
-        });
-    }
-
-    private static String parameterValueAsText(JsonNode value) {
-        if ( !value.isArray() ) { return value.asText(); }
-        var elements = new ArrayList<String>();
-        value.forEach(element->elements.add(element.asText()));
-        return String.join(",", elements);
     }
 
     @SpelFunction(cat=fcli, desc = "Formats the input value using the specified formatter as declared through the `formatters` YAML instruction",

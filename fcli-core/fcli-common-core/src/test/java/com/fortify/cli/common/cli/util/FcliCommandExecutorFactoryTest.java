@@ -14,6 +14,7 @@ package com.fortify.cli.common.cli.util;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.List;
 import java.util.Map;
@@ -24,11 +25,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import com.fortify.cli.common.cli.cmd.AbstractRunnableCommand;
+import com.fortify.cli.common.exception.FcliSimpleException;
 
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
+import picocli.CommandLine.Unmatched;
 
 class FcliCommandExecutorFactoryTest {
     @Command(name="dummy")
@@ -37,7 +40,7 @@ class FcliCommandExecutorFactoryTest {
         static volatile String progress;
         static volatile List<String> positionals;
 
-        @Option(names="--opt") private String opt;
+        @Option(names={"--opt", "-o"}) private String opt;
         @Option(names="--progress") private String progressOpt;
         @Parameters(arity="0..*") private List<String> params;
 
@@ -47,6 +50,13 @@ class FcliCommandExecutorFactoryTest {
             positionals = params;
             return 0;
         }
+    }
+
+    @Command(name="lenient")
+    static class LenientCommand extends AbstractRunnableCommand {
+        static volatile List<String> unmatched;
+        @Unmatched private List<String> unmatchedArgs;
+        @Override public Integer call() { unmatched = unmatchedArgs; return 0; }
     }
 
     @BeforeAll
@@ -119,5 +129,54 @@ class FcliCommandExecutorFactoryTest {
         assertEquals(0, result.getExitCode(), result.getErr());
         assertEquals("a b", DummyCommand.option);
         assertEquals(List.of("p1", "p 2"), DummyCommand.positionals);
+    }
+
+    @Test
+    void strictDefaultOptionsAreAddedIfNotPresent() {
+        var result = FcliCommandExecutorFactory.builder()
+                .literalArgs("--", "pos")
+                .strictDefaultOptionsIfNotPresent(Map.of("--opt", "default"))
+                .build().create().execute();
+        assertEquals(0, result.getExitCode(), result.getErr());
+        assertEquals("default", DummyCommand.option);
+        assertEquals(List.of("pos"), DummyCommand.positionals);
+    }
+
+    @Test
+    void strictDefaultOptionsDontOverrideOptionAliases() {
+        for ( var args : List.of(new String[] {"-o=x"}, new String[] {"-o", "x"}, new String[] {"--opt=x"}) ) {
+            var result = FcliCommandExecutorFactory.builder()
+                    .literalArgs(args)
+                    .strictDefaultOptionsIfNotPresent(Map.of("--opt", "default"))
+                    .build().create().execute();
+            assertEquals(0, result.getExitCode(), result.getErr());
+            assertEquals("x", DummyCommand.option);
+        }
+    }
+
+    @Test
+    void strictDefaultOptionsMustBeSupportedByCommand() {
+        var factory = FcliCommandExecutorFactory.builder()
+                .literalArgs("--opt=x")
+                .strictDefaultOptionsIfNotPresent(Map.of("--unknown", "default"))
+                .build();
+        assertThrows(FcliSimpleException.class, factory::create);
+    }
+
+    @Test
+    void unmatchedStrictDefaultOptionsArePrependedToUnmatchedArgs() {
+        var original = FcliCommandSpecHelper.getRootCommandLine();
+        FcliCommandSpecHelper.setRootCommandLine(new CommandLine(new LenientCommand()));
+        try {
+            LenientCommand.unmatched = null;
+            var result = FcliCommandExecutorFactory.builder()
+                    .literalArgs("--action-opt=override")
+                    .strictDefaultOptionsIfNotPresent(Map.of("--action-opt", "value"))
+                    .build().create().execute();
+            assertEquals(0, result.getExitCode(), result.getErr());
+            assertEquals(List.of("--action-opt=value", "--action-opt=override"), LenientCommand.unmatched);
+        } finally {
+            FcliCommandSpecHelper.setRootCommandLine(original);
+        }
     }
 }

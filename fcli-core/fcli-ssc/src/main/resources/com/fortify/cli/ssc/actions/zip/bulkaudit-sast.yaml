@@ -125,18 +125,17 @@ functions:
     steps:
       - run.fcli:
           run_audit:
-            cmd:
-              - aviator ssc audit-sast
-              - '--av=${args.projectId}'
-              - '--app=${args.aviatorAppName}'
-              - --log-level=INFO
-              - '${#isBlank(args.tagMapping) ? null : ''--tag-mapping='' + args.tagMapping}'
-              - '--refresh=${args.refresh}'
-              - '--refresh-timeout=${args.refreshTimeout}'
-              - '${args.testExceedingQuota ? ''--test-exceeding-quota'' : null}'
-              - '${args.defaultQuotaFallback ? ''--default-quota-fallback'' : null}'
-              - '${args.skipIfExceedingQuota ? ''--skip-if-exceeding-quota'' : null}'
-              - '${#isBlank(args.folderPriorityOrder) ? null : ''--folder-priority-order='' + args.folderPriorityOrder}'
+            cmd: >-
+              ${#fcli.cmd('aviator ssc audit-sast --log-level=INFO')
+                .option('--av', args.projectId)
+                .option('--app', args.aviatorAppName)
+                .option('--tag-mapping', args.tagMapping)
+                .option('--refresh', args.refresh)
+                .option('--refresh-timeout', args.refreshTimeout)
+                .flag('--test-exceeding-quota', args.testExceedingQuota)
+                .flag('--default-quota-fallback', args.defaultQuotaFallback)
+                .flag('--skip-if-exceeding-quota', args.skipIfExceedingQuota)
+                .option('--folder-priority-order', args.folderPriorityOrder)}
             status.check: false
             records.collect: true
             stdout: show
@@ -413,7 +412,7 @@ steps:
                             stats.create_attempts: ${stats.create_attempts + 1}
                         - run.fcli:
                             create_app:
-                              cmd: [aviator, app, create, --, '${project.aviator_app_name}']
+                              cmd: ${#fcli.cmd('aviator app create').param(project.aviator_app_name)}
                               status.check: false
                         - if: ${create_app.exitCode == 0}
                           var.set:
@@ -452,7 +451,7 @@ steps:
                         - log.progress: Preparing Fortify Remediation Aviator tags for ${project.project_name}:${project.version_name}
                         - run.fcli:
                             prepare_tags:
-                              cmd: [aviator, ssc, prepare, '--av=${project.id}']
+                              cmd: ${#fcli.cmd('aviator ssc prepare').option('--av', project.id)}
                               status.check: false
                         - if: ${prepare_tags.exitCode != 0}
                           do:

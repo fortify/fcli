@@ -24,7 +24,7 @@ Programmatic access: `#actionSchema()`, `#actionSpelFunctions()` (available insi
 
 ## YAML/SpEL Pitfalls
 
-- `#` means comment in YAML — quote expressions: `"${#opt('x', val)}"`
+- `#` means comment in YAML — quote expressions: `"${#ifBlank(x, 'y')}"`; also quote values containing `: ` (for example `::var:: --opt`)
 - `:` in ternary — remove spaces or quote: `"${a ? b : c}"`
 - Prefer `#ifBlank(value, default)` over ternary operators
 
@@ -54,10 +54,13 @@ In `on.fail` blocks: `lastException.type`, `lastException.message`, `lastExcepti
 
 ## Running fcli Commands (`run.fcli`)
 
-- `cmd` accepts a string or an array. Always use the **array form** if any element contains a value that isn't constant (CLI options, CI/repository/branch names, SSC/FoD data); the string form is re-split on whitespace/quotes after evaluation, so such values can inject extra fcli options.
-- Array form: elements without `${...}` are author-written text, split into words (`::var::` and `@file` allowed); each element with `${...}` becomes exactly one argument, never parsed. An element that is just `${...}` returning a list is spread; `null` is omitted; a list embedded in text (`--x=${list}`) fails.
-- Use `--opt=${value}` where possible; write `--` yourself before positionals that may start with `-`. Fcli adds its own options (like `--progress`) before the first `--`.
-- Use these functions in array elements: `#actionCmdArgs`, `#extraOptsArgs`, `#optArg`, `#action.copyParameterArgsFromGroup`, and `#var('name::property.path')` for a single fcli variable property. Use `#splitArgs` only for trusted author- or pipeline-owner-supplied option strings. Don't use the legacy string-returning `#actionCmd`, `#fcliCmd`, `#opt` or `#action.copyParametersFromGroup` in array elements; they're only meant for string-only contexts.
+- `cmd` (and `with.sessions` `login`/`logout`) accepts a plain command string or a single `${...}` expression returning a command builder: `${#fcli.cmd('fod sast-scan start').option('--rel', global.ci.rel)}` or `${#fcli.action('fod', 'setup-release').optionsFromGroup('setup')}`.
+- Always use a builder when the command includes a non-constant value (CLI options, CI/repository/branch names, SSC/FoD data). Strings are re-split on whitespace/quotes after evaluation, so such values can inject extra fcli options. Built-in action tests reject `${...}` in command strings.
+- Builder values are passed as single, literal arguments (no `@file` expansion, no `::var::` resolution); `null`/blank values are omitted. The `#fcli.cmd(...)` text itself is author-written, so it may contain `::var::` references.
+- Methods: `.option(name, value)`, `.flag(name, enabled)`, `.optionDefault(name, value)` (only applied if not specified in `<PREFIX>_EXTRA_OPTS`), `.optionsFromGroup(group)`, `.param(value)`/`.params(list)` (placed after `--`), and `.optionsFromEnv(mapping)`/`.optionDefaultsFromEnv(mapping)` (author-written `--opt=ENV_NAME` pairs; values passed literally), plus `.splitArgs(value)`/`.splitParams(value)` for trusted, pipeline-owner-supplied strings only.
+- Builders are immutable; every method returns a new builder, so a builder stored in an action variable can be safely extended.
+- Env customization (`<PREFIX>_EXTRA_OPTS`, `<PREFIX>_ACTION` for `#fcli.action`) is enabled per action through `config: run.fcli.env-customization.default: true` (prefix = `run.fcli` entry name), or per command through `.envPrefix('PREFIX')`/`.envCustomization(false)`. A fixed `.option`/`.flag` that's also present in `<PREFIX>_EXTRA_OPTS` fails; use `.optionDefault` for overridable options.
+- Legacy string-returning functions (`#fcliCmd`, `#actionCmd`, `#opt`, `#optsFromEnv`, `#action.copyParametersFromGroup`) remain for backward compatibility only; don't use them in new `run.fcli` commands.
 
 ## Validation
 

@@ -25,19 +25,11 @@ steps:
       fs: ${#ssc.filterSet(av, cli.filterset)}
   - run.fcli:
       countsByFolder:
-        cmd:
-          - ssc issue count
-          - '--av=${av.id}'
-          - '--fs=${fs.guid}'
-          - --by=FOLDER
+        cmd: ${#fcli.cmd('ssc issue count --by=FOLDER').option('--av', av.id).option('--fs', fs.guid)}
         records.collect: true
   - run.fcli:
       countsByNewIssue:
-        cmd:
-          - ssc issue count
-          - '--av=${av.id}'
-          - '--fs=${fs.guid}'
-          - --by "New Issue"
+        cmd: ${#fcli.cmd('ssc issue count --by="New Issue"').option('--av', av.id).option('--fs', fs.guid)}
         records.collect: true
   - check:
       noCritical:
@@ -48,10 +40,7 @@ steps:
         fail.if:      ${countsByNewIssue.records.^[cleanName=='NEW']?.visibleCount>0}
   - run.fcli:
       listIssues:
-        cmd:
-          - ssc issue ls
-          - '--av=${av.id}'
-          - '--fs=${fs.guid}'
+        cmd: ${#fcli.cmd('ssc issue ls').option('--av', av.id).option('--fs', fs.guid)}
         records.for-each:
           record.var-name: issue
           do:

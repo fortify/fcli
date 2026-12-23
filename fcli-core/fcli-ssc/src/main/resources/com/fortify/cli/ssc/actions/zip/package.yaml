@@ -72,10 +72,7 @@ steps:
       - if: "${(#ifBlank(cli.scClientVersion,'auto')=='auto')}"
         run.fcli:
           DETECT_SC_CLIENT_VERSION:
-            cmd:
-              - sc-sast sensor list
-              - '${#optArg(''--av'', cli.appversion)}'
-              - --latest-only=true
+            cmd: ${#fcli.cmd('sc-sast sensor list --latest-only=true').option('--av', cli.appversion)}
             records.for-each:
               record.var-name: versionRecord
               do:
@@ -94,18 +91,14 @@ steps:
           effectiveScClientVersion: ${#ifBlank(detectedScClientVersion, cli.scClientVersion)}
       - run.fcli:
           SETUP_TOOLS:
-            cmd:
-              - tool env init
-              - '--tools=sc-client:${effectiveScClientVersion}'
-              - '${#optArg(''--tool-definitions'', cli.toolDefinitions)}'
+            cmd: >-
+              ${#fcli.cmd('tool env init')
+                .option('--tools', 'sc-client:'+effectiveScClientVersion)
+                .option('--tool-definitions', cli.toolDefinitions)}
           RUN_SC_CLIENT:
-            cmd:
-              - tool sc-client run
-              - '--workdir=${cli.sourceDir}'
-              - --logdir=.
-              - --
-              - package
-              - -o
-              - '${global.package.output}'
-              - '${#splitArgs(cli.extraOpts)}'
+            cmd: >-
+              ${#fcli.cmd('tool sc-client run --logdir=.')
+                .option('--workdir', cli.sourceDir)
+                .params({'package', '-o', global.package.output})
+                .splitParams(cli.extraOpts)}
       

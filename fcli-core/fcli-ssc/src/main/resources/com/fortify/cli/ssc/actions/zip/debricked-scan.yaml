@@ -94,23 +94,16 @@ steps:
       global.debrickedPublish.waitForCmd: 'fcli ssc artifact wait-for ::${global.debrickedPublish.fcliVarName}::'
   - run.fcli:
       SETUP_TOOLS:
-        cmd:
-          - tool env init
-          - --tools=debricked-cli:${cli.dcliVersion}
-          - '${#optArg(''--tool-definitions'', cli.toolDefinitions)}'
+        cmd: >-
+          ${#fcli.cmd('tool env init')
+            .option('--tools', 'debricked-cli:'+cli.dcliVersion)
+            .option('--tool-definitions', cli.toolDefinitions)}
       RUN_DEBRICKED_CLI: 
-        # Everything after the first '--' is passed to the Debricked CLI as-is, so evaluated values can't inject fcli options
-        cmd:
-          - tool dcli run --
-          - scan
-          - '${cli.sourceDir}'
-          - -t
-          - '${cli.debrickedAccessToken}'
-          - -r
-          - '${repo}'
-          - -b
-          - '${branch}'
-          - '${#splitArgs(extraScanOpts)}'
+        # Parameters are passed to the Debricked CLI after '--', so evaluated values can't inject fcli options
+        cmd: >-
+          ${#fcli.cmd('tool dcli run')
+            .params({'scan', cli.sourceDir, '-t', cli.debrickedAccessToken, '-r', repo, '-b', branch})
+            .splitParams(extraScanOpts)}
         stdout: collect
         stderr: collect
         on.success:
@@ -127,18 +120,15 @@ steps:
               global.debrickedScan.policyFailure: true
   - run.fcli:
       IMPORT_DEBRICKED_SCAN_REPORT:
-        cmd:
-          - ssc artifact import-debricked
-          - --av=${av}
-          - --debricked-access-token=${cli.debrickedAccessToken}
-          - --repository=${repo}
-          - --branch=${branch}
-          - --store=${global.debrickedPublish.fcliVarName}
+        cmd: >-
+          ${#fcli.cmd('ssc artifact import-debricked')
+            .option('--av', av)
+            .option('--debricked-access-token', cli.debrickedAccessToken)
+            .option('--repository', repo)
+            .option('--branch', branch)
+            .option('--store', global.debrickedPublish.fcliVarName)}
   - if: ${!cli.skipWait}
     run.fcli:
-      WAIT:
-        cmd:
-          - ssc artifact wait-for
-          - "${#var(global.debrickedPublish.fcliVarName + '::')}"
+      WAIT: ${#fcli.cmd('ssc artifact wait-for').splitParams('::'+global.debrickedPublish.fcliVarName+'::')}
 
       

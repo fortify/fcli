@@ -12,7 +12,7 @@ class ActionFunctionsSpec extends FcliBaseSpec {
     @Shared @TestResource("runtime/actions/functions.yaml") String functionsActionPath
     @Shared @TestResource("runtime/actions/run-fcli-shared-state-parent.yaml") String runFcliSharedStateParentActionPath
     @Shared @TestResource("runtime/actions/run-fcli-shared-state-child.yaml") String runFcliSharedStateChildActionPath
-    @Shared @TestResource("runtime/actions/run-fcli-array-cmd.yaml") String runFcliArrayCmdActionPath
+    @Shared @TestResource("runtime/actions/run-fcli-builder-cmd.yaml") String runFcliBuilderCmdActionPath
     @Shared @TestResource("runtime/actions/fod-ci-setup-echo.yaml") String fodCiSetupActionPath
     
     def "fn-call-spel"() {
@@ -72,12 +72,12 @@ class ActionFunctionsSpec extends FcliBaseSpec {
             }
     }
 
-    def "run.fcli array-form cmd passes evaluated values as single unparsed argument"() {
+    def "run.fcli command builder passes option values as single unparsed argument"() {
         given:
             def value = "x\" --output=json --to-file=injected.txt \"y"
         when:
             def result = Fcli.run([
-                "action", "run", runFcliArrayCmdActionPath,
+                "action", "run", runFcliBuilderCmdActionPath,
                 "--progress=none",
                 "--on-unsigned=ignore",
                 "--on-invalid-version=ignore",
@@ -114,5 +114,25 @@ class ActionFunctionsSpec extends FcliBaseSpec {
                 "oss=false",
                 "override-sast-settings=true"
             ])
+    }
+
+    def "FoD CI release setup option defaults can be overridden through SETUP_EXTRA_OPTS"() {
+        when:
+            def result = Fcli.run("fod action run ci --progress=none", [
+                FOD_RELEASE: "Sample App:Current Release",
+                DO_SETUP: "true",
+                SETUP_ACTION: fodCiSetupActionPath,
+                SETUP_EXTRA_OPTS: "--on-unsigned=ignore --on-invalid-version=ignore \"--copy-from=Other App:Other Release\"",
+                COPY_FROM_RELEASE: "Sample App:Previous Release",
+                SAST_ASSESSMENT_TYPE: "Static Assessment",
+                DO_AVIATOR_AUDIT: "true",
+                DO_SCA_SCAN: "false",
+                OVERRIDE_SAST_SETTINGS: "true",
+                DO_SAST_SCAN: "false",
+                DO_WAIT: "false"
+            ])
+        then:
+            result.stdout.contains("copy-from=Other App:Other Release")
+            !result.stdout.contains("copy-from=Sample App:Previous Release")
     }
 }

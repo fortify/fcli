@@ -18,6 +18,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.formkiq.graalvm.annotations.Reflectable;
 import com.fortify.cli.common.action.model.ActionStepRecordsForEach.IActionStepForEachProcessor;
 import com.fortify.cli.common.cli.util.CommandSpecDescriptor;
+import com.fortify.cli.common.spel.fn.descriptor.annotation.RenderSubFunctionsMode;
 import com.fortify.cli.common.spel.fn.descriptor.annotation.SpelFunction;
 import com.fortify.cli.common.spel.fn.descriptor.annotation.SpelFunctionParam;
 import com.fortify.cli.common.spel.fn.descriptor.annotation.SpelFunctionPrefix;
@@ -79,5 +80,45 @@ public final class FcliCommandsSpelFunctions {
             @SpelFunctionParam(name = "command", desc = "fully-qualified command name, e.g. \"fcli ssc app list\"") String command) {
         var desc = CommandSpecDescriptor.of(command);
         return desc == null ? null : desc.getCommandArgsNode();
+    }
+
+    @SpelFunction(cat = fcli, desc = """
+        Returns an immutable builder for the given fcli command, for use with `run.fcli::cmd` and \
+        `with.sessions` login/logout commands. The command text is written by the action author and is \
+        split on whitespace like the legacy string form of `run.fcli::cmd`, so `::var::` references are \
+        resolved and `@file` references are expanded; a leading `fcli` is optional. Never include values \
+        from external sources in the command text; add these through builder methods like `.option(...)` \
+        or `.param(...)` instead, which pass each value as a single, literal argument. For example:
+        
+        ```
+        cmd: ${#fcli.cmd('fod sast-scan start').option('--rel', global.ci.rel).optionDefault('--notes', notes)}
+        ```
+        
+        Each builder method returns a new builder, so a partially configured builder can be stored in a \
+        variable and be extended by multiple steps.
+        """,
+        returns = "Command builder")
+    public ActionFcliCommandBuilder cmd(
+            @SpelFunctionParam(name = "cmd", desc = "fcli command written by the action author, like `fod sast-scan start`") String cmd) {
+        return ActionFcliCommandBuilder.forCmd(cmd);
+    }
+
+    @SpelFunction(cat = fcli, desc = """
+        Returns an immutable builder for running the given fcli action, resulting in \
+        `fcli <module> action run <action>`. The action name is passed as a single, literal argument. \
+        With environment customization enabled (see `.envPrefix(...)`), `<envPrefix>_ACTION` overrides \
+        the action to run. Supports the same builder methods as `#fcli.cmd(...)`; action options are \
+        added through `.option(...)` or `.optionDefault(...)`. For example:
+        
+        ```
+        cmd: ${#fcli.action('fod', 'check-policy').option('--rel', global.ci.rel)}
+        ```
+        """,
+        returns = "Command builder",
+        renderSubFunctions = RenderSubFunctionsMode.NONE)
+    public ActionFcliCommandBuilder action(
+            @SpelFunctionParam(name = "module", desc = "fcli module name, like `fod`") String module,
+            @SpelFunctionParam(name = "action", desc = "action name; may be any value, like an action name taken from a variable") String action) {
+        return ActionFcliCommandBuilder.forAction(module, action);
     }
 }

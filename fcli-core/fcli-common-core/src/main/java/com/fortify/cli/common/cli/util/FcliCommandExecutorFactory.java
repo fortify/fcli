@@ -41,6 +41,7 @@ import lombok.Data;
 import picocli.CommandLine;
 import picocli.CommandLine.ExecutionException;
 import picocli.CommandLine.Model.CommandSpec;
+import picocli.CommandLine.Model.OptionSpec;
 import picocli.CommandLine.Model.ParserSpec;
 import picocli.CommandLine.ParameterException;
 import picocli.CommandLine.ParseResult;
@@ -59,6 +60,15 @@ public final class FcliCommandExecutorFactory {
     private final Consumer<Throwable> onException;
     public final String progressOptionValueIfNotPresent; // TODO Should we integrate this into defaultOptionsIfNotPresent?
     public final Map<String, String> defaultOptionsIfNotPresent;
+    /**
+     * Options to be added if not already specified, taking option aliases into account. Contrary to
+     * {@link #defaultOptionsIfNotPresent}, these are added before parsing (so they can satisfy required
+     * options), and execution fails if the command doesn't support any of these options. For commands
+     * that collect unmatched arguments, like {@code action run}, options that aren't declared on the
+     * command are inserted directly after the command name, so any subsequent occurrence of the same
+     * option overrides the default value; such commands must handle repeated options accordingly.
+     */
+    public final Map<String, String> strictDefaultOptionsIfNotPresent;
     /**
      * Treat argv values as data: fcli variable references are not resolved and quotes are not
      * trimmed. Callers must place an end-of-options delimiter before untrusted positionals, and
@@ -141,8 +151,50 @@ public final class FcliCommandExecutorFactory {
         
         public FcliCommandExecutor() {
             // Literal arguments are data; fcli variable references must not be resolved in these
-            this.resolvedArgs = literalArguments ? args : FcliVariableHelper.resolveVariables(args);
+            var argsToParse = literalArguments ? args : FcliVariableHelper.resolveVariables(args);
+            this.resolvedArgs = addStrictDefaultOptions(argsToParse);
             this.replicatedLeafCommandSpec = replicateLeafCommandSpecWithParents(parseArgs(resolvedArgs));
+        }
+
+        private String[] addStrictDefaultOptions(String[] args) {
+            if ( strictDefaultOptionsIfNotPresent==null || strictDefaultOptionsIfNotPresent.isEmpty() ) { return args; }
+            // If no leaf command can be found, parsing will report an appropriate error
+            var leaf = findLeafCommand(args);
+            if ( leaf==null ) { return args; }
+            var leafSpec = leaf.spec();
+            var result = new ArrayList<>(Arrays.asList(args));
+            var unmatchedInsertIndex = leaf.cmdWordCount();
+            for ( var e : strictDefaultOptionsIfNotPresent.entrySet() ) {
+                var name = e.getKey();
+                var value = e.getValue();
+                if ( StringUtils.isBlank(value) ) { continue; }
+                var option = leafSpec.optionsMap().get(name);
+                if ( option!=null ) {
+                    if ( !hasOptionValue(result, option) ) { insertOption(result, name, value); }
+                } else if ( !leafSpec.unmatchedArgsBindings().isEmpty() ) {
+                    result.add(unmatchedInsertIndex++, name+"="+value);
+                } else {
+                    throw new FcliSimpleException(String.format("Command '%s' doesn't support option %s", leafSpec.qualifiedName(" "), name));
+                }
+            }
+            return result.toArray(String[]::new);
+        }
+
+        private record LeafCommand(CommandSpec spec, int cmdWordCount) {}
+
+        private LeafCommand findLeafCommand(String[] args) {
+            var root = getRootCommandLine();
+            synchronized (root) {
+                var current = root;
+                var cmdWordCount = 0;
+                for ( var arg : args ) {
+                    if ( current.getSubcommands().isEmpty() ) { break; }
+                    current = current.getSubcommands().get(arg);
+                    if ( current==null ) { return null; }
+                    cmdWordCount++;
+                }
+                return current.getSubcommands().isEmpty() ? new LeafCommand(current.getCommandSpec(), cmdWordCount) : null;
+            }
         }
 
         private ParseResult parseArgs(String[] resolvedArgs) {
@@ -249,25 +301,32 @@ public final class FcliCommandExecutorFactory {
         }
         
         private final void addOptionIfNotPresent(List<String> resolvedArgs, String optionName, String value) {
-            if ( StringUtils.isNotBlank(value) && hasOption(optionName) && !hasOptionValue(resolvedArgs, optionName) ) {
-                var separator = literalArguments ? resolvedArgs.indexOf("--") : -1;
-                var option = String.format("%s=%s", optionName, value);
-                if ( separator<0 ) {
-                    resolvedArgs.add(option);
-                } else {
-                    resolvedArgs.add(separator, option);
-                }
+            var option = StringUtils.isBlank(value) ? null : replicatedLeafCommandSpec.optionsMap().get(optionName);
+            if ( option!=null && !hasOptionValue(resolvedArgs, option) ) {
+                insertOption(resolvedArgs, optionName, value);
+            }
+        }
+
+        private final void insertOption(List<String> resolvedArgs, String optionName, String value) {
+            var separator = literalArguments ? resolvedArgs.indexOf("--") : -1;
+            var option = String.format("%s=%s", optionName, value);
+            if ( separator<0 ) {
+                resolvedArgs.add(option);
+            } else {
+                resolvedArgs.add(separator, option);
             }
         }
         
-        private final boolean hasOptionValue(List<String> resolvedArgs, String optionName) {
-            // TODO Do we manually check in resolvedArgs, or can we check using replicatedLeafCommandSpec.optionsMap()?
+        /** Check whether the given option has been specified through any of its names */
+        private final boolean hasOptionValue(List<String> resolvedArgs, OptionSpec option) {
             var args = literalArguments ? resolvedArgs.stream().takeWhile(s->!s.equals("--")) : resolvedArgs.stream();
-            return args.anyMatch(s->s.equals(optionName) || s.startsWith(optionName+"="));
+            return args.anyMatch(arg->Arrays.stream(option.names()).anyMatch(name->isOptionArg(arg, name)));
         }
-        
-        private final boolean hasOption(String optionName) {
-            return replicatedLeafCommandSpec.optionsMap().containsKey(optionName);
+
+        private static boolean isOptionArg(String arg, String optionName) {
+            if ( arg.equals(optionName) || arg.startsWith(optionName+"=") ) { return true; }
+            // Short options may have their value attached, like -fvalue
+            return optionName.length()==2 && !arg.startsWith("--") && arg.startsWith(optionName);
         }
 
         private CommandLine createCommandLine() {

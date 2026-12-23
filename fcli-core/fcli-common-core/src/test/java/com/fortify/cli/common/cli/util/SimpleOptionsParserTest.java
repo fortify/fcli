@@ -147,4 +147,22 @@ public class SimpleOptionsParserTest {
         assertEquals("myrelease", result.getOptionValuesById().get("release"), 
             "Should accept --rel alias");
     }
+
+    @Test
+    public void testLastOptionOccurrenceWinsAcrossAliases() {
+        List<IOptionDescriptor> options = List.of(
+            OptionDescriptor.builder()
+                .id("release")
+                .optionNames(new String[] {"--release", "--rel"})
+                .description("Release name")
+                .bool(false)
+                .build()
+        );
+        
+        var result = new SimpleOptionsParser(options).parse(new String[] {"--rel=a", "--release=b", "--rel=c"});
+        
+        assertFalse(result.hasValidationErrors(), 
+            "Should not have validation errors: " + result.getValidationErrors());
+        assertEquals("c", result.getOptionValuesById().get("release"));
+    }
 }
