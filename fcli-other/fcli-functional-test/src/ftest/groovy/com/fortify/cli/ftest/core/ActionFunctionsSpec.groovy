@@ -120,8 +120,8 @@ class ActionFunctionsSpec extends FcliBaseSpec {
                 SETUP_EXTRA_OPTS: "--on-unsigned=ignore --on-invalid-version=ignore",
                 COPY_FROM_RELEASE: "Sample App:Previous Release",
                 SAST_ASSESSMENT_TYPE: "Static Assessment",
-                DO_AVIATOR_AUDIT: "TRUE",
-                DO_SCA_SCAN: "False",
+                DO_AVIATOR_AUDIT: "true",
+                DO_SCA_SCAN: "false",
                 OVERRIDE_SAST_SETTINGS: "true",
                 DO_SAST_SCAN: "false",
                 DO_WAIT: "false"
