@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -193,6 +194,22 @@ class ActionFcliCommandResolverTest {
         var cmd = resolve("fcli fod rel ls \"--q=${cli.other} x\"");
         assertEquals(List.of("fod", "rel", "ls", "--q=selected x"), List.of(cmd.args()));
         assertFalse(cmd.literal());
+    }
+
+    @Test
+    void actionNameMayBeProvidedThroughOverrideOnly() {
+        var expr = SpelHelper.parseTemplateExpression("${#fcli.action('fod', cli.missing)}");
+        assertThrows(FcliSimpleException.class, () -> resolver.resolve(expr, "SAST_EXPORT", true));
+        env("SAST_EXPORT_ACTION", "custom");
+        assertEquals(List.of("fod", "action", "run", "custom"), List.of(resolver.resolve(expr, "SAST_EXPORT", true).args()));
+    }
+
+    @Test
+    void legacyTemplateFragmentsAreEvaluatedOnce() {
+        var counter = new AtomicInteger();
+        ctx.getVars().set("counter", new POJONode(counter));
+        assertEquals(List.of("x", "1"), List.of(resolve("fcli\nx ${counter.incrementAndGet()}").args()));
+        assertEquals(1, counter.get());
     }
 
     private ActionFcliCommandResolver.ResolvedFcliCommand resolve(String expr) {

@@ -93,7 +93,7 @@ public final class FcliCommandExecutorFactory {
      * should instead be passed as separate arguments.
      */
     public static String[] parseCommand(String cmd) {
-        return splitArgs(cmd.replaceFirst("^fcli +", ""));
+        return splitArgs(cmd.replaceFirst("^fcli\\s+", ""));
     }
 
     /**

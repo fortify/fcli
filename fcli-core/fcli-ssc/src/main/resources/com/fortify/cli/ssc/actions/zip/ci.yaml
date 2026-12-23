@@ -235,7 +235,7 @@ steps:
                 ${#fcli.cmd('aviator ssc audit --store=aviator_audit')
                   .option('--aviator-session', sessionName)
                   .option('--av', global.ci.av)
-                  .option('--app', aviator.app?:#var('av::application.name'))}
+                  .option('--app', aviator.app?:#var('av').application.name)}
               skip.if-reason:
                 - ${postScan.skipReason}                               # Skip if no scans were run
                 - ${aviator.skipReason}                                # Skip if Aviator audit is to be skipped

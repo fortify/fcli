@@ -121,7 +121,7 @@ For a complete, up-to-date function list:
 - CI: `ActionGitHubSpelFunctions`, `ActionGitLabSpelFunctions`, `ActionAdoSpelFunctions`, `ActionBitbucketSpelFunctions`
 
 ### Commonly used functions
-- `#fcli.cmd(cmd)` / `#fcli.action(module, action)` — immutable fcli command builders for `run.fcli::cmd` and `with.sessions` `login`/`logout`; chain `.option`, `.flag`, `.optionDefault`, `.optionsFromGroup`, `.param`/`.params`, `.optionsFromEnv`/`.optionDefaultsFromEnv`, `.splitArgs`/`.splitParams` (trusted input only), `.envPrefix`, `.envCustomization`. Values are passed as single literal arguments.
+- `#fcli.cmd(cmd)` / `#fcli.action(module, action)` — immutable fcli command builders for `run.fcli::cmd` and `with.sessions` `login`/`logout`; chain `.option`, `.flag`, `.optionDefault`, `.optionsFromGroup`, `.param`/`.params`, `.optionsFromEnv`/`.optionDefaultsFromEnv`, `.paramsFromText` (trusted input only), `.envPrefix`, `.envCustomization`. Values are passed as single literal arguments.
 - `#ifBlank(value, default)` — returns default if value is blank
 - `#extraOpts(prefix)` — retrieves `<prefix>_EXTRA_OPTS` env var
 - `#env(name)` — environment variable

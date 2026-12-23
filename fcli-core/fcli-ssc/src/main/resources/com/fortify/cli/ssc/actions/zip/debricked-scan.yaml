@@ -103,7 +103,7 @@ steps:
         cmd: >-
           ${#fcli.cmd('tool dcli run')
             .params({'scan', cli.sourceDir, '-t', cli.debrickedAccessToken, '-r', repo, '-b', branch})
-            .splitParams(extraScanOpts)}
+            .paramsFromText(extraScanOpts)}
         stdout: collect
         stderr: collect
         on.success:
@@ -129,6 +129,6 @@ steps:
             .option('--store', global.debrickedPublish.fcliVarName)}
   - if: ${!cli.skipWait}
     run.fcli:
-      WAIT: ${#fcli.cmd('ssc artifact wait-for').splitParams('::'+global.debrickedPublish.fcliVarName+'::')}
+      WAIT: ${#fcli.cmd('ssc artifact wait-for').param(#var(global.debrickedPublish.fcliVarName).id)}
 
       

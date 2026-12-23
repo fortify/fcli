@@ -29,7 +29,7 @@ steps:
         records.collect: true
   - run.fcli:
       countsByNewIssue:
-        cmd: ${#fcli.cmd('ssc issue count --by="New Issue"').option('--av', av.id).option('--fs', fs.guid)}
+        cmd: ${#fcli.cmd('ssc issue count').option('--av', av.id).option('--fs', fs.guid).option('--by', 'New Issue')}
         records.collect: true
   - check:
       noCritical:

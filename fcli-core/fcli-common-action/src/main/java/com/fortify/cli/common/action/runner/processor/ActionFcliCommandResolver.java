@@ -98,14 +98,14 @@ final class ActionFcliCommandResolver {
                 result.append(literal.getExpressionString());
                 continue;
             }
-            var value = unwrap(ctx.getVars().eval(part, Object.class));
+            var rawValue = ctx.getVars().eval(part, Object.class);
+            var value = unwrap(rawValue);
             if ( value instanceof ActionFcliCommandBuilder ) {
                 throw new FcliSimpleException(String.format(
                     "fcli command builders can't be combined with other text; use a single ${...} expression: %s",
                     cmd.getOriginalExpressionString()));
             }
-            // Non-string values are re-evaluated to apply standard SpEL conversion to string
-            var text = value==null || value instanceof String ? (String)value : ctx.getVars().eval(part, String.class);
+            var text = ctx.getVars().convert(rawValue, String.class);
             if ( text!=null ) { result.append(text); }
         }
         return result.toString();
@@ -162,6 +162,11 @@ final class ActionFcliCommandResolver {
             var action = envPrefix==null
                     ? builder.action()
                     : envOrDefault(envPrefix.replaceAll("_ACTION$", ""), "ACTION", builder.action());
+            if ( StringUtils.isBlank(action) ) {
+                throw new FcliSimpleException(envPrefix==null
+                        ? "#fcli.action(...) requires a non-blank action name"
+                        : String.format("No %s action specified; please specify %s_ACTION", builder.module(), envPrefix.replaceAll("_ACTION$", "")));
+            }
             var args = List.of(builder.module(), "action", "run", FcliCommandExecutorFactory.escapeAtFileReference(action));
             return new CmdWords(args, String.format("%s action run %s", builder.module(), action));
         } else {
@@ -188,10 +193,9 @@ final class ActionFcliCommandResolver {
         case option -> options.add(arg.name()+"="+arg.value());
         case flag -> options.add(arg.name());
         case optionDefault -> optionDefaults.put(arg.name(), arg.value());
-        case splitArgs -> options.addAll(splitTrusted(arg.value()));
         case optionsFromGroup -> addGroupOptions(arg.value(), options);
         case param -> params.add(FcliCommandExecutorFactory.escapeAtFileReference(arg.value()));
-        case splitParams -> params.addAll(splitTrusted(arg.value()));
+        case paramsFromText -> params.addAll(splitTrusted(arg.value()));
         }
     }
 

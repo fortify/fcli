@@ -72,7 +72,7 @@ public abstract class AbstractActionTest {
         collectUnsafeFcliCommands(action, "", false, violations);
         violations.removeIf(v->allowedCommandStringExpressions().contains(name+":"+v.substring(0, v.indexOf('='))));
         Assertions.assertEquals(List.of(), violations,
-                String.format("%s action %s uses fcli command strings with expressions instead of #fcli.cmd/#fcli.action builders", getType(), name));
+                String.format("%s action %s uses fcli command strings with expressions or quoted values instead of #fcli.cmd/#fcli.action builder methods", getType(), name));
     }
 
     protected Set<String> allowedCommandStringExpressions() {
@@ -80,6 +80,8 @@ public abstract class AbstractActionTest {
     }
 
     private static final Pattern FCLI_BUILDER_EXPRESSION = Pattern.compile("^\\$\\{\\s*#fcli\\.(cmd|action)\\(.*\\}$", Pattern.DOTALL);
+    // Builder command text is split on whitespace without shell-like quoting; use .option(...) for values with spaces
+    private static final Pattern FCLI_BUILDER_CMD_TEXT_WITH_QUOTES = Pattern.compile("#fcli\\.cmd\\(\\s*'[^']*\"");
 
     private static void collectUnsafeFcliCommands(JsonNode node, String path, boolean inRunFcli, List<String> violations) {
         if ( node==null ) { return; }
@@ -105,7 +107,8 @@ public abstract class AbstractActionTest {
 
     private static void checkFcliCommand(String path, JsonNode value, List<String> violations) {
         var cmd = value.asText().strip();
-        if ( cmd.contains("${") && !FCLI_BUILDER_EXPRESSION.matcher(cmd).matches() ) {
+        if ( (cmd.contains("${") && !FCLI_BUILDER_EXPRESSION.matcher(cmd).matches())
+                || FCLI_BUILDER_CMD_TEXT_WITH_QUOTES.matcher(cmd).find() ) {
             violations.add(path+"="+cmd);
         }
     }

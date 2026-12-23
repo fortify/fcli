@@ -100,5 +100,5 @@ steps:
               ${#fcli.cmd('tool sc-client run --logdir=.')
                 .option('--workdir', cli.sourceDir)
                 .params({'package', '-o', global.package.output})
-                .splitParams(cli.extraOpts)}
+                .paramsFromText(cli.extraOpts)}
       

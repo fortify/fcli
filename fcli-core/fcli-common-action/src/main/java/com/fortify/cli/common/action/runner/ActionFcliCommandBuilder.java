@@ -37,7 +37,7 @@ import com.fortify.cli.common.util.EnvHelper;
  * be re-used by multiple steps. Values passed to methods like {@link #option(String, Object)} and
  * {@link #param(Object)} are treated as data: they are passed to the fcli command as single,
  * literal arguments, without splitting, variable resolution or argument file expansion. Only text
- * passed to {@code #fcli.cmd(...)}, {@link #splitArgs(String)} and {@link #splitParams(String)} is
+ * passed to {@code #fcli.cmd(...)} and {@link #paramsFromText(String)} is
  * parsed as command-line text, so only action authors or pipeline owners should provide such text.
  */
 @Reflectable @SpelFunctions
@@ -48,7 +48,7 @@ public record ActionFcliCommandBuilder(
     private static final Pattern OPTION_NAME_PATTERN = Pattern.compile("^--?[^\\s=-][^\\s=]*$");
 
     public static enum CmdType { cmd, action }
-    public static enum ArgType { option, flag, optionDefault, splitArgs, optionsFromGroup, param, splitParams }
+    public static enum ArgType { option, flag, optionDefault, optionsFromGroup, param, paramsFromText }
 
     /** Single builder argument; value is the group name for {@link ArgType#optionsFromGroup} */
     @Reflectable
@@ -65,8 +65,8 @@ public record ActionFcliCommandBuilder(
 
     public static final ActionFcliCommandBuilder forAction(String module, String action) {
         if ( StringUtils.isBlank(module) ) { throw new FcliSimpleException("#fcli.action(...) requires a non-blank module name"); }
-        if ( StringUtils.isBlank(action) ) { throw new FcliSimpleException("#fcli.action(...) requires a non-blank action name"); }
-        return new ActionFcliCommandBuilder(CmdType.action, null, module, action, null, null, null);
+        // A blank action is allowed, as it may be provided through <envPrefix>_ACTION
+        return new ActionFcliCommandBuilder(CmdType.action, null, module, StringUtils.isBlank(action) ? null : action, null, null, null);
     }
 
     @SpelFunction(cat=fcli, desc="""
@@ -104,8 +104,8 @@ public record ActionFcliCommandBuilder(
     }
 
     @SpelFunction(cat=fcli, desc="""
-            Adds the given option if it hasn't been specified by any other means, like `<envPrefix>_EXTRA_OPTS`, \
-            `.splitArgs(...)` or `.optionsFromGroup(...)`. Option aliases are taken into account; for \
+            Adds the given option if it hasn't been specified by any other means, like `<envPrefix>_EXTRA_OPTS` \
+            or `.optionsFromGroup(...)`. Option aliases are taken into account; for \
             example, specifying `--release` in `<envPrefix>_EXTRA_OPTS` overrides `.optionDefault('--rel', ...)`. \
             The step fails if the command or action doesn't support the given option.
             
@@ -179,26 +179,11 @@ public record ActionFcliCommandBuilder(
     }
 
     @SpelFunction(cat=fcli, desc="""
-            Adds the arguments obtained by splitting the given text on whitespace, like the legacy \
-            string form of `run.fcli::cmd`. Double quotes group words, `::var::` references are \
-            resolved, and `@file` references are expanded. Arguments are added to the options \
-            section, before any positional parameters.
-            
-            Only use this for text written by action authors or pipeline owners, never for values \
-            from external sources like repository, branch or server data.
-            """,
-            returns="New command builder with the given arguments added")
-    public ActionFcliCommandBuilder splitArgs(
-            @SpelFunctionParam(name="text", desc="command-line text to split; ignored if `null` or blank") String text)
-    {
-        return StringUtils.isBlank(text) ? this : withArg(new Arg(ArgType.splitArgs, null, text));
-    }
-
-    @SpelFunction(cat=fcli, desc="""
             Adds the given positional parameter as a single, literal argument. Positional parameters \
             are passed after a `--` delimiter, so values starting with `-` can't be interpreted as \
-            options. The value may be any expression result; `::var::` and `@file` references in the \
-            value aren't resolved. If the value is `null`, the parameter is omitted. Lists are \
+            options; for `fcli tool * run` commands, positional parameters are passed to the tool. The \
+            value may be any expression result; `::var::` and `@file` references in the value aren't \
+            resolved. If the value is `null`, the parameter is omitted. Lists are \
             rejected; use `.params(...)` instead.
             """,
             returns="New command builder with the given parameter added")
@@ -226,15 +211,20 @@ public record ActionFcliCommandBuilder(
     }
 
     @SpelFunction(cat=fcli, desc="""
-            Adds positional parameters obtained by splitting the given text, using the same rules as \
-            `.splitArgs(...)`. Like `.param(...)`, the parameters are passed after a `--` delimiter. \
-            Only use this for text written by action authors or pipeline owners.
+            Adds positional parameters obtained by splitting the given text on whitespace, like the \
+            legacy string form of `run.fcli::cmd`. Double quotes group words, `::var::` references \
+            are resolved, and `@file` references are expanded. Like `.param(...)`, the parameters are \
+            passed after a `--` delimiter; for `fcli tool * run` commands, they are passed to the tool. \
+            For example, `.paramsFromText(cli.extraOpts)` passes user-specified extra options to the tool.
+            
+            Only use this for text written by action authors or pipeline owners, never for values \
+            from external sources like repository, branch or server data.
             """,
             returns="New command builder with the given parameters added")
-    public ActionFcliCommandBuilder splitParams(
+    public ActionFcliCommandBuilder paramsFromText(
             @SpelFunctionParam(name="text", desc="command-line text to split; ignored if `null` or blank") String text)
     {
-        return StringUtils.isBlank(text) ? this : withArg(new Arg(ArgType.splitParams, null, text));
+        return StringUtils.isBlank(text) ? this : withArg(new Arg(ArgType.paramsFromText, null, text));
     }
 
     @SpelFunction(cat=fcli, desc="""

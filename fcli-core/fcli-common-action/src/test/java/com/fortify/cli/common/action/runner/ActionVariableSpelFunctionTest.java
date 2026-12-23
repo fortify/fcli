@@ -13,7 +13,6 @@
 package com.fortify.cli.common.action.runner;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -28,6 +27,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.expression.spel.SpelEvaluationException;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.TextNode;
 import com.fortify.cli.common.cli.util.FcliExecutionContextHolder;
 import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.json.JsonHelper;
@@ -66,8 +66,8 @@ class ActionVariableSpelFunctionTest {
                   }
                 }
                 """);
-        FcliVariableHelper.save(VARIABLE_NAME, "nested.default", contents, true, false);
-        FcliVariableHelper.save("noDefault", null, contents, true, false);
+        FcliVariableHelper.save(VARIABLE_NAME, null, contents, true, false);
+        FcliVariableHelper.save("scalar", null, new TextNode("text"), true, false);
     }
 
     @AfterEach
@@ -88,45 +88,28 @@ class ActionVariableSpelFunctionTest {
     }
 
     @Test
-    void returnsWholeJsonAndTypedNestedValues() {
+    void returnsJsonContentsWithRegularPropertyAccess() {
         assertEquals(contents, eval("#var('typed')"));
-        assertEquals(42, eval("#var('typed::nested.number')"));
-        assertEquals(Boolean.TRUE, eval("#var('typed::nested.boolean')"));
-        assertTrue(((JsonNode)eval("#var('typed::nested.object')")).isObject());
-        assertTrue(((JsonNode)eval("#var('typed::nested.array')")).isArray());
-        assertEquals("default-value", eval("#var('typed::')"));
+        assertEquals(new TextNode("text"), eval("#var('scalar')"));
+        assertEquals(Boolean.TRUE, eval("#var('typed').nested.default=='default-value'"));
+        assertEquals("--x=42", evalTemplate("--x=${#var('typed').nested.number}"));
     }
 
     @Test
-    void scalarPropertiesBehaveAsPlainValuesInTemplatesAndComparisons() {
-        assertEquals("--x=default-value", evalTemplate("--x=${#var('typed::')}"));
-        assertEquals(Boolean.TRUE, eval("#var('typed::nested.default')=='default-value'"));
-        assertEquals(Boolean.TRUE, eval("#var('typed::nested.number')>40"));
-    }
-
-    @Test
-    void missingVariablePropertyAndDefaultAreStrictOrOptional() {
+    void missingVariableIsStrictOrOptional() {
         assertThrows(FcliSimpleException.class, () -> eval("#var('absent')"));
         assertNull(eval("#var('absent', false)"));
-
-        assertThrows(FcliSimpleException.class, () -> eval("#var('typed::missing')"));
-        assertNull(eval("#var('typed::missing', false)"));
-
-        assertThrows(FcliSimpleException.class, () -> eval("#var('noDefault::')"));
-        assertNull(eval("#var('noDefault::', false)"));
-
+        assertNull(eval("#var('absent', false)?.nested"));
         assertThrows(FcliSimpleException.class, () -> eval("#var('typed', false, true)"));
     }
 
     @Test
-    void malformedNamesExpressionsAndCorruptContentsAreNotTreatedAsMissing() throws Exception {
+    void malformedNamesAndCorruptContentsAreNotTreatedAsMissing() throws Exception {
         assertThrows(FcliSimpleException.class, () -> eval("#var('bad-name', false)"));
-        assertThrows(SpelEvaluationException.class, () -> eval("#var('typed::nested[', false)"));
-        assertThrows(SpelEvaluationException.class, () -> eval("#var('absent::nested[', false)"));
+        assertThrows(FcliSimpleException.class, () -> eval("#var('typed::nested', false)"));
 
         var contentsPath = FcliVariableHelper.getVariablesPath().resolve(VARIABLE_NAME).resolve("contents.json");
         Files.writeString(contentsPath, "not-json");
-        assertFalse(Files.notExists(contentsPath));
         var exception = assertThrows(SpelEvaluationException.class, () -> eval("#var('typed', false)"));
         assertTrue(exception.getCause() instanceof IllegalStateException);
     }
