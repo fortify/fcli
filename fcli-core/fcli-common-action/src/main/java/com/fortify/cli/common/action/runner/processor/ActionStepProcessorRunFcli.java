@@ -83,7 +83,7 @@ public class ActionStepProcessorRunFcli extends AbstractActionStepProcessorMapEn
         var recordConsumer = createFcliRecordConsumer(entry);
         var cmdExecutor = createCmdExecutor(entry, cmd, recordConsumer);
         if ( cmdExecutor!=null ) {
-            if ( recordConsumer!=null && !cmdExecutor.canCollectRecords() ) {
+            if ( recordConsumer!=null && !cmdExecutor.hasParseError() && !cmdExecutor.canCollectRecords() ) {
                 throw new FcliActionValidationException("Can't use records.for-each on fcli command: "+cmd.displayCmd());
             }
             cmdExecutor.execute();

@@ -88,7 +88,9 @@ public final class FcliCommandsSpelFunctions {
         split on whitespace like the legacy string form of `run.fcli::cmd`, so `::var::` references are \
         resolved and `@file` references are expanded; a leading `fcli` is optional. Never include values \
         from external sources in the command text; add these through builder methods like `.option(...)` \
-        or `.param(...)` instead, which pass each value as a single, literal argument. For example:
+        or `.param(...)` instead, which pass each value as a single, literal argument. The command text may \
+        not contain a `--` delimiter; positional parameters added through `.param(...)`, `.params(...)` or \
+        `.paramsFromText(...)` are automatically passed after `--`. For example:
 
         ```
         cmd: ${#fcli.cmd('fod sast-scan start').option('--rel', global.ci.rel).optionDefault('--notes', notes)}

@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=https://fortify.github.io/fcli/schemas/action/fcli-action-schema-dev-2.x.json
+
+author: ftest
+usage:
+  header: Ftest run.fcli throwing on.fail handler
+  description: Verifies that a throwing on.fail handler for an fcli argument parse error runs only once
+
+steps:
+  - run.fcli:
+      INVALID_OPTION:
+        cmd: ${#fcli.cmd('util all-commands list').flag('--no-such-option', true)}
+        stderr: suppress
+        on.fail:
+          - out.write:
+              stdout: onFail=${INVALID_OPTION.exitCode}
+          - throw: on.fail handler failed

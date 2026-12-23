@@ -20,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeAll;
@@ -133,6 +134,18 @@ class FcliCommandExecutorFactoryTest {
                 .build().create().execute();
         assertEquals(0, result.getExitCode(), result.getErr());
         assertEquals("simple", DummyCommand.progress);
+    }
+
+    @Test
+    void parseErrorCallbacksAreInvokedOnceOnExecution() {
+        var count = new AtomicInteger();
+        var executor = FcliCommandExecutorFactory.builder()
+                .literalArgs("--unknown")
+                .onFail(r->{ count.incrementAndGet(); throw new IllegalStateException("handler failed"); })
+                .build().create();
+        assertEquals(0, count.get());
+        assertThrows(IllegalStateException.class, executor::execute);
+        assertEquals(1, count.get());
     }
 
     @Test

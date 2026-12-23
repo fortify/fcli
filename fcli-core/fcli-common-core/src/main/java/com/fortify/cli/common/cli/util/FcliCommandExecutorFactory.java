@@ -147,7 +147,7 @@ public final class FcliCommandExecutorFactory {
         private final String[] resolvedArgs;
         private final CommandSpec replicatedLeafCommandSpec;
         private final ParseResult leafParseResult;
-        private Result parseErrorResult = null;
+        private ParameterException parseException = null;
         
         public FcliCommandExecutor() {
             // Literal arguments are data; fcli variable references must not be resolved in these
@@ -214,7 +214,7 @@ public final class FcliCommandExecutorFactory {
         /**
          * Parse the given arguments using the shared command tree. If lenient is true, parse errors
          * are collected instead of thrown, and null is returned on unrecoverable errors. Otherwise,
-         * parse errors are reported through {@link #parseErrorResult}.
+         * parse errors are stored in {@link #parseException}, to be reported on execution.
          */
         private ParseResult parseArgs(String[] resolvedArgs, boolean lenient) {
             try {
@@ -233,7 +233,7 @@ public final class FcliCommandExecutorFactory {
                     }
                 }
             } catch ( ParameterException e ) {
-                if ( !lenient ) { this.parseErrorResult = call(()->handleParseException(resolvedArgs, e)); }
+                if ( !lenient ) { this.parseException = e; }
                 return null;
             }
         }
@@ -250,7 +250,8 @@ public final class FcliCommandExecutorFactory {
         }
 
         public final Result execute() {
-            if ( parseErrorResult!=null ) { return parseErrorResult; }
+            // Report parse errors on execution rather than construction, to invoke callbacks only once
+            if ( parseException!=null ) { return call(()->handleParseException(resolvedArgs, parseException)); }
             if ( (recordConsumer!=null || metadataConsumer!=null) && canCollectRecords() ) { setPerCommandConsumers(); }
             return call(()->_execute());
         }
@@ -341,11 +342,16 @@ public final class FcliCommandExecutorFactory {
         }
 
         public final boolean canCollectRecords() {
-            return FcliCommandSpecHelper.canCollectRecords(replicatedLeafCommandSpec);
+            return replicatedLeafCommandSpec!=null && FcliCommandSpecHelper.canCollectRecords(replicatedLeafCommandSpec);
+        }
+
+        /** Whether argument parsing failed; the parse error is reported by {@link #execute()}. */
+        public final boolean hasParseError() {
+            return parseException!=null;
         }
 
         private OutputType resolveStdoutOutputType() {
-            return replicatedLeafCommandSpec!=null && canCollectRecords()
+            return canCollectRecords()
                     ? stdoutOutputTypeIfRecordCollectionSupported
                     : stdoutOutputTypeIfRecordCollectionNotSupported;
         }

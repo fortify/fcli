@@ -171,6 +171,11 @@ final class ActionFcliCommandResolver {
             return new CmdWords(args, String.format("%s action run %s", builder.module(), action));
         } else {
             var rawWords = FcliCommandExecutorFactory.parseCommand(builder.cmdText().trim());
+            if ( Arrays.asList(rawWords).contains("--") ) {
+                throw new FcliSimpleException(String.format(
+                    "#fcli.cmd('%s') may not contain '--'; use .param(...), .params(...) or .paramsFromText(...) for positional parameters",
+                    builder.cmdText().trim()));
+            }
             var display = String.join(" ", Arrays.stream(rawWords).takeWhile(w->!w.startsWith("-")).toList());
             return new CmdWords(Arrays.asList(FcliVariableHelper.resolveVariables(rawWords)), display);
         }

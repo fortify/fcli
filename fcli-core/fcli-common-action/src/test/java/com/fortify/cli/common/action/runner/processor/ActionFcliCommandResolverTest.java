@@ -184,6 +184,12 @@ class ActionFcliCommandResolverTest {
     }
 
     @Test
+    void builderCommandTextMayNotContainEndOfOptionsDelimiter() {
+        var e = assertThrows(FcliSimpleException.class, () -> resolve("${#fcli.cmd('x --').option('--output', 'json')}"));
+        assertTrue(e.getMessage().contains(".param("), e.getMessage());
+    }
+
+    @Test
     void invalidOptionNamesAreRejected() {
         assertThrows(Exception.class, () -> resolve("${#fcli.cmd('x').option('rel', 'r')}"));
         assertThrows(Exception.class, () -> resolve("${#fcli.cmd('x').option('--rel=x', 'r')}"));

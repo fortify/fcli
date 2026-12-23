@@ -14,6 +14,7 @@ class ActionFunctionsSpec extends FcliBaseSpec {
     @Shared @TestResource("runtime/actions/run-fcli-shared-state-child.yaml") String runFcliSharedStateChildActionPath
     @Shared @TestResource("runtime/actions/run-fcli-builder-cmd.yaml") String runFcliBuilderCmdActionPath
     @Shared @TestResource("runtime/actions/run-fcli-on-fail.yaml") String runFcliOnFailActionPath
+    @Shared @TestResource("runtime/actions/run-fcli-on-fail-throw.yaml") String runFcliOnFailThrowActionPath
     @Shared @TestResource("runtime/actions/fod-ci-setup-echo.yaml") String fodCiSetupActionPath
     
     def "fn-call-spel"() {
@@ -92,6 +93,14 @@ class ActionFunctionsSpec extends FcliBaseSpec {
             !new File("injected.txt").exists()
     }
 
+    def "run.fcli runs throwing on.fail handler only once on argument parse errors"() {
+        when:
+            def result = Fcli.run("action run ${runFcliOnFailThrowActionPath} --progress=none --on-unsigned=ignore --on-invalid-version=ignore",
+                {it.expectSuccess(false)})
+        then:
+            result.stdout.findAll { it.contains("onFail=") }.size() == 1
+    }
+
     def "run.fcli runs on.fail steps if command can't be resolved"() {
         when:
             def result = Fcli.run("action run ${runFcliOnFailActionPath} --progress=none --on-unsigned=ignore --on-invalid-version=ignore")
@@ -111,8 +120,8 @@ class ActionFunctionsSpec extends FcliBaseSpec {
                 SETUP_EXTRA_OPTS: "--on-unsigned=ignore --on-invalid-version=ignore",
                 COPY_FROM_RELEASE: "Sample App:Previous Release",
                 SAST_ASSESSMENT_TYPE: "Static Assessment",
-                DO_AVIATOR_AUDIT: "true",
-                DO_SCA_SCAN: "false",
+                DO_AVIATOR_AUDIT: "TRUE",
+                DO_SCA_SCAN: "False",
                 OVERRIDE_SAST_SETTINGS: "true",
                 DO_SAST_SCAN: "false",
                 DO_WAIT: "false"

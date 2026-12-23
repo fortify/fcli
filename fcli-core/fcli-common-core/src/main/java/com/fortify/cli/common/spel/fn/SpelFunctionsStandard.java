@@ -328,25 +328,12 @@ public class SpelFunctionsStandard {
 
     @SpelFunction(cat=fcli, desc = """
             Retrieves the contents of an fcli variable that was stored through the --store option \
-            on a previous fcli invocation. Properties can be accessed as usual, for example \
-            `#var('myVar').rootProp.subProp`. By default, an error is thrown if the variable doesn't exist; \
-            pass `false` as the second argument to return `null` instead. Corrupt variable contents always \
-            result in an error.
+            on a previous fcli invocation, throwing an error if the variable does not exist.
             """,
-            returns="The JSON contents for the given fcli variable name")
+                returns="The JSON contents for the given fcli variable name")
     public static final JsonNode var(
-            @SpelFunctionParam(name="name", desc="the name of the variable to retrieve") String name,
-            @SpelFunctionParam(name="failIfUnavailable", desc="if `false`, return `null` if the variable doesn't exist; defaults to `true`", type="boolean", optional=true) boolean... failIfUnavailable)
+            @SpelFunctionParam(name="name", desc="the name of the variable to retrieve") String name)
     {
-        if ( name==null ) { throw new FcliSimpleException("Variable name passed to #var may not be null"); }
-        if ( failIfUnavailable!=null && failIfUnavailable.length>1 ) {
-            throw new FcliSimpleException("#var(name[, failIfUnavailable]) only takes up to two arguments");
-        }
-        var fail = failIfUnavailable==null || failIfUnavailable.length==0 || failIfUnavailable[0];
-        if ( !FcliVariableHelper.exists(name) ) {
-            if ( !fail ) { return null; }
-            throw new FcliSimpleException("Variable "+name+" not found");
-        }
         return FcliVariableHelper.getVariableContents(name, true);
     }
 
