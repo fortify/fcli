@@ -41,7 +41,6 @@ import lombok.Data;
 import picocli.CommandLine;
 import picocli.CommandLine.ExecutionException;
 import picocli.CommandLine.Model.CommandSpec;
-import picocli.CommandLine.Model.OptionSpec;
 import picocli.CommandLine.Model.ParserSpec;
 import picocli.CommandLine.ParameterException;
 import picocli.CommandLine.ParseResult;
@@ -147,13 +146,16 @@ public final class FcliCommandExecutorFactory {
         private static final Logger LOG = LoggerFactory.getLogger(FcliCommandExecutor.class);
         private final String[] resolvedArgs;
         private final CommandSpec replicatedLeafCommandSpec;
+        private final ParseResult leafParseResult;
         private Result parseErrorResult = null;
         
         public FcliCommandExecutor() {
             // Literal arguments are data; fcli variable references must not be resolved in these
             var argsToParse = literalArguments ? args : FcliVariableHelper.resolveVariables(args);
             this.resolvedArgs = addStrictDefaultOptions(argsToParse);
-            this.replicatedLeafCommandSpec = replicateLeafCommandSpecWithParents(parseArgs(resolvedArgs));
+            var parseResult = parseArgs(resolvedArgs, false);
+            this.leafParseResult = getLeafParseResult(parseResult);
+            this.replicatedLeafCommandSpec = replicateLeafCommandSpecWithParents(parseResult);
         }
 
         private String[] addStrictDefaultOptions(String[] args) {
@@ -162,6 +164,8 @@ public final class FcliCommandExecutorFactory {
             var leaf = findLeafCommand(args);
             if ( leaf==null ) { return args; }
             var leafSpec = leaf.spec();
+            // Options may be specified through aliases or argument files, so use parse results
+            var leafParseResult = getLeafParseResult(parseArgs(args, true));
             var result = new ArrayList<>(Arrays.asList(args));
             var unmatchedInsertIndex = leaf.cmdWordCount();
             for ( var e : strictDefaultOptionsIfNotPresent.entrySet() ) {
@@ -170,7 +174,7 @@ public final class FcliCommandExecutorFactory {
                 if ( StringUtils.isBlank(value) ) { continue; }
                 var option = leafSpec.optionsMap().get(name);
                 if ( option!=null ) {
-                    if ( !hasOptionValue(result, option) ) { insertOption(result, name, value); }
+                    if ( !hasMatchedOption(leafParseResult, name) ) { insertOption(result, name, value); }
                 } else if ( !leafSpec.unmatchedArgsBindings().isEmpty() ) {
                     result.add(unmatchedInsertIndex++, name+"="+value);
                 } else {
@@ -197,23 +201,39 @@ public final class FcliCommandExecutorFactory {
             }
         }
 
-        private ParseResult parseArgs(String[] resolvedArgs) {
+        private static ParseResult getLeafParseResult(ParseResult parseResult) {
+            var current = parseResult;
+            while ( current!=null && current.subcommand()!=null ) { current = current.subcommand(); }
+            return current;
+        }
+
+        private static boolean hasMatchedOption(ParseResult leafParseResult, String optionName) {
+            return leafParseResult!=null && leafParseResult.hasMatchedOption(optionName);
+        }
+
+        /**
+         * Parse the given arguments using the shared command tree. If lenient is true, parse errors
+         * are collected instead of thrown, and null is returned on unrecoverable errors. Otherwise,
+         * parse errors are reported through {@link #parseErrorResult}.
+         */
+        private ParseResult parseArgs(String[] resolvedArgs, boolean lenient) {
             try {
                 var root = getRootCommandLine();
                 synchronized (root) {
                     // This shared command tree is used only for the initial parse; restore its
                     // settings before leaving the lock so legacy invocations keep their behavior.
-                    var parserSettings = literalArguments ? literalParserSettings(root.getCommandSpec()) : null;
+                    var parserSettings = new IdentityHashMap<ParserSpec, ParserSpec>();
+                    configureParser(root.getCommandSpec(), lenient, parserSettings);
                     try {
                         return root.parseArgs(resolvedArgs);
                     } finally {
-                        if ( parserSettings!=null ) {
-                            parserSettings.forEach((parser, trimQuotes)->parser.trimQuotes(trimQuotes));
-                        }
+                        parserSettings.forEach((parser, original)->parser
+                                .trimQuotes(original.trimQuotes())
+                                .collectErrors(original.collectErrors()));
                     }
                 }
             } catch ( ParameterException e ) {
-                this.parseErrorResult = call(()->handleParseException(resolvedArgs, e));
+                if ( !lenient ) { this.parseErrorResult = call(()->handleParseException(resolvedArgs, e)); }
                 return null;
             }
         }
@@ -274,19 +294,14 @@ public final class FcliCommandExecutorFactory {
             return commandLine.execute(args);
         }
 
-        private Map<ParserSpec, Boolean> literalParserSettings(CommandSpec root) {
-            var settings = new IdentityHashMap<ParserSpec, Boolean>();
-            configureLiteralParser(root, settings);
-            return settings;
-        }
-
-        private void configureLiteralParser(CommandSpec spec, Map<ParserSpec, Boolean> settings) {
+        private void configureParser(CommandSpec spec, boolean lenient, Map<ParserSpec, ParserSpec> originalSettings) {
             var parser = spec.parser();
-            if ( settings.containsKey(parser) ) { return; }
-            settings.put(parser, parser.trimQuotes());
+            if ( originalSettings.containsKey(parser) ) { return; }
+            originalSettings.put(parser, new ParserSpec().trimQuotes(parser.trimQuotes()).collectErrors(parser.collectErrors()));
             // Quotes in structured arguments are data, not shell quoting.
-            parser.trimQuotes(false);
-            spec.subcommands().values().forEach(command->configureLiteralParser(command.getCommandSpec(), settings));
+            if ( literalArguments ) { parser.trimQuotes(false); }
+            if ( lenient ) { parser.collectErrors(true); }
+            spec.subcommands().values().forEach(command->configureParser(command.getCommandSpec(), lenient, originalSettings));
         }
 
         private String[] addOptionsIfNotPresent(String[] resolvedArgs) {
@@ -302,7 +317,7 @@ public final class FcliCommandExecutorFactory {
         
         private final void addOptionIfNotPresent(List<String> resolvedArgs, String optionName, String value) {
             var option = StringUtils.isBlank(value) ? null : replicatedLeafCommandSpec.optionsMap().get(optionName);
-            if ( option!=null && !hasOptionValue(resolvedArgs, option) ) {
+            if ( option!=null && !hasMatchedOption(leafParseResult, optionName) ) {
                 insertOption(resolvedArgs, optionName, value);
             }
         }
@@ -316,22 +331,10 @@ public final class FcliCommandExecutorFactory {
                 resolvedArgs.add(separator, option);
             }
         }
-        
-        /** Check whether the given option has been specified through any of its names */
-        private final boolean hasOptionValue(List<String> resolvedArgs, OptionSpec option) {
-            var args = literalArguments ? resolvedArgs.stream().takeWhile(s->!s.equals("--")) : resolvedArgs.stream();
-            return args.anyMatch(arg->Arrays.stream(option.names()).anyMatch(name->isOptionArg(arg, name)));
-        }
-
-        private static boolean isOptionArg(String arg, String optionName) {
-            if ( arg.equals(optionName) || arg.startsWith(optionName+"=") ) { return true; }
-            // Short options may have their value attached, like -fvalue
-            return optionName.length()==2 && !arg.startsWith("--") && arg.startsWith(optionName);
-        }
 
         private CommandLine createCommandLine() {
             var cl = new CommandLine(replicatedLeafCommandSpec.root());
-            if ( literalArguments ) { literalParserSettings(cl.getCommandSpec()); }
+            if ( literalArguments ) { configureParser(cl.getCommandSpec(), false, new IdentityHashMap<>()); }
             cl.setExecutionExceptionHandler(FcliExecutionExceptionHandler.INSTANCE);
             FcliExecutionStrategyFactory.configureCommandLine(cl);
             return cl;

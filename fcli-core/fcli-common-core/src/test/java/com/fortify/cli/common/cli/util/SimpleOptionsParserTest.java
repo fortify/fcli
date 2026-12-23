@@ -158,10 +158,10 @@ public class SimpleOptionsParserTest {
                 .bool(false)
                 .build()
         );
-        
+
         var result = new SimpleOptionsParser(options).parse(new String[] {"--rel=a", "--release=b", "--rel=c"});
-        
-        assertFalse(result.hasValidationErrors(), 
+
+        assertFalse(result.hasValidationErrors(),
             "Should not have validation errors: " + result.getValidationErrors());
         assertEquals("c", result.getOptionValuesById().get("release"));
     }

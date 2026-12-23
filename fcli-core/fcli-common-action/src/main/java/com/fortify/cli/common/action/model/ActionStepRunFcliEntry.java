@@ -138,9 +138,9 @@ public final class ActionStepRunFcliEntry extends AbstractActionStepElement impl
         through `#fcli.cmd(...)` or `#fcli.action(...)`. Some examples:
         
         fcli fod rel ls
-        
+
         ${#fcli.cmd('ssc appversion get --embed=attrValuesByName').option('--av', av.id)}
-        
+
         Command strings are split on whitespace, with double quotes grouping words; this is done \
         after evaluating any `${...}` expressions. As such, quotes and whitespace in evaluated values \
         affect how the command is split. Never interpolate values from untrusted sources, like \

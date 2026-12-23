@@ -13,6 +13,7 @@ class ActionFunctionsSpec extends FcliBaseSpec {
     @Shared @TestResource("runtime/actions/run-fcli-shared-state-parent.yaml") String runFcliSharedStateParentActionPath
     @Shared @TestResource("runtime/actions/run-fcli-shared-state-child.yaml") String runFcliSharedStateChildActionPath
     @Shared @TestResource("runtime/actions/run-fcli-builder-cmd.yaml") String runFcliBuilderCmdActionPath
+    @Shared @TestResource("runtime/actions/run-fcli-on-fail.yaml") String runFcliOnFailActionPath
     @Shared @TestResource("runtime/actions/fod-ci-setup-echo.yaml") String fodCiSetupActionPath
     
     def "fn-call-spel"() {
@@ -89,6 +90,16 @@ class ActionFunctionsSpec extends FcliBaseSpec {
                 it.any { it.contains("cannot convert '"+value+"'") }
             }
             !new File("injected.txt").exists()
+    }
+
+    def "run.fcli runs on.fail steps if command can't be resolved"() {
+        when:
+            def result = Fcli.run("action run ${runFcliOnFailActionPath} --progress=none --on-unsigned=ignore --on-invalid-version=ignore")
+        then:
+            verifyAll(result.stdout) {
+                it.any { it.contains("onFail=FAILED, true") }
+                it.any { it.contains("after=true") }
+            }
     }
 
     def "FoD CI forwards generated release setup options"() {

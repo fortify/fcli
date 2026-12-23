@@ -16,6 +16,8 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -23,6 +25,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import com.fortify.cli.common.cli.cmd.AbstractRunnableCommand;
 import com.fortify.cli.common.exception.FcliSimpleException;
@@ -122,6 +125,17 @@ class FcliCommandExecutorFactoryTest {
     }
 
     @Test
+    void progressOptionIsNotAddedIfSpecifiedInArgumentFile(@TempDir Path tempDir) throws Exception {
+        var argFile = Files.writeString(tempDir.resolve("args.txt"), "--progress=simple");
+        var result = FcliCommandExecutorFactory.builder()
+                .cmd("@"+argFile)
+                .progressOptionValueIfNotPresent("none")
+                .build().create().execute();
+        assertEquals(0, result.getExitCode(), result.getErr());
+        assertEquals("simple", DummyCommand.progress);
+    }
+
+    @Test
     void legacyCommandStringsStillResolveQuotesAndArgumentFiles() {
         var result = FcliCommandExecutorFactory.builder()
                 .cmd("fcli \"--opt=a b\" p1 \"p 2\"")
@@ -152,6 +166,30 @@ class FcliCommandExecutorFactoryTest {
             assertEquals(0, result.getExitCode(), result.getErr());
             assertEquals("x", DummyCommand.option);
         }
+    }
+
+    @Test
+    void strictDefaultOptionsDontOverrideOptionsFromArgumentFiles(@TempDir Path tempDir) throws Exception {
+        var argFile = Files.writeString(tempDir.resolve("args.txt"), "-o x");
+        var result = FcliCommandExecutorFactory.builder()
+                .args(new String[] {"@"+argFile})
+                .literalArguments(true)
+                .strictDefaultOptionsIfNotPresent(Map.of("--opt", "default"))
+                .build().create().execute();
+        assertEquals(0, result.getExitCode(), result.getErr());
+        assertEquals("x", DummyCommand.option);
+    }
+
+    @Test
+    void strictDefaultOptionsIgnoreLiteralArgumentFileReferences(@TempDir Path tempDir) throws Exception {
+        var argFile = "@"+Files.writeString(tempDir.resolve("args.txt"), "--opt=x");
+        var result = FcliCommandExecutorFactory.builder()
+                .literalArgs("--", argFile)
+                .strictDefaultOptionsIfNotPresent(Map.of("--opt", "default"))
+                .build().create().execute();
+        assertEquals(0, result.getExitCode(), result.getErr());
+        assertEquals("default", DummyCommand.option);
+        assertEquals(List.of(argFile), DummyCommand.positionals);
     }
 
     @Test

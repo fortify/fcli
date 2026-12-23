@@ -71,9 +71,11 @@ public record ActionFcliCommandBuilder(
 
     @SpelFunction(cat=fcli, desc="""
             Adds the given option, passing the value as a single, literal argument. The option is fixed: \
-            if `<envPrefix>_EXTRA_OPTS` also specifies this option, the step fails. Use \
+            if `<envPrefix>_EXTRA_OPTS` also specifies this option under the same name, the step fails. \
+            Other ways of specifying the option, like an alias or an `@file` argument file, may also be \
+            rejected for regular fcli commands; for actions, the fixed value takes precedence. Use \
             `.optionDefault(...)` instead if users should be able to override the option value.
-            
+
             The option name must be written by the action author, like `--rel`. The value may be any \
             expression result, like a variable, environment variable or value from external data; \
             `::var::` references, `@file` references, quotes and whitespace in the value are passed \
@@ -108,7 +110,7 @@ public record ActionFcliCommandBuilder(
             or `.optionsFromGroup(...)`. Option aliases are taken into account; for \
             example, specifying `--release` in `<envPrefix>_EXTRA_OPTS` overrides `.optionDefault('--rel', ...)`. \
             The step fails if the command or action doesn't support the given option.
-            
+
             Allowed inputs are the same as for `.option(...)`.
             """,
             returns="New command builder with the given option default added")
@@ -137,7 +139,7 @@ public record ActionFcliCommandBuilder(
             environment variable names, like `--url=FOD_URL --client-id=FOD_CLIENT_ID`; options for \
             which the environment variable isn't defined or blank are omitted. Each environment \
             variable value is passed as a single, literal argument.
-            
+
             The mapping must be written by the action author; values from external sources are \
             not allowed.
             """,
@@ -153,7 +155,7 @@ public record ActionFcliCommandBuilder(
             For example, `.optionDefaultsFromEnv('--copy-from=COPY_FROM_RELEASE --oss=DO_SCA_SCAN')` \
             passes `--copy-from` and `--oss` based on the given environment variables, unless these \
             options were specified in `<envPrefix>_EXTRA_OPTS`.
-            
+
             The mapping must be written by the action author; values from external sources are \
             not allowed.
             """,
@@ -183,8 +185,8 @@ public record ActionFcliCommandBuilder(
             are passed after a `--` delimiter, so values starting with `-` can't be interpreted as \
             options; for `fcli tool * run` commands, positional parameters are passed to the tool. The \
             value may be any expression result; `::var::` and `@file` references in the value aren't \
-            resolved. If the value is `null`, the parameter is omitted. Lists are \
-            rejected; use `.params(...)` instead.
+            resolved. If the value is `null`, the parameter is omitted; unlike option values, an \
+            empty string is passed as an empty argument. Lists are rejected; use `.params(...)` instead.
             """,
             returns="New command builder with the given parameter added")
     public ActionFcliCommandBuilder param(
@@ -216,7 +218,7 @@ public record ActionFcliCommandBuilder(
             are resolved, and `@file` references are expanded. Like `.param(...)`, the parameters are \
             passed after a `--` delimiter; for `fcli tool * run` commands, they are passed to the tool. \
             For example, `.paramsFromText(cli.extraOpts)` passes user-specified extra options to the tool.
-            
+
             Only use this for text written by action authors or pipeline owners, never for values \
             from external sources like repository, branch or server data.
             """,
@@ -233,7 +235,7 @@ public record ActionFcliCommandBuilder(
             `<envPrefix>_ACTION` overrides the action to run. If `envPrefix` ends with `_ACTION`, this \
             suffix is not duplicated, so `PACKAGE_ACTION` uses `PACKAGE_ACTION` and \
             `PACKAGE_ACTION_EXTRA_OPTS`.
-            
+
             In `run.fcli` instructions, the prefix defaults to the step name, so this method is only \
             needed if the environment variable names differ from the step name.
             """,

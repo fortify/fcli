@@ -135,7 +135,7 @@ public final class ActionRunnerVars {
     public final <T> T convert(Object value, Class<T> returnType) {
         return value==null ? null : spelEvaluator.evaluate(ROOT_EXPRESSION, value, returnType);
     }
-    
+
     public final <T> Map<String, T> eval(Map<String, TemplateExpression> expressions, Class<T> valueType) {
         Map<String, T> result = new LinkedHashMap<>();
         if ( expressions!=null ) {

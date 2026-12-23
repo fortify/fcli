@@ -208,7 +208,10 @@ public class ActionStepProcessorRunFcli extends AbstractActionStepProcessorMapEn
         getVars().set(String.format(FMT_FAILED, name), BooleanNode.TRUE);
         getVars().set(String.format(FMT_DEPENDENCY_SKIP_REASON, name), new TextNode(String.format("%s failed", name)));
         setGroupVars(fcli);
-        if ( failOnError(fcli) ) {
+        if ( fcli.getOnFail()!=null ) {
+            LOG.debug("Fcli command terminated with an exception; running on.fail steps", t);
+            processSteps(fcli.getOnFail());
+        } else if ( failOnError(fcli) ) {
             throw new FcliActionStepException("Fcli command terminated with an exception", t);
         } else {
             t.printStackTrace();

@@ -89,11 +89,11 @@ public final class FcliCommandsSpelFunctions {
         resolved and `@file` references are expanded; a leading `fcli` is optional. Never include values \
         from external sources in the command text; add these through builder methods like `.option(...)` \
         or `.param(...)` instead, which pass each value as a single, literal argument. For example:
-        
+
         ```
         cmd: ${#fcli.cmd('fod sast-scan start').option('--rel', global.ci.rel).optionDefault('--notes', notes)}
         ```
-        
+
         Each builder method returns a new builder, so a partially configured builder can be stored in a \
         variable and be extended by multiple steps.
         """,
@@ -109,7 +109,7 @@ public final class FcliCommandsSpelFunctions {
         With environment customization enabled (see `.envPrefix(...)`), `<envPrefix>_ACTION` overrides \
         the action to run. Supports the same builder methods as `#fcli.cmd(...)`; action options are \
         added through `.option(...)` or `.optionDefault(...)`. For example:
-        
+
         ```
         cmd: ${#fcli.action('fod', 'check-policy').option('--rel', global.ci.rel)}
         ```
