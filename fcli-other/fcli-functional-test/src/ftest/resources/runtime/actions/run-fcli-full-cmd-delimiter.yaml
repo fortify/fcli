@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://fortify.github.io/fcli/schemas/action/fcli-action-schema-dev-2.x.json
+
+author: ftest
+usage:
+  header: Ftest run.fcli full command with end-of-options delimiter
+  description: |
+    Verifies that a full, trusted command (like the SSC CI Debricked wait command) may contain
+    '--' and stored-variable references, with <PREFIX>_EXTRA_OPTS inserted before the delimiter.
+
+steps:
+  - run.fcli:
+      STORE:
+        cmd: fcli util sample-data get 5 --store ftestWaitVar
+        stdout: suppress
+  - var.set:
+      global.waitForCmd: 'fcli util sample-data get -- ::ftestWaitVar::get(0).id'
+  - run.fcli:
+      WAIT:
+        cmd: ${#fcli.cmd(global.waitForCmd).envPrefix('DEBRICKED_WAIT').envCustomization(true)}
+        stdout: collect
+  - out.write:
+      stdout: waited=${WAIT.stdout}
+  - run.fcli:
+      CLEANUP:
+        cmd: fcli util variable delete ftestWaitVar
+        stdout: suppress

@@ -21,8 +21,8 @@ import java.util.Map;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.expression.common.LiteralExpression;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.POJONode;
+import com.fortify.cli.common.action.runner.ActionEnvCustomizationHelper;
 import com.fortify.cli.common.action.runner.ActionFcliCommandBuilder;
 import com.fortify.cli.common.action.runner.ActionFcliCommandBuilder.Arg;
 import com.fortify.cli.common.action.runner.ActionFcliCommandBuilder.ArgType;
@@ -32,7 +32,6 @@ import com.fortify.cli.common.cli.util.FcliCommandExecutorFactory;
 import com.fortify.cli.common.cli.util.FcliCommandExecutorFactory.FcliCommandExecutorFactoryBuilder;
 import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.spel.wrapper.TemplateExpression;
-import com.fortify.cli.common.util.EnvHelper;
 import com.fortify.cli.common.variable.FcliVariableHelper;
 
 import lombok.RequiredArgsConstructor;
@@ -43,7 +42,9 @@ import lombok.RequiredArgsConstructor;
  * split arguments) is split and has fcli variable references resolved; all other values are
  * passed as single arguments, with argument file references escaped. Resulting argument order:
  * command words, extra options, other options in the order specified, and finally {@code --}
- * followed by positional parameters, if any.
+ * followed by positional parameters, if any. If the command text includes {@code --}, extra options
+ * and other options are inserted before it, and positional parameters are appended to those
+ * following it.
  */
 @RequiredArgsConstructor
 final class ActionFcliCommandResolver {
@@ -70,20 +71,13 @@ final class ActionFcliCommandResolver {
      * @param defaultEnvCustomization Whether to enable environment customization if not specified on a command builder
      */
     ResolvedFcliCommand resolve(TemplateExpression cmd, String defaultEnvPrefix, boolean defaultEnvCustomization) {
-        var value = cmd.isSingleFragment() ? ctx.getVars().eval(cmd, Object.class) : evalAsLegacyString(cmd);
-        if ( value instanceof POJONode pojo ) { value = pojo.getPojo(); }
-        if ( value instanceof ActionFcliCommandBuilder builder ) {
+        if ( !cmd.isSingleFragment() ) { return resolveLegacy(evalAsLegacyString(cmd), cmd); }
+        var rawValue = ctx.getVars().eval(cmd, Object.class);
+        if ( unwrap(rawValue) instanceof ActionFcliCommandBuilder builder ) {
             return resolve(builder, defaultEnvPrefix, defaultEnvCustomization);
-        } else if ( value instanceof String || (value instanceof JsonNode node && node.isValueNode()) ) {
-            var text = value instanceof JsonNode node ? node.asText() : (String)value;
-            return resolveLegacy(text);
-        } else if ( value==null || (value instanceof JsonNode node && node.isNull()) ) {
-            throw new FcliSimpleException("fcli command may not be empty: "+cmd.getOriginalExpressionString());
-        } else {
-            throw new FcliSimpleException(String.format(
-                "fcli command must evaluate to either a string or a command builder created through #fcli.cmd(...) or #fcli.action(...): %s",
-                cmd.getOriginalExpressionString()));
         }
+        // Apply same String conversion as used for legacy (non-builder) evaluation
+        return resolveLegacy(ctx.getVars().convert(rawValue, String.class), cmd);
     }
 
     /**
@@ -115,8 +109,8 @@ final class ActionFcliCommandResolver {
         return value instanceof POJONode pojo ? pojo.getPojo() : value;
     }
 
-    private static ResolvedFcliCommand resolveLegacy(String cmd) {
-        if ( StringUtils.isBlank(cmd) ) { throw new FcliSimpleException("fcli command may not be empty"); }
+    private static ResolvedFcliCommand resolveLegacy(String cmd, TemplateExpression expr) {
+        if ( StringUtils.isBlank(cmd) ) { throw new FcliSimpleException("fcli command may not be empty: "+expr.getOriginalExpressionString()); }
         // Replace all whitespace (including newlines) with single space to avoid errors on single-line
         // progress writer, and remove duplicate 'fcli' if included in cmd
         var displayCmd = cmd.replaceAll("^fcli ", "").replaceAll("\\R", " ");
@@ -137,7 +131,7 @@ final class ActionFcliCommandResolver {
             throw new FcliSimpleException("Environment customization for '"+builder+"' requires envPrefix(...)");
         }
         var cmdWords = resolveCmdWords(builder, envCustomization ? envPrefix : null);
-        var extraOpts = envCustomization ? splitTrusted(envOrDefault(envPrefix, "EXTRA_OPTS", "")) : List.<String>of();
+        var extraOpts = envCustomization ? splitTrusted(ActionEnvCustomizationHelper.extraOpts(envPrefix)) : List.<String>of();
         checkFixedOptions(builder, envPrefix, extraOpts);
         var options = new ArrayList<String>();
         var params = new ArrayList<String>();
@@ -148,36 +142,42 @@ final class ActionFcliCommandResolver {
         var args = new ArrayList<String>(cmdWords.args());
         args.addAll(extraOpts);
         args.addAll(options);
-        if ( !params.isEmpty() ) {
+        if ( cmdWords.params()!=null || !params.isEmpty() ) {
             args.add("--");
+            if ( cmdWords.params()!=null ) { args.addAll(cmdWords.params()); }
             args.addAll(params);
         }
         return new ResolvedFcliCommand(args.toArray(String[]::new), true, cmdWords.display(), "fcli "+cmdWords.display(), optionDefaults);
     }
 
-    private record CmdWords(List<String> args, String display) {}
+    /**
+     * @param args Command words and any options included in the command text
+     * @param params Positional parameters following '--' in the command text, or null if no '--'
+     * @param display Command display name
+     */
+    private record CmdWords(List<String> args, List<String> params, String display) {}
 
     private CmdWords resolveCmdWords(ActionFcliCommandBuilder builder, String envPrefix) {
         if ( builder.cmdType()==CmdType.action ) {
             var action = envPrefix==null
                     ? builder.action()
-                    : envOrDefault(envPrefix.replaceAll("_ACTION$", ""), "ACTION", builder.action());
+                    : ActionEnvCustomizationHelper.actionOrDefault(envPrefix, builder.action());
             if ( StringUtils.isBlank(action) ) {
                 throw new FcliSimpleException(envPrefix==null
                         ? "#fcli.action(...) requires a non-blank action name"
-                        : String.format("No %s action specified; please specify %s_ACTION", builder.module(), envPrefix.replaceAll("_ACTION$", "")));
+                        : String.format("No %s action specified; please specify %s", builder.module(), ActionEnvCustomizationHelper.actionEnvName(envPrefix)));
             }
             var args = List.of(builder.module(), "action", "run", FcliCommandExecutorFactory.escapeAtFileReference(action));
-            return new CmdWords(args, String.format("%s action run %s", builder.module(), action));
+            return new CmdWords(args, null, String.format("%s action run %s", builder.module(), action));
         } else {
-            var rawWords = FcliCommandExecutorFactory.parseCommand(builder.cmdText().trim());
-            if ( Arrays.asList(rawWords).contains("--") ) {
-                throw new FcliSimpleException(String.format(
-                    "#fcli.cmd('%s') may not contain '--'; use .param(...), .params(...) or .paramsFromText(...) for positional parameters",
-                    builder.cmdText().trim()));
-            }
-            var display = String.join(" ", Arrays.stream(rawWords).takeWhile(w->!w.startsWith("-")).toList());
-            return new CmdWords(Arrays.asList(FcliVariableHelper.resolveVariables(rawWords)), display);
+            var words = Arrays.asList(FcliVariableHelper.resolveVariables(
+                    FcliCommandExecutorFactory.parseCommand(builder.cmdText().trim())));
+            var display = String.join(" ", words.stream().takeWhile(w->!w.startsWith("-")).toList());
+            // Split on '--' in command text, such that options are inserted before rather than after it
+            var delimiterIdx = words.indexOf("--");
+            return delimiterIdx<0
+                    ? new CmdWords(words, null, display)
+                    : new CmdWords(words.subList(0, delimiterIdx), words.subList(delimiterIdx+1, words.size()), display);
         }
     }
 
@@ -218,11 +218,5 @@ final class ActionFcliCommandResolver {
         return StringUtils.isBlank(text)
                 ? List.of()
                 : Arrays.asList(FcliVariableHelper.resolveVariables(FcliCommandExecutorFactory.splitArgs(text)));
-    }
-
-    private static String envOrDefault(String prefix, String suffix, String defaultValue) {
-        var envName = String.format("%s_%s", prefix, suffix).toUpperCase().replace('-', '_');
-        var envValue = EnvHelper.env(envName);
-        return StringUtils.isNotBlank(envValue) ? envValue : defaultValue;
     }
 }

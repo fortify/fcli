@@ -184,9 +184,18 @@ class ActionFcliCommandResolverTest {
     }
 
     @Test
-    void builderCommandTextMayNotContainEndOfOptionsDelimiter() {
-        var e = assertThrows(FcliSimpleException.class, () -> resolve("${#fcli.cmd('x --').option('--output', 'json')}"));
-        assertTrue(e.getMessage().contains(".param("), e.getMessage());
+    void optionsAreInsertedBeforeEndOfOptionsDelimiterInCommandText() {
+        env("WAIT_EXTRA_OPTS", "--timeout=1h");
+        var expr = SpelHelper.parseTemplateExpression("${#fcli.cmd('fcli ssc artifact wait-for -- 123').option('--output', 'json').param('456')}");
+        var cmd = resolver.resolve(expr, "WAIT", true);
+        assertEquals(List.of("ssc", "artifact", "wait-for", "--timeout=1h", "--output=json", "--", "123", "456"), List.of(cmd.args()));
+        assertEquals("ssc artifact wait-for", cmd.displayCmd());
+    }
+
+    @Test
+    void nonStringExpressionResultsAreConvertedToLegacyCommandString() {
+        assertEquals(List.of("util", "variable", "ls"), List.of(resolve("${{'util variable ls'}}").args()));
+        assertThrows(FcliSimpleException.class, () -> resolve("${cli.missing}"));
     }
 
     @Test
