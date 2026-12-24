@@ -12,12 +12,10 @@
  */
 package com.fortify.cli.common.cli.util;
 
-import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.slf4j.Logger;
@@ -42,7 +40,6 @@ import org.slf4j.LoggerFactory;
  */
 public final class FcliShutdownHooks {
     private static final Logger LOG = LoggerFactory.getLogger(FcliShutdownHooks.class);
-    private static final Duration OWNER_COMPLETION_TIMEOUT = Duration.ofSeconds(60);
     private static final ConcurrentLinkedDeque<Registration> REGISTRATIONS = new ConcurrentLinkedDeque<>();
     private static volatile boolean hookInstalled;
 
@@ -159,14 +156,24 @@ public final class FcliShutdownHooks {
             }
         }
 
+        /**
+         * Wait, without timeout, for the claiming caller to complete its cleanup; a timeout would
+         * allow JVM shutdown to interrupt that cleanup. Interrupts are deferred until the wait
+         * completes. Owners must not initiate JVM shutdown (like System.exit) before calling
+         * {@link #release()}, as that would block on this shutdown hook.
+         */
         private void awaitCompletionByOwner() {
-            try {
-                if ( !completed.await(OWNER_COMPLETION_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS) ) {
-                    LOG.warn("Timed out waiting for cleanup to complete: {}", description);
+            LOG.debug("Waiting for cleanup to complete: {}", description);
+            var interrupted = false;
+            while ( true ) {
+                try {
+                    completed.await();
+                    break;
+                } catch ( InterruptedException e ) {
+                    interrupted = true;
                 }
-            } catch ( InterruptedException e ) {
-                Thread.currentThread().interrupt();
             }
+            if ( interrupted ) { Thread.currentThread().interrupt(); }
         }
     }
 }

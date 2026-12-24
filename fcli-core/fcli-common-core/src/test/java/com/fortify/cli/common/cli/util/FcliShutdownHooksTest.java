@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
 
@@ -75,14 +76,23 @@ public class FcliShutdownHooksTest {
         var events = Collections.synchronizedList(new ArrayList<String>());
         var registration = FcliShutdownHooks.register("owned", ()->events.add("hook"));
         assertTrue(registration.tryClaim());
-        var hookThread = new Thread(FcliShutdownHooks::runAll);
+        var hookInterrupted = new AtomicBoolean();
+        var hookThread = new Thread(()->{
+            FcliShutdownHooks.runAll();
+            hookInterrupted.set(Thread.currentThread().isInterrupted());
+        });
         hookThread.start();
+        hookThread.join(200);
+        assertTrue(hookThread.isAlive());
+        // Interrupts must not end the wait before the owner has completed its cleanup
+        hookThread.interrupt();
         hookThread.join(200);
         assertTrue(hookThread.isAlive());
         events.add("owner");
         registration.release();
         hookThread.join(5000);
         assertFalse(hookThread.isAlive());
+        assertTrue(hookInterrupted.get());
         assertEquals(List.of("owner"), events);
     }
 
