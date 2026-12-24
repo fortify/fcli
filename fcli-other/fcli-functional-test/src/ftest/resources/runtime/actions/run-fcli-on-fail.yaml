@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=https://fortify.github.io/fcli/schemas/action/fcli-action-schema-dev-2.x.json
+
+author: ftest
+usage:
+  header: Ftest run.fcli on.fail handling
+  description: Verifies that on.fail steps are run if an fcli command can't be resolved
+
+steps:
+  - run.fcli:
+      INVALID:
+        cmd: ${#fcli.cmd(' ')}
+        on.fail:
+          - out.write:
+              stdout: onFail=${INVALID.status}, ${INVALID_exception.message!=null}
+  - out.write:
+      stdout: after=${INVALID.failed}

@@ -31,5 +31,11 @@ public enum RenderSubFunctionsMode {
     /**
      * Render returned functions inline without separate section headers.
      */
-    INLINE
+    INLINE,
+
+    /**
+     * Don't render returned functions, for example because they're already documented
+     * through another function returning the same type.
+     */
+    NONE
 }

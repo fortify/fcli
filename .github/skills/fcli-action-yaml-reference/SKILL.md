@@ -121,12 +121,12 @@ For a complete, up-to-date function list:
 - CI: `ActionGitHubSpelFunctions`, `ActionGitLabSpelFunctions`, `ActionAdoSpelFunctions`, `ActionBitbucketSpelFunctions`
 
 ### Commonly used functions
-- `#opt(name, value)` — `"name=value"` if value is not blank, else empty string
+- `#fcli.cmd(cmd)` / `#fcli.action(module, action)` — immutable fcli command builders for `run.fcli::cmd` and `with.sessions` `login`/`logout`; `cmd` text is the command name only; chain `.option`, `.optionIfSet`, `.flag`/`.flags`, `.optionDefault`/`.optionDefaultIfSet`, `.optionsFromGroup`, `.param`/`.params`/`.paramVar`, `.optionsFromEnv`/`.optionDefaultsFromEnv`, `.paramsFromText` (trusted input only), `.envPrefix`, `.envCustomization`. Values are passed as single literal arguments.
 - `#ifBlank(value, default)` — returns default if value is blank
 - `#extraOpts(prefix)` — retrieves `<prefix>_EXTRA_OPTS` env var
 - `#env(name)` — environment variable
 - `#action.runID()` — unique identifier for current fcli invocation
-- `#action.copyParametersFromGroup(group)` — copies CLI options from group
+- `#opt`, `#fcliCmd`, `#actionCmd`, `#optsFromEnv`, `#action.copyParametersFromGroup` — legacy string-returning functions; don't use in new `run.fcli` commands
 
 ## Common Action Patterns
 

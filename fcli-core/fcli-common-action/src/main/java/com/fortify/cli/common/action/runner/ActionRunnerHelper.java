@@ -26,6 +26,7 @@ import com.fortify.cli.common.json.JsonNodeDeepCopyWalker;
 import com.fortify.cli.common.spel.fn.descriptor.annotation.SpelFunctionPrefix;
 import com.fortify.cli.common.spel.fn.descriptor.annotation.SpelFunctions;
 import com.fortify.cli.common.spel.wrapper.TemplateExpression;
+import com.fortify.cli.common.util.EnvHelper;
 
 import lombok.RequiredArgsConstructor;
 
@@ -34,6 +35,38 @@ import lombok.RequiredArgsConstructor;
  * @author Ruud Senden
  */
 public final class ActionRunnerHelper {
+    /**
+     * @return Name of the {@code <envPrefix>_ACTION} environment variable. If the given prefix already
+     *         ends with {@code _ACTION}, this suffix isn't duplicated, for example {@code PACKAGE_ACTION}
+     *         rather than {@code PACKAGE_ACTION_ACTION}.
+     */
+    public static final String actionEnvName(String envPrefix) {
+        return envName(envPrefix.replaceAll("(?i)_ACTION$", ""), "ACTION");
+    }
+
+    /**
+     * @return Name of the {@code <envPrefix>_EXTRA_OPTS} environment variable; contrary to
+     *         {@link #actionEnvName(String)}, an {@code _ACTION} suffix is kept, for example
+     *         {@code PACKAGE_ACTION_EXTRA_OPTS}.
+     */
+    public static final String extraOptsEnvName(String envPrefix) {
+        return envName(envPrefix, "EXTRA_OPTS");
+    }
+
+    /** @return Value of {@code <envPrefix>_ACTION} if not blank, otherwise the given default value */
+    public static final String actionOrDefault(String envPrefix, String defaultValue) {
+        return EnvHelper.envOrDefault(actionEnvName(envPrefix), defaultValue);
+    }
+
+    /** @return Value of {@code <envPrefix>_EXTRA_OPTS} if not blank, otherwise an empty string */
+    public static final String extraOpts(String envPrefix) {
+        return EnvHelper.envOrDefault(extraOptsEnvName(envPrefix), "");
+    }
+
+    private static final String envName(String prefix, String suffix) {
+        return String.format("%s_%s", prefix, suffix).toUpperCase().replace('-', '_');
+    }
+
     public static final JsonNode fmt(ActionRunnerContextLocal ctx, String formatterName, JsonNode input) {
         var format = ctx.getConfig().getAction().getFormatters().get(formatterName);
         return new JsonNodeSpelEvaluatorWalker(ctx, input).walk(format);

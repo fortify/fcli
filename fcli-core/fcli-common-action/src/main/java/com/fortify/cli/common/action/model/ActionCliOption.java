@@ -81,8 +81,8 @@ public final class ActionCliOption implements IActionElement, IMapKeyAware<Strin
     @JsonProperty(value = "mask", required = false) private ActionInputMask mask;
     
     @JsonPropertyDescription("""
-        Optional string: Allows for defining groups of options, which can for example be used with \
-        ${#action.copyParametersFromGroup("optionGroupName")} 
+        Optional string: Allows for defining groups of options, which can for example be forwarded \
+        to an fcli command using ${#fcli.cmd(...).optionsFromGroup("optionGroupName")}
         """)
     @JsonProperty(value = "group", required = false) private String group;
     

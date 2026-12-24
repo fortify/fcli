@@ -236,7 +236,11 @@ public class ActionSpelFunctions {
     }
 
     @SpelFunction(cat=workflow, desc= """
-            Constructs an fcli command for running an fcli action based on function arguments combined with
+            Legacy function returning a command string, which is re-split on whitespace and quotes when run, \
+            so values containing whitespace or quotes may change the command arguments. Prefer `#fcli.action(module, action).envPrefix(envPrefix)`, \
+            which passes values as single, literal arguments.
+
+            Constructs an fcli command for running an fcli action based on function arguments combined with \
             user-supplied environment variables. Example environment variable names:
 
             * If `envPrefix` is `SETUP`, we look for `SETUP_ACTION` and `SETUP_EXTRA_OPTS`
@@ -253,7 +257,7 @@ public class ActionSpelFunctions {
 
             * `<module>` is taken from the corresponding function argument
             * `<action>` is taken from either environment variable (if defined) or function argument, \
-            allowing the user to run a custom    fcli action instead of built-in action
+            allowing the user to run a custom fcli action instead of built-in action
             * `<extra-opts>` is taken from environment variable
             """,
             returns="`fcli <module> action run <action> <extra-opts>`")
@@ -264,12 +268,16 @@ public class ActionSpelFunctions {
     {
         return String.format("fcli %s action run \"%s\" %s",
                 moduleName,
-                ActionSpelFunctionsHelper.envOrDefault(envPrefix.replaceAll("_ACTION$", ""), "ACTION", actionName),
+                ActionRunnerHelper.actionOrDefault(envPrefix, actionName),
                 extraOpts(envPrefix));
     }
 
     @SpelFunction(cat=workflow, desc = """
-            Returns the given fcli command, amended with extra options specified in an optional,
+            Legacy function returning a command string, which is re-split on whitespace and quotes when run, \
+            so values containing whitespace or quotes may change the command arguments. Prefer `#fcli.cmd(cmd).envPrefix(envPrefix)`, \
+            which passes values as single, literal arguments.
+
+            Returns the given fcli command, amended with extra options specified in an optional, \
             user-supplied environment variable named `<envPrefix>_EXTRA_OPTS`.
             """,
             returns="`<cmd> <extra-opts>`")
@@ -292,7 +300,7 @@ public class ActionSpelFunctions {
             @SpelFunctionParam(name="moduleName", desc="the name of the module to check for built-in actions") String moduleName,
             @SpelFunctionParam(name="actionName", desc="the name of the action to check for availability") String actionName)
     {
-        var actionEnvValue = EnvHelper.env(String.format("%s_ACTION", envPrefix.replaceAll("_ACTION$", "")));
+        var actionEnvValue = EnvHelper.env(ActionRunnerHelper.actionEnvName(envPrefix));
         if (StringUtils.isBlank(actionEnvValue)) {
             if (StringUtils.isBlank(actionName)) {
                 return "No built-in action available";
@@ -328,8 +336,8 @@ public class ActionSpelFunctions {
                         .format("%s must be either blank, true, or false; current value: %s", doEnvName, doEnvValue));
             }
         }
-        var actionEnvValue = EnvHelper.env(String.format("%s_ACTION", envPrefix.replaceAll("_ACTION$", "")));
-        var extraOptsEnvValue = EnvHelper.env(String.format("%s_EXTRA_OPTS", envPrefix));
+        var actionEnvValue = EnvHelper.env(ActionRunnerHelper.actionEnvName(envPrefix));
+        var extraOptsEnvValue = ActionRunnerHelper.extraOpts(envPrefix);
         if (StringUtils.isNotBlank(actionEnvValue) || StringUtils.isNotBlank(extraOptsEnvValue)) {
             return null;
         }
@@ -360,7 +368,7 @@ public class ActionSpelFunctions {
                         .format("%s must be either blank, true, or false; current value: %s", doEnvName, doEnvValue));
             }
         }
-        var extraOptsEnvValue = EnvHelper.env(String.format("%s_EXTRA_OPTS", envPrefix));
+        var extraOptsEnvValue = ActionRunnerHelper.extraOpts(envPrefix);
         if (StringUtils.isNotBlank(extraOptsEnvValue)) {
             return null;
         }
@@ -400,6 +408,10 @@ public class ActionSpelFunctions {
     }
 
     @SpelFunction(cat=workflow, desc = """
+            Legacy function returning a command string, which is re-split on whitespace and quotes when run, \
+            so values containing whitespace or quotes may change the command arguments. Prefer `#fcli.cmd(...).optionsFromEnv(...)`, \
+            which passes values as single, literal arguments.
+
             Replaces environment variable references in the given options string with the corresponding \
             environment variable values, removing any options for which the environment variable doesn't \
             exist or its value is blank. For example, given `--opt1=ENV1 --opt2=ENV2`, this function will \
@@ -424,6 +436,10 @@ public class ActionSpelFunctions {
     }
 
     @SpelFunction(cat=workflow, desc = """
+            Legacy function returning a command string, which is re-split on whitespace and quotes when run, \
+            so values containing whitespace or quotes may change the command arguments. Prefer `#fcli.cmd(...).option(name, value)`, \
+            which passes values as single, literal arguments.
+
             Returns a formatted option string in the form `"name=value"` if the value is not blank, \
             or an empty string if the value is blank. This is useful for conditionally including \
             command-line options based on whether environment variables or other values are set.
@@ -441,7 +457,7 @@ public class ActionSpelFunctions {
     public static final String extraOpts(
         @SpelFunctionParam(name="envPrefix", desc="the environment variable prefix used to construct the full `EXTRA_OPTS` variable name") String envPrefix)
     {
-        return ActionSpelFunctionsHelper.envOrDefault(envPrefix, "EXTRA_OPTS", "");
+        return ActionRunnerHelper.extraOpts(envPrefix);
     }
 
     @SpelFunction(cat=util, desc = """
@@ -585,12 +601,6 @@ public class ActionSpelFunctions {
     }
     
     private static final class ActionSpelFunctionsHelper {
-        private static final String envOrDefault(String prefix, String suffix, String defaultValue) {
-            var envName = String.format("%s_%s", prefix, suffix).toUpperCase().replace('-', '_');
-            var envValue = EnvHelper.env(envName);
-            return StringUtils.isNotBlank(envValue) ? envValue : defaultValue;
-        }
-
         private static boolean hasBuiltInAction(String moduleName, String actionName) {
             return ActionLoaderHelper.hasBuiltInAction(moduleName, actionName);
         }

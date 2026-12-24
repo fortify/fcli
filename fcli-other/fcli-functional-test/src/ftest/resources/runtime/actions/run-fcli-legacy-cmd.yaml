@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=https://fortify.github.io/fcli/schemas/action/fcli-action-schema-dev-2.x.json
+
+author: ftest
+usage:
+  header: Ftest run.fcli legacy command strings
+  description: |
+    Verifies that custom actions using plain command strings, rather than #fcli.cmd(...) builders,
+    keep working: whitespace splitting with quoted arguments, ::var:: references, #fcliCmd(...)
+    with <PREFIX>_EXTRA_OPTS, and @file argument files.
+
+cli.options:
+  argsFile:
+    names: --args-file
+    description: File to write fcli arguments to
+
+steps:
+  - out.write:
+      ${cli.argsFile}: --output=expr=file={id}\n
+  - run.fcli:
+      STORE:
+        cmd: util sample-data get 2 --store ftest_legacy_cmd
+        stdout: suppress
+      VAR_REF:
+        cmd: fcli util sample-data get ::ftest_legacy_cmd::get(0).id "--output=expr=var={id}\n"
+        stdout: collect
+      FCLI_CMD:
+        cmd: ${#fcliCmd('LEGACY_LIST', 'util sample-data list')} "--query=id<2 || id==3"
+        stdout: collect
+      ARGS_FILE:
+        cmd: util sample-data get 1 @${cli.argsFile}
+        stdout: collect
+      CLEANUP:
+        cmd: util variable delete ftest_legacy_cmd
+        stdout: suppress
+  - out.write:
+      stdout: ${VAR_REF.stdout}${FCLI_CMD.stdout}${ARGS_FILE.stdout}

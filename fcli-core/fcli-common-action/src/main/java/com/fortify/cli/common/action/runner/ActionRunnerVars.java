@@ -23,6 +23,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.expression.Expression;
+import org.springframework.expression.spel.standard.SpelExpressionParser;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -48,6 +49,7 @@ import lombok.ToString;
 public final class ActionRunnerVars {
     private static final Logger LOG = LoggerFactory.getLogger(ActionRunnerVars.class);
     private static final ObjectMapper objectMapper = JsonHelper.getObjectMapper();
+    private static final Expression ROOT_EXPRESSION = new SpelExpressionParser().parseExpression("#root");
     private static final ObjectWriter debugObjectWriter = new ObjectMapper().configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false).writerWithDefaultPrettyPrinter();
     private static final String GLOBAL_VAR_NAME = "global";
     private static final String CLI_OPTIONS_VAR_NAME = "cli";
@@ -126,6 +128,14 @@ public final class ActionRunnerVars {
         return expression==null ? null : spelEvaluator.evaluate(expression, values, returnType);
     }
     
+    /**
+     * Convert an already evaluated value to the given type, using the same
+     * conversion rules as {@link #eval(Expression, Class)}.
+     */
+    public final <T> T convert(Object value, Class<T> returnType) {
+        return value==null ? null : spelEvaluator.evaluate(ROOT_EXPRESSION, value, returnType);
+    }
+
     public final <T> Map<String, T> eval(Map<String, TemplateExpression> expressions, Class<T> valueType) {
         Map<String, T> result = new LinkedHashMap<>();
         if ( expressions!=null ) {

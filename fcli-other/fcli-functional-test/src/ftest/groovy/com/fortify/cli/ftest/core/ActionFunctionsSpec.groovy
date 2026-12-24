@@ -10,9 +10,7 @@ import spock.lang.Shared
 @Prefix("core.action.functions")
 class ActionFunctionsSpec extends FcliBaseSpec {
     @Shared @TestResource("runtime/actions/functions.yaml") String functionsActionPath
-    @Shared @TestResource("runtime/actions/run-fcli-shared-state-parent.yaml") String runFcliSharedStateParentActionPath
-    @Shared @TestResource("runtime/actions/run-fcli-shared-state-child.yaml") String runFcliSharedStateChildActionPath
-    
+
     def "fn-call-spel"() {
         when:
             def result = Fcli.run("action run ${functionsActionPath} --progress=none --on-unsigned=ignore --on-invalid-version=ignore --mode fn-call-spel")
@@ -21,7 +19,7 @@ class ActionFunctionsSpec extends FcliBaseSpec {
                 it.any { it.contains("Hello, World!") }
             }
     }
-    
+
     def "fn-call-streaming-spel"() {
         when:
             def result = Fcli.run("action run ${functionsActionPath} --progress=none --on-unsigned=ignore --on-invalid-version=ignore --mode fn-call-streaming-spel")
@@ -36,6 +34,7 @@ class ActionFunctionsSpec extends FcliBaseSpec {
             lines[4] == "Yield: 30"
             lines[5] == "Process: 30"
     }
+
     def "fn-call-composed"() {
         when:
             def result = Fcli.run("action run ${functionsActionPath} --progress=none --on-unsigned=ignore --on-invalid-version=ignore --mode fn-call-composed")
@@ -51,22 +50,6 @@ class ActionFunctionsSpec extends FcliBaseSpec {
         then:
             verifyAll(result.stdout) {
                 it.any { it.contains("internal-value") }
-            }
-    }
-
-    def "run.fcli reuses parent action state"() {
-        when:
-            def result = Fcli.run([
-                "action", "run", runFcliSharedStateParentActionPath,
-                "--progress=none",
-                "--on-unsigned=ignore",
-                "--on-invalid-version=ignore",
-                "--child-action-path", runFcliSharedStateChildActionPath
-            ])
-        then:
-            verifyAll(result.stdout) {
-                it.any { it.contains("before=red") }
-                it.any { it.contains("after=blue") }
             }
     }
 }

@@ -39,7 +39,10 @@ import lombok.NoArgsConstructor;
        steps:
          - with:
              sessions:
-               - login: fcli fod session login ... --fod-session=myActionSession
+               - login: >-
+                   ${#fcli.cmd('fod session login')
+                     .option('--fod-session', 'myActionSession')
+                     .optionsFromEnv('--url=FOD_URL --client-id=FOD_CLIENT_ID --client-secret=FOD_CLIENT_SECRET')}
                  logout: fcli fod session logout --fod-session=myActionSession
            do:
              - run.fcli:  
@@ -48,13 +51,19 @@ import lombok.NoArgsConstructor;
 public final class ActionStepWithSession extends AbstractActionStepElement {
     @JsonPropertyDescription("""
         Required SpEL template expression; the session login command to run before running \
-        the steps specified in the do-block.
+        the steps specified in the do-block. Like 'run.fcli' 'cmd', \
+        this may be either a plain command string, or a single `${...}` expression returning a \
+        command builder created through `#fcli.cmd(...)`; use the latter if the command includes \
+        values from variables or other expressions.
         """)
     @JsonProperty(value = "login", required = true) private TemplateExpression loginCommand;
     
     @JsonPropertyDescription("""
         Required SpEL template expression; the session logout command to run after the steps \
-        in the do-block have been completed either successfully or with failure.
+        in the do-block have been completed either successfully or with failure. Like 'run.fcli' 'cmd', \
+        this may be either a plain command string, or a single `${...}` expression returning a \
+        command builder created through `#fcli.cmd(...)`; use the latter if the command includes \
+        values from variables or other expressions.
         """)
     @JsonProperty(value = "logout", required = true) private TemplateExpression logoutCommand;
     

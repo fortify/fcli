@@ -55,6 +55,32 @@ import lombok.NoArgsConstructor;
                 cmd: ssc av ls
                 records.collect: true
           - log.debug: ${avList.records}
+        ""","""
+        steps:
+          - run.fcli:
+              getAv:
+                cmd: ${#fcli.cmd('ssc appversion get').option('--av', cli.appversion).option('--embed', 'attrValuesByName')}
+        ""","""
+        steps:
+          - run.fcli:
+              createRel:
+                cmd: >-
+                  ${#fcli.cmd('fod release create')
+                    .optionsFromGroup('rel_create_opts')
+                    .param(cli.release)}
+        ""","""
+        config:
+          run.fcli.env-customization.default: true
+        steps:
+          - run.fcli:
+              SAST_SCAN: # Adds SAST_SCAN_EXTRA_OPTS, which may override --notes but not --rel
+                cmd: >-
+                  ${#fcli.cmd('fod sast-scan start')
+                    .option('--store', 'fod_sast_scan')
+                    .option('--rel', global.ci.rel)
+                    .optionDefault('--notes', global.ci.notes)}
+              CHECK_POLICY: # Runs CHECK_POLICY_ACTION if defined, adds CHECK_POLICY_EXTRA_OPTS
+                cmd: ${#fcli.action('fod', 'check-policy').option('--rel', global.ci.rel)}
         """,
         ActionStepRunFcliEntry.SAMPLE_SNIPPET_FOR_EACH})
 public final class ActionStepRunFcliEntry extends AbstractActionStepElement implements IMapKeyAware<String> {
@@ -108,12 +134,20 @@ public final class ActionStepRunFcliEntry extends AbstractActionStepElement impl
     @JsonProperty(value = "group", required = false) private String group;
     
     @JsonPropertyDescription("""
-        Required SpEL template expression: The fcli command to run. This can be \
-        specified with or without the 'fcli' command itself. Some examples:
-        
-        ssc appversion get --av ${av.id} --embed=attrValuesByName
+        Required SpEL template expression: The fcli command to run, specified either as a plain \
+        command string, or as a single `${...}` expression that returns a command builder created \
+        through `#fcli.cmd(...)` or `#fcli.action(...)`. Some examples:
         
         fcli fod rel ls
+
+        ${#fcli.cmd('ssc appversion get').option('--av', av.id).option('--embed', 'attrValuesByName')}
+
+        Command strings are split on whitespace, with double quotes grouping words; this is done \
+        after evaluating any `${...}` expressions. As such, quotes and whitespace in evaluated values \
+        affect how the command is split. Never interpolate values from untrusted sources, like \
+        repository names, branch names or other values received from external systems, into a \
+        command string; use a command builder instead, which passes such values as single, \
+        literal arguments.
         """)
     @JsonProperty(value = "cmd", required = true) private TemplateExpression cmd;
     

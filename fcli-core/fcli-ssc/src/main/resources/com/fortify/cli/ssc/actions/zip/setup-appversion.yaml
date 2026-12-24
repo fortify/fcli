@@ -77,5 +77,9 @@ steps:
   - log.progress: "Creating SSC application version if non-existing"
   - run.fcli:
       createAppVersion:
-        cmd: ssc av create "${cli.appversion}" --skip-if-exists --auto-required-attrs --refresh ${#action.copyParametersFromGroup("av_create_opts")}
+        cmd: >-
+          ${#fcli.cmd('ssc av create')
+            .flags({'--skip-if-exists', '--auto-required-attrs', '--refresh'})
+            .optionsFromGroup('av_create_opts')
+            .param(cli.appversion)}
       
