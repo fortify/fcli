@@ -59,7 +59,6 @@ public final class TrustedUrlTrustStoreHelper {
     private static final String TLS_V1_2 = "TLSv1.2";
     private static final String TLS_V1_3 = "TLSv1.3";
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ISO_OFFSET_DATE_TIME.withZone(ZoneOffset.UTC);
-    private static final Path TRUSTED_URLS_PATH = FcliDataHelper.getFcliStatePath().resolve("ssl/trusted-urls");
 
     public static TrustedUrlCertificateDescriptor addTrustedUrl(String sourceUrl) {
         var target = parseAndValidateUrl(sourceUrl);
@@ -91,7 +90,7 @@ public final class TrustedUrlTrustStoreHelper {
     }
 
     public static Stream<TrustedUrlCertificateDescriptor> listTrustedUrls() {
-        var files = FcliDataHelper.listFilesInDir(TRUSTED_URLS_PATH, false);
+        var files = FcliDataHelper.listFilesInDir(getTrustedUrlsPath(), false);
         if ( files==null ) {
             return Stream.empty();
         }
@@ -239,7 +238,7 @@ public final class TrustedUrlTrustStoreHelper {
     }
 
     private static Path getDescriptorPath(String key) {
-        return TRUSTED_URLS_PATH.resolve(encodeKey(key)+".json");
+        return getTrustedUrlsPath().resolve(encodeKey(key)+".json");
     }
 
     private static String encodeKey(String key) {
@@ -295,4 +294,10 @@ public final class TrustedUrlTrustStoreHelper {
     };
 
     private record UrlTarget(String key, String url, String host, int port) {}
+
+    // Resolved on every call rather than cached, as the fcli state directory may be
+    // overridden through scoped environment variable overrides
+    private static Path getTrustedUrlsPath() {
+        return FcliDataHelper.getFcliStatePath().resolve("ssl/trusted-urls");
+    }
 }

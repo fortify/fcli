@@ -30,6 +30,7 @@ import com.fortify.cli.common.spel.wrapper.TemplateExpression;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
+import lombok.ToString;
 
 /**
  * This class describes a 'with.cleanup' step allowing initialization and cleanup steps to
@@ -91,6 +92,8 @@ public final class ActionStepWith extends AbstractActionStepElement {
         that are read when fcli starts, or that are read directly from the process environment (like \
         proxy settings), can't be overridden.
         """)
+    // Excluded from toString(), as values may be sensitive and haven't been registered for masking yet
+    @ToString.Exclude
     @JsonProperty(value = "env", required = false) private LinkedHashMap<String, TemplateExpression> env;
     
     @JsonPropertyDescription("""

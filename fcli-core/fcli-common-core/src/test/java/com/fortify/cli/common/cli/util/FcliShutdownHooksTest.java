@@ -29,8 +29,17 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
+import com.fortify.cli.common.log.LogMaskHelper;
+import com.fortify.cli.common.log.LogMaskLevel;
+import com.fortify.cli.common.log.LogMessageType;
+import com.fortify.cli.common.log.LogSensitivityLevel;
 import com.fortify.cli.common.util.EnvHelper;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.AppenderBase;
 
 public class FcliShutdownHooksTest {
     private static final String ENV_NAME = "FCLI_FTEST_SHUTDOWN_HOOK_ENV";
@@ -176,6 +185,46 @@ public class FcliShutdownHooksTest {
         } finally {
             System.setErr(originalErr);
             blocker.countDown();
+        }
+    }
+
+    @Test
+    void masksShutdownFailureMessagesUsingRegistrationContext() throws Exception {
+        var secret = "shutdownFailureSecret97531";
+        var logOutput = Collections.synchronizedList(new ArrayList<String>());
+        var consoleOutput = Collections.synchronizedList(new ArrayList<String>());
+        // Like the fcli log file and console appenders, apply masking while appending
+        var appender = new AppenderBase<ILoggingEvent>() {
+            @Override protected void append(ILoggingEvent e) {
+                logOutput.add(LogMaskHelper.INSTANCE.mask(LogMessageType.getType(e), e.getFormattedMessage()));
+                consoleOutput.add(LogMaskHelper.INSTANCE.maskStdio(e.getFormattedMessage()));
+            }
+        };
+        var logger = (ch.qos.logback.classic.Logger)LoggerFactory.getLogger(FcliShutdownHooks.class);
+        var previousLevel = logger.getLevel();
+        var maskLevelField = LogMaskHelper.class.getDeclaredField("logMaskLevel");
+        maskLevelField.setAccessible(true);
+        var previousMaskLevel = (LogMaskLevel)maskLevelField.get(LogMaskHelper.INSTANCE);
+        try {
+            LogMaskHelper.INSTANCE.setLogMaskLevel(LogMaskLevel.high);
+            logger.setLevel(Level.WARN);
+            appender.start();
+            logger.addAppender(appender);
+            try ( var frame = FcliExecutionContextHolder.pushNew() ) {
+                LogMaskHelper.INSTANCE.registerValue(LogSensitivityLevel.high, secret, "<REDACTED SECRET>");
+                FcliShutdownHooks.register("failing", ()->{ throw new IllegalStateException("Logout failed for "+secret); });
+            }
+            var hookThread = new Thread(()->FcliShutdownHooks.runAll(Duration.ofSeconds(5)));
+            hookThread.start();
+            hookThread.join(5000);
+        } finally {
+            logger.detachAppender(appender);
+            logger.setLevel(previousLevel);
+            LogMaskHelper.INSTANCE.setLogMaskLevel(previousMaskLevel);
+        }
+        for ( var output : List.of(logOutput, consoleOutput) ) {
+            assertTrue(output.stream().anyMatch(m->m.contains("Logout failed for <REDACTED SECRET>")), output.toString());
+            assertTrue(output.stream().noneMatch(m->m.contains(secret)), output.toString());
         }
     }
 

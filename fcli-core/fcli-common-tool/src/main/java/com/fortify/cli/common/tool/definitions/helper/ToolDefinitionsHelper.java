@@ -53,12 +53,23 @@ import lombok.SneakyThrows;
 public final class ToolDefinitionsHelper {
     private static final long DEFAULT_UPDATE_AGE_HOURS = 6L;
     private static final String ZIP_FILE_NAME = "tool-definitions.yaml.zip";
-    public static final Path DEFINITIONS_STATE_DIR = FcliDataHelper.getFcliStatePath().resolve("tool");
-    public static final Path DEFINITIONS_STATE_ZIP = DEFINITIONS_STATE_DIR.resolve(ZIP_FILE_NAME);
     public static final String DEFAULT_TOOL_DEFINITIONS_URL = "https://github.com/fortify/tool-definitions/releases/download/v1/tool-definitions.yaml.zip";
     private static final String DEFINITIONS_INTERNAL_ZIP = "com/fortify/cli/tool/config/" + ZIP_FILE_NAME;
-    private static final Path DESCRIPTOR_PATH = ToolDefinitionsHelper.DEFINITIONS_STATE_DIR.resolve("state.json");
     private static final ObjectMapper yamlObjectMapper = new ObjectMapper(new YAMLFactory());
+
+    // Paths are resolved on every call rather than cached, as the fcli state directory may
+    // be overridden through scoped environment variable overrides
+    public static final Path getDefinitionsStateDir() {
+        return FcliDataHelper.getFcliStatePath().resolve("tool");
+    }
+
+    public static final Path getDefinitionsStateZip() {
+        return getDefinitionsStateDir().resolve(ZIP_FILE_NAME);
+    }
+
+    private static final Path getDescriptorPath() {
+        return getDefinitionsStateDir().resolve("state.json");
+    }
 
     /**
      * List current tool definitions.
@@ -89,10 +100,10 @@ public final class ToolDefinitionsHelper {
         String normalizedSource = normalizeSource(source);
         boolean shouldUpdate = shouldUpdateToolDefinitions(normalizedSource, forceUpdate, maxAge);
         if (shouldUpdate) {
-            createDefinitionsStateDir(ToolDefinitionsHelper.DEFINITIONS_STATE_DIR);
-            var zip = ToolDefinitionsHelper.DEFINITIONS_STATE_ZIP;
+            createDefinitionsStateDir(getDefinitionsStateDir());
+            var zip = getDefinitionsStateZip();
             var descriptor = update(normalizedSource, zip);
-            FcliDataHelper.saveFile(DESCRIPTOR_PATH, descriptor, true);
+            FcliDataHelper.saveFile(getDescriptorPath(), descriptor, true);
         }
         return getOutputDescriptors(normalizedSource, shouldUpdate);
     }
@@ -104,9 +115,9 @@ public final class ToolDefinitionsHelper {
      */
     @SneakyThrows
     public static final List<ToolDefinitionsOutputDescriptor> resetToolDefinitions() {
-        if (Files.exists(DEFINITIONS_STATE_ZIP)) {
-            Files.delete(DEFINITIONS_STATE_ZIP);
-            FcliDataHelper.deleteFile(DESCRIPTOR_PATH, false);
+        if (Files.exists(getDefinitionsStateZip())) {
+            Files.delete(getDefinitionsStateZip());
+            FcliDataHelper.deleteFile(getDescriptorPath(), false);
         }
         return listToolDefinitions();
     }
@@ -228,14 +239,14 @@ public final class ToolDefinitionsHelper {
             validateUserZipContainsRequiredFiles(source);
         }
 
-        createDefinitionsStateDir(DEFINITIONS_STATE_DIR);
+        createDefinitionsStateDir(getDefinitionsStateDir());
 
         // If dest already exists and we're about to overwrite it, move it to temp
         // location
         // so we can use it as a fallback source
         Path existingStateZip = null;
-        if (Files.exists(dest) && dest.equals(DEFINITIONS_STATE_ZIP)) {
-            existingStateZip = DEFINITIONS_STATE_DIR.resolve(".tool-definitions.yaml.zip.old");
+        if (Files.exists(dest) && dest.equals(getDefinitionsStateZip())) {
+            existingStateZip = getDefinitionsStateDir().resolve(".tool-definitions.yaml.zip.old");
             Files.move(dest, existingStateZip, StandardCopyOption.REPLACE_EXISTING);
         }
 
@@ -481,21 +492,21 @@ public final class ToolDefinitionsHelper {
      */
     @SneakyThrows
     private static Path ensureStateZipExists() {
-        if (!Files.exists(DEFINITIONS_STATE_ZIP)) {
-            createDefinitionsStateDir(DEFINITIONS_STATE_DIR);
+        if (!Files.exists(getDefinitionsStateZip())) {
+            createDefinitionsStateDir(getDefinitionsStateDir());
             try (InputStream is = FileUtils.openResourceInputStream(DEFINITIONS_INTERNAL_ZIP)) {
-                Files.copy(is, DEFINITIONS_STATE_ZIP);
+                Files.copy(is, getDefinitionsStateZip());
             }
             // Set epoch timestamp so the age check treats this as stale and triggers
             // a real update on the next 'tool definitions update' invocation.
-            Files.setLastModifiedTime(DEFINITIONS_STATE_ZIP, FileTime.fromMillis(0));
+            Files.setLastModifiedTime(getDefinitionsStateZip(), FileTime.fromMillis(0));
         }
-        return DEFINITIONS_STATE_ZIP;
+        return getDefinitionsStateZip();
     }
 
     private static final InputStream getToolDefinitionsInputStream() throws IOException {
         ensureStateZipExists();
-        return Files.newInputStream(DEFINITIONS_STATE_ZIP);
+        return Files.newInputStream(getDefinitionsStateZip());
     }
 
     private static final void addZipOutputDescriptor(List<ToolDefinitionsOutputDescriptor> result) {
@@ -504,7 +515,7 @@ public final class ToolDefinitionsHelper {
 
     private static final void addZipOutputDescriptor(List<ToolDefinitionsOutputDescriptor> result,
             boolean shouldUpdate) {
-        var stateDescriptor = FcliDataHelper.readFile(DESCRIPTOR_PATH, ToolDefinitionsStateDescriptor.class, false);
+        var stateDescriptor = FcliDataHelper.readFile(getDescriptorPath(), ToolDefinitionsStateDescriptor.class, false);
         String actionResult = determineActionResult(stateDescriptor, shouldUpdate);
 
         if (stateDescriptor != null) {
@@ -625,7 +636,7 @@ public final class ToolDefinitionsHelper {
     }
 
     private static Date getFileOrResourceLastModified(String fileName) {
-        Path filePath = DEFINITIONS_STATE_DIR.resolve(fileName);
+        Path filePath = getDefinitionsStateDir().resolve(fileName);
         try {
             if (Files.exists(filePath)) {
                 return new Date(Files.getLastModifiedTime(filePath).toMillis());
@@ -688,7 +699,7 @@ public final class ToolDefinitionsHelper {
         if (forceUpdate) {
             return true;
         }
-        if (!Files.exists(DEFINITIONS_STATE_ZIP)) {
+        if (!Files.exists(getDefinitionsStateZip())) {
             return true;
         }
 
@@ -701,7 +712,7 @@ public final class ToolDefinitionsHelper {
 
         // If source changed from previously downloaded source, allow update
         var stateDescriptor = FcliDataHelper.readFile(
-                DESCRIPTOR_PATH,
+                getDescriptorPath(),
                 ToolDefinitionsStateDescriptor.class,
                 false);
 
@@ -709,9 +720,9 @@ public final class ToolDefinitionsHelper {
             return true;
         }
 
-        FileTime modTime = getModifiedTime(DEFINITIONS_STATE_ZIP);
+        FileTime modTime = getModifiedTime(getDefinitionsStateZip());
         if (modTime == null) {
-            throw new FcliSimpleException("Could not determine last modified time for: " + DEFINITIONS_STATE_ZIP);
+            throw new FcliSimpleException("Could not determine last modified time for: " + getDefinitionsStateZip());
         }
 
         long ageThresholdMillis = StringUtils.isNotBlank(maxAge)

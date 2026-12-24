@@ -109,6 +109,24 @@ class ActionRunFcliSpec extends FcliBaseSpec {
             }
     }
 
+    def "env override values are masked in debug log file"() {
+        given:
+            def logFile = java.nio.file.Files.createTempFile("fcli-env-masking", ".log")
+        when:
+            def result = Fcli.run("action run ${runFcliEnvMaskingActionPath} --progress=none --on-unsigned=ignore --on-invalid-version=ignore --child-action-path ${runFcliEnvChildActionPath} --log-level=DEBUG --log-file=${logFile}", [
+                FTEST_RUN_FCLI_ENV_SET: "FromProcess123",
+                FTEST_RUN_FCLI_ENV_REMOVE: "fromProcess"
+            ])
+            def log = java.nio.file.Files.readString(logFile)
+        then:
+            log.contains("FTEST_RUN_FCLI_ENV_SET: <REDACTED>")
+            !log.contains("FromProcess123")
+            !log.contains("WithOverride456")
+            !log.contains("RunFcliOverride789")
+        cleanup:
+            java.nio.file.Files.deleteIfExists(logFile)
+    }
+
     def "run.fcli env overrides apply to command env customization"() {
         when:
             def result = Fcli.run("action run ${runFcliEnvExtraOptsActionPath} --progress=none --on-unsigned=ignore --on-invalid-version=ignore", [

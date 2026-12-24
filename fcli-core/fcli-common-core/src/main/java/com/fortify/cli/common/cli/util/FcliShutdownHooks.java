@@ -238,20 +238,31 @@ public final class FcliShutdownHooks {
         private void runAction(long deadlineNanos) {
             try {
                 if ( context==null ) {
-                    runIfNotExpired(deadlineNanos);
+                    runAndLogFailure(deadlineNanos);
                 } else {
                     var childContext = context.createChild();
                     try ( var frame = FcliExecutionContextHolder.push(childContext);
                           var env = childContext.setEnvOverrides(envOverrides) ) {
-                        runIfNotExpired(deadlineNanos);
+                        runAndLogFailure(deadlineNanos);
                     }
                 }
-            } catch ( Exception | LinkageError e ) {
-                LOG.warn("Failed to run shutdown action {}: {}", description, e.getMessage());
-                LOG.debug("Shutdown action failure details", e);
             } finally {
                 actionState.compareAndSet(ActionState.NOT_STARTED, ActionState.SKIPPED);
                 completed.countDown();
+            }
+        }
+
+        /**
+         * Run the action and log any failure; this must be called while the child execution context
+         * (if any) is still active, such that failure messages are masked using that context's
+         * log masks.
+         */
+        private void runAndLogFailure(long deadlineNanos) {
+            try {
+                runIfNotExpired(deadlineNanos);
+            } catch ( Exception | LinkageError e ) {
+                LOG.warn("Failed to run shutdown action {}: {}", description, e.getMessage());
+                LOG.debug("Shutdown action failure details", e);
             }
         }
 
