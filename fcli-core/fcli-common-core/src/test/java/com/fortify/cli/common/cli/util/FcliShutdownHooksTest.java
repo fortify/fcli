@@ -18,10 +18,12 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
@@ -48,7 +50,7 @@ public class FcliShutdownHooksTest {
             }
             cancelled.close();
         }
-        var thread = new Thread(FcliShutdownHooks::runAll);
+        var thread = new Thread(()->FcliShutdownHooks.runAll(Duration.ofSeconds(5)));
         thread.start();
         thread.join();
 
@@ -65,7 +67,7 @@ public class FcliShutdownHooksTest {
     void runsActionsWithoutContextIfRegisteredWithoutContext() throws Exception {
         var events = Collections.synchronizedList(new ArrayList<String>());
         FcliShutdownHooks.register("noContext", ()->events.add(String.valueOf(FcliExecutionContextHolder.tryCurrentContext())));
-        var thread = new Thread(FcliShutdownHooks::runAll);
+        var thread = new Thread(()->FcliShutdownHooks.runAll(Duration.ofSeconds(5)));
         thread.start();
         thread.join();
         assertEquals(List.of("null"), events);
@@ -78,7 +80,7 @@ public class FcliShutdownHooksTest {
         assertTrue(registration.tryClaim());
         var hookInterrupted = new AtomicBoolean();
         var hookThread = new Thread(()->{
-            FcliShutdownHooks.runAll();
+            FcliShutdownHooks.runAll(Duration.ofSeconds(5));
             hookInterrupted.set(Thread.currentThread().isInterrupted());
         });
         hookThread.start();
@@ -94,6 +96,31 @@ public class FcliShutdownHooksTest {
         assertFalse(hookThread.isAlive());
         assertTrue(hookInterrupted.get());
         assertEquals(List.of("owner"), events);
+    }
+
+    @Test
+    void stopsWaitingAndSkipsRemainingActionsAfterTimeout() throws Exception {
+        var events = Collections.synchronizedList(new ArrayList<String>());
+        var blocker = new CountDownLatch(1);
+        FcliShutdownHooks.register("skipped", ()->events.add("skipped"));
+        var owned = FcliShutdownHooks.register("owned", ()->events.add("owned"));
+        FcliShutdownHooks.register("hanging", ()->{
+            try { blocker.await(); } catch ( InterruptedException e ) { Thread.currentThread().interrupt(); }
+        });
+        try {
+            var start = System.nanoTime();
+            var hookThread = new Thread(()->FcliShutdownHooks.runAll(Duration.ofMillis(300)));
+            hookThread.start();
+            hookThread.join(5000);
+            assertFalse(hookThread.isAlive());
+            assertTrue(Duration.ofNanos(System.nanoTime()-start).toMillis()<5000);
+            assertEquals(List.of(), events);
+            // Skipped actions have been unregistered without being claimed
+            assertTrue(owned.tryClaim());
+            owned.release();
+        } finally {
+            blocker.countDown();
+        }
     }
 
     private static Runnable recorder(String name, List<String> events, List<FcliExecutionContext> contexts) {

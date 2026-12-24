@@ -12,10 +12,13 @@
  */
 package com.fortify.cli.common.cli.util;
 
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.slf4j.Logger;
@@ -36,10 +39,15 @@ import org.slf4j.LoggerFactory;
  *       {@link Registration#tryClaim()}/{@link Registration#release()}. The registration remains
  *       visible to the shutdown hook until the cleanup has completed, such that the shutdown hook
  *       waits for the cleanup to finish if JVM shutdown is initiated while the cleanup is running.</li>
+ *   <li>Share a total time budget of {@link #TIMEOUT}, such that hanging cleanup (like an
+ *       unresponsive server during logout) cannot block JVM exit indefinitely. If the budget is
+ *       exhausted, a warning listing incomplete and skipped actions is printed to stderr, and
+ *       JVM shutdown continues.</li>
  * </ul>
  */
 public final class FcliShutdownHooks {
     private static final Logger LOG = LoggerFactory.getLogger(FcliShutdownHooks.class);
+    static final Duration TIMEOUT = Duration.ofSeconds(30);
     private static final ConcurrentLinkedDeque<Registration> REGISTRATIONS = new ConcurrentLinkedDeque<>();
     private static volatile boolean hookInstalled;
 
@@ -73,13 +81,47 @@ public final class FcliShutdownHooks {
         }
     }
 
-    /** Run all registered actions in reverse registration order; package-private for testing. */
-    static void runAll() {
+    private static void runAll() { runAll(TIMEOUT); }
+
+    /**
+     * Run all registered actions in reverse registration order, within the given total time
+     * budget; package-private for testing. Interrupts are deferred until all actions have
+     * completed or the budget has been exhausted.
+     */
+    static void runAll(Duration timeout) {
+        var deadline = System.nanoTime()+timeout.toNanos();
+        var interrupted = false;
         Registration registration;
-        while ( (registration = REGISTRATIONS.poll())!=null ) {
-            registration.runOnShutdown();
+        try {
+            while ( (registration = REGISTRATIONS.poll())!=null ) {
+                var result = registration.runOnShutdown(deadline);
+                interrupted |= result.interrupted();
+                if ( !result.completed() ) {
+                    warnTimeout(timeout, registration);
+                    return;
+                }
+            }
+        } finally {
+            if ( interrupted ) { Thread.currentThread().interrupt(); }
         }
     }
+
+    private static void warnTimeout(Duration timeout, Registration incomplete) {
+        var skipped = new ArrayList<String>();
+        Registration r;
+        while ( (r = REGISTRATIONS.poll())!=null ) { skipped.add(r.description); }
+        var msg = new StringBuilder("WARN: fcli shutdown actions did not complete within ")
+                .append(timeout.toSeconds()).append(" seconds; exiting anyway.")
+                .append("\n  Incomplete: ").append(incomplete.description);
+        if ( !skipped.isEmpty() ) {
+            msg.append("\n  Skipped: ").append(String.join(", ", skipped));
+        }
+        // Logging may already have been shut down, so also print to stderr
+        System.err.println(msg);
+        LOG.warn(msg.toString());
+    }
+
+    private static record RunResult(boolean completed, boolean interrupted) {}
 
     /** Handle for a registered shutdown action. */
     public static final class Registration implements AutoCloseable {
@@ -132,12 +174,24 @@ public final class FcliShutdownHooks {
         @Override
         public void close() { runAndUnregister(()->{}); }
 
-        private void runOnShutdown() {
-            if ( !tryClaim() ) {
-                awaitCompletionByOwner();
-                return;
+        /**
+         * Run the action on a daemon thread, or wait for the claiming owner to complete its
+         * cleanup, until the given deadline. Running on a separate thread ensures that a hanging
+         * action cannot block JVM exit beyond the deadline.
+         */
+        private RunResult runOnShutdown(long deadlineNanos) {
+            if ( tryClaim() ) {
+                LOG.debug("Running shutdown action: {}", description);
+                var thread = new Thread(this::runAction, "fcli-shutdown-action");
+                thread.setDaemon(true);
+                thread.start();
+            } else {
+                LOG.debug("Waiting for cleanup to complete: {}", description);
             }
-            LOG.debug("Running shutdown action: {}", description);
+            return awaitCompletion(deadlineNanos);
+        }
+
+        private void runAction() {
             try {
                 if ( context==null ) {
                     action.run();
@@ -156,24 +210,16 @@ public final class FcliShutdownHooks {
             }
         }
 
-        /**
-         * Wait, without timeout, for the claiming caller to complete its cleanup; a timeout would
-         * allow JVM shutdown to interrupt that cleanup. Interrupts are deferred until the wait
-         * completes. Owners must not initiate JVM shutdown (like System.exit) before calling
-         * {@link #release()}, as that would block on this shutdown hook.
-         */
-        private void awaitCompletionByOwner() {
-            LOG.debug("Waiting for cleanup to complete: {}", description);
+        private RunResult awaitCompletion(long deadlineNanos) {
             var interrupted = false;
             while ( true ) {
                 try {
-                    completed.await();
-                    break;
+                    var remaining = deadlineNanos-System.nanoTime();
+                    return new RunResult(completed.await(remaining, TimeUnit.NANOSECONDS), interrupted);
                 } catch ( InterruptedException e ) {
                     interrupted = true;
                 }
             }
-            if ( interrupted ) { Thread.currentThread().interrupt(); }
         }
     }
 }
