@@ -1,6 +1,6 @@
 ---
 title: 'Fcli Action Development Guide'
-fcli_version: 0.20261222.152311-dev_v3.x
+fcli_version: 0.20261224.145755-dev_v3.x
 ---
 
 <!DOCTYPE html>
@@ -17,13 +17,13 @@ fcli_version: 0.20261222.152311-dev_v3.x
 </head>
 <body class="article toc2 toc-left">
 
-{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261222.152311-dev_v3.x" %}
+{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261224.145755-dev_v3.x" %}
 
 
 <div id="header">
 <h1>Fcli Action Development Guide</h1>
 <div class="details">
-<span id="revnumber">version 0.20261222.152311-dev_v3.x</span>
+<span id="revnumber">version 0.20261224.145755-dev_v3.x</span>
 </div>
 <div id="toc" class="toc2">
 <div id="toctitle">Table of Contents</div>
@@ -126,6 +126,23 @@ fcli_version: 0.20261222.152311-dev_v3.x
 <li><a href="#_copyright"><code>copyright</code></a></li>
 <li><a href="#_decrypt"><code>decrypt</code></a></li>
 <li><a href="#_encrypt"><code>encrypt</code></a></li>
+<li><a href="#_fcli_action"><code>fcli.action</code></a></li>
+<li><a href="#_fcli_cmd"><code>fcli.cmd</code></a></li>
+<li><a href="#_fcli_cmd_envcustomization"><code>fcli.cmd().envCustomization</code></a></li>
+<li><a href="#_fcli_cmd_envprefix"><code>fcli.cmd().envPrefix</code></a></li>
+<li><a href="#_fcli_cmd_flag"><code>fcli.cmd().flag</code></a></li>
+<li><a href="#_fcli_cmd_flags"><code>fcli.cmd().flags</code></a></li>
+<li><a href="#_fcli_cmd_option"><code>fcli.cmd().option</code></a></li>
+<li><a href="#_fcli_cmd_optiondefault"><code>fcli.cmd().optionDefault</code></a></li>
+<li><a href="#_fcli_cmd_optiondefaultifset"><code>fcli.cmd().optionDefaultIfSet</code></a></li>
+<li><a href="#_fcli_cmd_optiondefaultsfromenv"><code>fcli.cmd().optionDefaultsFromEnv</code></a></li>
+<li><a href="#_fcli_cmd_optionifset"><code>fcli.cmd().optionIfSet</code></a></li>
+<li><a href="#_fcli_cmd_optionsfromenv"><code>fcli.cmd().optionsFromEnv</code></a></li>
+<li><a href="#_fcli_cmd_optionsfromgroup"><code>fcli.cmd().optionsFromGroup</code></a></li>
+<li><a href="#_fcli_cmd_param"><code>fcli.cmd().param</code></a></li>
+<li><a href="#_fcli_cmd_paramvar"><code>fcli.cmd().paramVar</code></a></li>
+<li><a href="#_fcli_cmd_params"><code>fcli.cmd().params</code></a></li>
+<li><a href="#_fcli_cmd_paramsfromtext"><code>fcli.cmd().paramsFromText</code></a></li>
 <li><a href="#_fcli_commandargs"><code>fcli.commandArgs</code></a></li>
 <li><a href="#_fcli_commandspec"><code>fcli.commandSpec</code></a></li>
 <li><a href="#_fcli_listcommands"><code>fcli.listCommands</code></a></li>
@@ -235,8 +252,8 @@ fcli_version: 0.20261222.152311-dev_v3.x
 </thead>
 <tbody>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">0.20261222.152311-dev_v3.x</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">2.10.0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.20261224.145755-dev_v3.x</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.11.0</p></td>
 </tr>
 </tbody>
 </table>
@@ -302,7 +319,7 @@ contents of some of the fcli built-in actions using one of the following approac
 <td class="content">
 <div class="paragraph">
 <p>Online action sources reference a development version of the action schema. For custom actions, please make
-sure to use <a href="https://fortify.github.io/fcli/schemas/action/fcli-action-schema-2.10.0.json" class="bare">https://fortify.github.io/fcli/schemas/action/fcli-action-schema-2.10.0.json</a> instead. Please see the next section for more details.</p>
+sure to use <a href="https://fortify.github.io/fcli/schemas/action/fcli-action-schema-2.11.0.json" class="bare">https://fortify.github.io/fcli/schemas/action/fcli-action-schema-2.11.0.json</a> instead. Please see the next section for more details.</p>
 </div>
 </td>
 </tr>
@@ -312,7 +329,7 @@ sure to use <a href="https://fortify.github.io/fcli/schemas/action/fcli-action-s
 <div class="sect2">
 <h3 id="_schema_based_code_assistance"><a class="anchor" href="#_schema_based_code_assistance"></a>Schema-based code assistance</h3>
 <div class="paragraph">
-<p>Fcli provides an <a href="https://fortify.github.io/fcli/schemas/action/fcli-action-schema-2.10.0.json">action schema</a>, which allows YAML editors
+<p>Fcli provides an <a href="https://fortify.github.io/fcli/schemas/action/fcli-action-schema-2.11.0.json">action schema</a>, which allows YAML editors
 and IDEs to provide code completion, documentation and validation for fcli action YAML documents. You may
 need to install a plugin to enable proper YAML editing and schema support. Following are some commonly used
 IDE plugins that are known to work with one of the schema associations listed below:</p>
@@ -336,7 +353,7 @@ IDE plugins that are known to work with one of the schema associations listed be
 <p>YAML comment, supported by IDEs like Visual Studio Code, Eclipse and IntelliJ:</p>
 <div class="listingblock">
 <div class="content">
-<pre># yaml-language-server: $schema=https://fortify.github.io/fcli/schemas/action/fcli-action-schema-2.10.0.json</pre>
+<pre># yaml-language-server: $schema=https://fortify.github.io/fcli/schemas/action/fcli-action-schema-2.11.0.json</pre>
 </div>
 </div>
 </li>
@@ -344,7 +361,7 @@ IDE plugins that are known to work with one of the schema associations listed be
 <p>YAML property, supported by Eclipse and some other YAML editors:</p>
 <div class="listingblock">
 <div class="content">
-<pre>$schema: https://fortify.github.io/fcli/schemas/action/fcli-action-schema-2.10.0.json</pre>
+<pre>$schema: https://fortify.github.io/fcli/schemas/action/fcli-action-schema-2.11.0.json</pre>
 </div>
 </div>
 </li>
@@ -357,8 +374,8 @@ your action YAML file, your IDE or YAML editor may automatically provide support
 YAML files. If not, try closing and re-opening the YAML file, or consult the documentation of your IDE or YAML editor.</p>
 </div>
 <div class="paragraph">
-<p>As shown in the sample schema statements above, the current fcli version 0.20261222.152311-dev_v3.x supports
-schema version <a href="https://fortify.github.io/fcli/schemas/action/fcli-action-schema-2.10.0.json">2.10.0</a>. Other
+<p>As shown in the sample schema statements above, the current fcli version 0.20261224.145755-dev_v3.x supports
+schema version <a href="https://fortify.github.io/fcli/schemas/action/fcli-action-schema-2.11.0.json">2.11.0</a>. Other
 fcli versions may support different schema versions. In general, fcli provides backward compatibility for earlier schema
 versions with the same schema major version range, and forward compatibility for later schema patch versions within the
 same schema minor version range.</p>
@@ -450,12 +467,12 @@ provide more details on the expected contents for each property type.</p>
 </div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlight"><code class="language-yaml" data-lang="yaml">$schema: https://fortify.github.io/fcli/schemas/action/fcli-action-schema-2.10.0.json</code></pre>
+<pre class="highlight"><code class="language-yaml" data-lang="yaml">$schema: https://fortify.github.io/fcli/schemas/action/fcli-action-schema-2.11.0.json</code></pre>
 </div>
 </div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlight"><code class="language-yaml" data-lang="yaml"># yaml-language-server: $schema=https://fortify.github.io/fcli/schemas/action/fcli-action-schema-2.10.0.json</code></pre>
+<pre class="highlight"><code class="language-yaml" data-lang="yaml"># yaml-language-server: $schema=https://fortify.github.io/fcli/schemas/action/fcli-action-schema-2.11.0.json</code></pre>
 </div>
 </div></div></td>
 </tr>
@@ -1074,6 +1091,41 @@ x.failed: Set to true if fcli invocation failed, false if successfull</p></td>
 <div class="content">
 <pre class="highlight"><code class="language-yaml" data-lang="yaml">steps:
   - run.fcli:
+      getAv:
+        cmd: ${#fcli.cmd('ssc appversion get').option('--av', cli.appversion).option('--embed', 'attrValuesByName')}</code></pre>
+</div>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-yaml" data-lang="yaml">steps:
+  - run.fcli:
+      createRel:
+        cmd: &gt;-
+          ${#fcli.cmd('fod release create')
+            .optionsFromGroup('rel_create_opts')
+            .param(cli.release)}</code></pre>
+</div>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-yaml" data-lang="yaml">config:
+  run.fcli.env-customization.default: true
+steps:
+  - run.fcli:
+      SAST_SCAN: # Adds SAST_SCAN_EXTRA_OPTS, which may override --notes but not --rel
+        cmd: &gt;-
+          ${#fcli.cmd('fod sast-scan start')
+            .option('--store', 'fod_sast_scan')
+            .option('--rel', global.ci.rel)
+            .optionDefault('--notes', global.ci.notes)}
+      CHECK_POLICY: # Runs CHECK_POLICY_ACTION if defined, adds CHECK_POLICY_EXTRA_OPTS
+        cmd: ${#fcli.action('fod', 'check-policy').option('--rel', global.ci.rel)}</code></pre>
+</div>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-yaml" data-lang="yaml">steps:
+  - run.fcli:
       process-av:
         cmd: ssc av ls
         records.for-each:
@@ -1202,7 +1254,10 @@ x.failed: Set to true if fcli invocation failed, false if successfull</p></td>
 <pre class="highlight"><code class="language-yaml" data-lang="yaml">steps:
   - with:
       sessions:
-        - login: fcli fod session login ... --fod-session=myActionSession
+        - login: &gt;-
+            ${#fcli.cmd('fod session login')
+              .option('--fod-session', 'myActionSession')
+              .optionsFromEnv('--url=FOD_URL --client-id=FOD_CLIENT_ID --client-secret=FOD_CLIENT_SECRET')}
           logout: fcli fod session logout --fod-session=myActionSession
     do:
       - run.fcli:
@@ -1818,7 +1873,7 @@ options: --option, -o<br></p></td>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">group</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">string</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Optional string: Allows for defining groups of options, which can for example be used with ${#action.copyParametersFromGroup("optionGroupName")}<br></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Optional string: Allows for defining groups of options, which can for example be forwarded to an fcli command using ${#fcli.cmd(&#8230;&#8203;).optionsFromGroup("optionGroupName")}<br></p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">mcp</p></td>
@@ -1885,6 +1940,12 @@ options: --option, -o<br></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">string</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">(PREVIEW) Optional string: Default value for 'group' in 'run.fcli' instructions.</p>
 <p class="tableblock">    For now, this instruction is meant to be used only by built-in fcli actions; custom actions     using this instruction may fail to run on other fcli 3.x versions.<br></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">run.fcli.env-customization.default</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">boolean</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">(PREVIEW) Optional boolean: Default value for environment customization of fcli commands built through <code>#fcli.cmd(&#8230;&#8203;)</code> or <code>#fcli.action(&#8230;&#8203;)</code> in 'run.fcli' instructions. If enabled, <code>&lt;envPrefix&gt;_EXTRA_OPTS</code> is appended to the command, and for actions, <code>&lt;envPrefix&gt;_ACTION</code> may override the action to run. Unless explicitly specified on the command builder, <code>&lt;envPrefix&gt;</code> is the 'run.fcli' entry name. This default doesn&#8217;t apply to 'with.sessions' login/logout commands.</p>
+<p class="tableblock">For now, this instruction is meant to be used only by built-in fcli actions; custom actions using this instruction may fail to run on other fcli 3.x versions.<br></p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">output</p></td>
@@ -2504,6 +2565,41 @@ with default values for all other properties.</p>
 <div class="content">
 <pre class="highlight"><code class="language-yaml" data-lang="yaml">steps:
   - run.fcli:
+      getAv:
+        cmd: ${#fcli.cmd('ssc appversion get').option('--av', cli.appversion).option('--embed', 'attrValuesByName')}</code></pre>
+</div>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-yaml" data-lang="yaml">steps:
+  - run.fcli:
+      createRel:
+        cmd: &gt;-
+          ${#fcli.cmd('fod release create')
+            .optionsFromGroup('rel_create_opts')
+            .param(cli.release)}</code></pre>
+</div>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-yaml" data-lang="yaml">config:
+  run.fcli.env-customization.default: true
+steps:
+  - run.fcli:
+      SAST_SCAN: # Adds SAST_SCAN_EXTRA_OPTS, which may override --notes but not --rel
+        cmd: &gt;-
+          ${#fcli.cmd('fod sast-scan start')
+            .option('--store', 'fod_sast_scan')
+            .option('--rel', global.ci.rel)
+            .optionDefault('--notes', global.ci.notes)}
+      CHECK_POLICY: # Runs CHECK_POLICY_ACTION if defined, adds CHECK_POLICY_EXTRA_OPTS
+        cmd: ${#fcli.action('fod', 'check-policy').option('--rel', global.ci.rel)}</code></pre>
+</div>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-yaml" data-lang="yaml">steps:
+  - run.fcli:
       process-av:
         cmd: ssc av ls
         records.for-each:
@@ -2546,9 +2642,10 @@ with default values for all other properties.</p>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">cmd</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#expression">expression</a></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Required SpEL template expression: The fcli command to run. This can be specified with or without the 'fcli' command itself. Some examples:</p>
-<p class="tableblock">ssc appversion get --av ${av.id} --embed=attrValuesByName</p>
-<p class="tableblock">fcli fod rel ls<br></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Required SpEL template expression: The fcli command to run, specified either as a plain command string, or as a single <code>${&#8230;&#8203;}</code> expression that returns a command builder created through <code>#fcli.cmd(&#8230;&#8203;)</code> or <code>#fcli.action(&#8230;&#8203;)</code>. Some examples:</p>
+<p class="tableblock">fcli fod rel ls</p>
+<p class="tableblock">${#fcli.cmd('ssc appversion get').option('--av', av.id).option('--embed', 'attrValuesByName')}</p>
+<p class="tableblock">Command strings are split on whitespace, with double quotes grouping words; this is done after evaluating any <code>${&#8230;&#8203;}</code> expressions. As such, quotes and whitespace in evaluated values affect how the command is split. Never interpolate values from untrusted sources, like repository names, branch names or other values received from external systems, into a command string; use a command builder instead, which passes such values as single, literal arguments.<br></p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">stdout</p></td>
@@ -2846,7 +2943,10 @@ For named elements, '&lt;name&gt;_exception' is also available with the same pro
 <pre class="highlight"><code class="language-yaml" data-lang="yaml">steps:
   - with:
       sessions:
-        - login: fcli fod session login ... --fod-session=myActionSession
+        - login: &gt;-
+            ${#fcli.cmd('fod session login')
+              .option('--fod-session', 'myActionSession')
+              .optionsFromEnv('--url=FOD_URL --client-id=FOD_CLIENT_ID --client-secret=FOD_CLIENT_SECRET')}
           logout: fcli fod session logout --fod-session=myActionSession
     do:
       - run.fcli:
@@ -2944,7 +3044,10 @@ For named elements, '&lt;name&gt;_exception' is also available with the same pro
 <pre class="highlight"><code class="language-yaml" data-lang="yaml">steps:
   - with:
       sessions:
-        - login: fcli fod session login ... --fod-session=myActionSession
+        - login: &gt;-
+            ${#fcli.cmd('fod session login')
+              .option('--fod-session', 'myActionSession')
+              .optionsFromEnv('--url=FOD_URL --client-id=FOD_CLIENT_ID --client-secret=FOD_CLIENT_SECRET')}
           logout: fcli fod session logout --fod-session=myActionSession
     do:
       - run.fcli:
@@ -2971,12 +3074,12 @@ For named elements, '&lt;name&gt;_exception' is also available with the same pro
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">login</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#expression">expression</a></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Required SpEL template expression; the session login command to run before running the steps specified in the do-block.<br></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Required SpEL template expression; the session login command to run before running the steps specified in the do-block. Like 'run.fcli' 'cmd', this may be either a plain command string, or a single <code>${&#8230;&#8203;}</code> expression returning a command builder created through <code>#fcli.cmd(&#8230;&#8203;)</code>; use the latter if the command includes values from variables or other expressions.<br></p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">logout</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#expression">expression</a></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Required SpEL template expression; the session logout command to run after the steps in the do-block have been completed either successfully or with failure.<br></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Required SpEL template expression; the session logout command to run after the steps in the do-block have been completed either successfully or with failure. Like 'run.fcli' 'cmd', this may be either a plain command string, or a single <code>${&#8230;&#8203;}</code> expression returning a command builder created through <code>#fcli.cmd(&#8230;&#8203;)</code>; use the latter if the command includes values from variables or other expressions.<br></p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">if</p></td>
@@ -4040,6 +4143,825 @@ default time zone id will be used.</p>
 <tr>
 <td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
 <p>Encrypts the given string using the fcli encryption mechanism, compatible with the 'fcli util crypto' commands.</p>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_fcli_action"><a class="anchor" href="#_fcli_action"></a><code>fcli.action</code></h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 1%;">
+<col>
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Signature</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong><code>object #fcli.action(string module, string action)</code></strong></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Parameters</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><em>string module</em> - fcli module name, like <code>fod</code><br>
+<em>string action</em> - action name; may be any value, like an action name taken from a variable</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Returns</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Command builder</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p>Returns an immutable builder for running the given fcli action, resulting in <code>fcli &lt;module&gt; action run &lt;action&gt;</code>. The action name is passed as a single, literal argument. With environment customization enabled (see <code>.envPrefix(&#8230;&#8203;)</code>), <code>&lt;envPrefix&gt;_ACTION</code> overrides the action to run. Supports the same builder methods as <code>#fcli.cmd(&#8230;&#8203;)</code>; action options are added through <code>.option(&#8230;&#8203;)</code> or <code>.optionDefault(&#8230;&#8203;)</code>. For example:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code>cmd: ${#fcli.action('fod', 'check-policy').option('--rel', global.ci.rel)}</code></pre>
+</div>
+</div></div></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p><strong>Return Type Structure:</strong><br></p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-json" data-lang="json">{
+  "action" : "string",
+  "args" : "array",
+  "cmdText" : "string",
+  "cmdType" : "enum",
+  "envCustomization" : "boolean",
+  "envPrefix" : "string",
+  "module" : "string"
+}</code></pre>
+</div>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_fcli_cmd"><a class="anchor" href="#_fcli_cmd"></a><code>fcli.cmd</code></h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 1%;">
+<col>
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Signature</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong><code>object #fcli.cmd(string cmd)</code></strong></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Parameters</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><em>string cmd</em> - fcli command name, like <code>fod sast-scan start</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Returns</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Command builder</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p>Returns an immutable builder for the given fcli command, for use with <code>run.fcli::cmd</code> and <code>with.sessions</code> login/logout commands. The command text may only contain the command name, like <code>fod sast-scan start</code>; a leading <code>fcli</code> is optional. Options, including options with fixed values, are added through builder methods like <code>.option(&#8230;&#8203;)</code> or <code>.flag(&#8230;&#8203;)</code>, and positional parameters through <code>.param(&#8230;&#8203;)</code> or <code>.paramVar(&#8230;&#8203;)</code>; these pass each value as a single, literal argument. Positional parameters are passed after <code>--</code>. For example:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code>cmd: ${#fcli.cmd('fod sast-scan start').option('--rel', global.ci.rel).optionDefault('--notes', notes)}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Each builder method returns a new builder, so a partially configured builder can be stored in a variable and be extended by multiple steps.</p>
+</div></div></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p><strong>Return Type Structure:</strong><br></p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-json" data-lang="json">{
+  "action" : "string",
+  "args" : "array",
+  "cmdText" : "string",
+  "cmdType" : "enum",
+  "envCustomization" : "boolean",
+  "envPrefix" : "string",
+  "module" : "string"
+}</code></pre>
+</div>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_fcli_cmd_envcustomization"><a class="anchor" href="#_fcli_cmd_envcustomization"></a><code>fcli.cmd().envCustomization</code></h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 1%;">
+<col>
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Signature</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong><code>object #fcli.cmd().envCustomization(boolean enabled)</code></strong></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Parameters</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><em>boolean enabled</em> - whether to enable environment customization</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Returns</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">New command builder with the given setting</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p>Enables or disables environment customization as described for <code>.envPrefix(&#8230;&#8203;)</code>, overriding the <code>run.fcli.env-customization.default</code> action configuration setting.</p>
+</div></div></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p><strong>Return Type Structure:</strong><br></p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-json" data-lang="json">{
+  "action" : "string",
+  "args" : "array",
+  "cmdText" : "string",
+  "cmdType" : "enum",
+  "envCustomization" : "boolean",
+  "envPrefix" : "string",
+  "module" : "string"
+}</code></pre>
+</div>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_fcli_cmd_envprefix"><a class="anchor" href="#_fcli_cmd_envprefix"></a><code>fcli.cmd().envPrefix</code></h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 1%;">
+<col>
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Signature</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong><code>object #fcli.cmd().envPrefix(string prefix)</code></strong></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Parameters</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><em>string prefix</em> - environment variable prefix, like <code>SETUP</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Returns</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">New command builder with the given prefix</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p>Sets the environment variable prefix and enables environment customization. With environment customization enabled, <code>&lt;envPrefix&gt;_EXTRA_OPTS</code> is added to the command, and for actions, <code>&lt;envPrefix&gt;_ACTION</code> overrides the action to run. If <code>envPrefix</code> ends with <code>_ACTION</code>, this suffix is not duplicated, so <code>PACKAGE_ACTION</code> uses <code>PACKAGE_ACTION</code> and <code>PACKAGE_ACTION_EXTRA_OPTS</code>.</p>
+</div>
+<div class="paragraph">
+<p>In <code>run.fcli</code> instructions, the prefix defaults to the step name, so this method is only needed if the environment variable names differ from the step name.</p>
+</div></div></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p><strong>Return Type Structure:</strong><br></p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-json" data-lang="json">{
+  "action" : "string",
+  "args" : "array",
+  "cmdText" : "string",
+  "cmdType" : "enum",
+  "envCustomization" : "boolean",
+  "envPrefix" : "string",
+  "module" : "string"
+}</code></pre>
+</div>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_fcli_cmd_flag"><a class="anchor" href="#_fcli_cmd_flag"></a><code>fcli.cmd().flag</code></h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 1%;">
+<col>
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Signature</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong><code>object #fcli.cmd().flag(string name, boolean enabled)</code></strong></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Parameters</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><em>string name</em> - option name, like <code>--skip-if-exists</code><br>
+<em>boolean enabled</em> - whether to add the flag; may not be <code>null</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Returns</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">New command builder with the given flag added if enabled</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p>Adds the given flag option, like <code>--skip-if-exists</code>, if <code>enabled</code> is <code>true</code>. Use this for options that don&#8217;t take a value; like options added through <code>.option(&#8230;&#8203;)</code>, the flag may not be specified in <code>&lt;envPrefix&gt;_EXTRA_OPTS</code>. The flag name must be written by the action author; the <code>enabled</code> value may be any boolean expression result. The step fails if <code>enabled</code> is <code>null</code>.</p>
+</div></div></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p><strong>Return Type Structure:</strong><br></p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-json" data-lang="json">{
+  "action" : "string",
+  "args" : "array",
+  "cmdText" : "string",
+  "cmdType" : "enum",
+  "envCustomization" : "boolean",
+  "envPrefix" : "string",
+  "module" : "string"
+}</code></pre>
+</div>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_fcli_cmd_flags"><a class="anchor" href="#_fcli_cmd_flags"></a><code>fcli.cmd().flags</code></h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 1%;">
+<col>
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Signature</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong><code>object #fcli.cmd().flags(object names)</code></strong></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Parameters</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><em>object names</em> - list or array of option names, like <code>{'--skip-if-exists'}</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Returns</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">New command builder with the given flags added</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p>Adds each of the given flag options, like <code>.flag(name, true)</code> for each element. For example, <code>.flags({'--test-exceeding-quota', '--default-quota-fallback'})</code>; an empty list adds no flags. Elements must be option names without a value; the step fails if the list or any of its elements is <code>null</code> or blank. The flag names must be written by the action author.</p>
+</div></div></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p><strong>Return Type Structure:</strong><br></p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-json" data-lang="json">{
+  "action" : "string",
+  "args" : "array",
+  "cmdText" : "string",
+  "cmdType" : "enum",
+  "envCustomization" : "boolean",
+  "envPrefix" : "string",
+  "module" : "string"
+}</code></pre>
+</div>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_fcli_cmd_option"><a class="anchor" href="#_fcli_cmd_option"></a><code>fcli.cmd().option</code></h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 1%;">
+<col>
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Signature</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong><code>object #fcli.cmd().option(string name, object value)</code></strong></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Parameters</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><em>string name</em> - option name, like <code>--rel</code><br>
+<em>object value</em> - option value; may not be <code>null</code> or blank</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Returns</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">New command builder with the given option added</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p>Adds the given option, passing the value as a single, literal argument. The option is fixed: if <code>&lt;envPrefix&gt;_EXTRA_OPTS</code> also specifies this option under the same name, the step fails. Other ways of specifying the option, like an alias or an <code>@file</code> argument file, may also be rejected for regular fcli commands; for actions, the fixed value takes precedence. Use <code>.optionDefault(&#8230;&#8203;)</code> instead if users should be able to override the option value.</p>
+</div>
+<div class="paragraph">
+<p>The option name must be written by the action author, like <code>--rel</code>. The value may be any expression result, like a variable, environment variable or value from external data. The value is passed literally: <code>::var::</code> fcli variable references aren&#8217;t resolved, <code>@file</code> references aren&#8217;t expanded, and quotes and whitespace are passed as part of the value; use for example <code>#var('name').property</code> to pass an fcli variable property value. Arrays and lists are passed as a single comma-separated value. The step fails if the value is <code>null</code> or blank; use <code>.optionIfSet(&#8230;&#8203;)</code> for optional values.</p>
+</div></div></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p><strong>Return Type Structure:</strong><br></p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-json" data-lang="json">{
+  "action" : "string",
+  "args" : "array",
+  "cmdText" : "string",
+  "cmdType" : "enum",
+  "envCustomization" : "boolean",
+  "envPrefix" : "string",
+  "module" : "string"
+}</code></pre>
+</div>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_fcli_cmd_optiondefault"><a class="anchor" href="#_fcli_cmd_optiondefault"></a><code>fcli.cmd().optionDefault</code></h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 1%;">
+<col>
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Signature</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong><code>object #fcli.cmd().optionDefault(string name, object value)</code></strong></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Parameters</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><em>string name</em> - option name, like <code>--rel</code><br>
+<em>object value</em> - option value; may not be <code>null</code> or blank</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Returns</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">New command builder with the given option default added</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p>Adds the given option if it hasn&#8217;t been specified by any other means, like <code>&lt;envPrefix&gt;_EXTRA_OPTS</code> or <code>.optionsFromGroup(&#8230;&#8203;)</code>. Option aliases are taken into account; for example, specifying <code>--release</code> in <code>&lt;envPrefix&gt;_EXTRA_OPTS</code> overrides <code>.optionDefault('--rel', &#8230;&#8203;)</code>. The step fails if the command or action doesn&#8217;t support the given option.</p>
+</div>
+<div class="paragraph">
+<p>Allowed inputs are the same as for <code>.option(&#8230;&#8203;)</code>; the value is passed literally, without resolving <code>::var::</code> references or expanding <code>@file</code> references. The step fails if the value is <code>null</code> or blank; use <code>.optionDefaultIfSet(&#8230;&#8203;)</code> for optional values, or <code>.optionDefaultsFromEnv(&#8230;&#8203;)</code> for defaults taken from environment variables that may not be set.</p>
+</div></div></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p><strong>Return Type Structure:</strong><br></p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-json" data-lang="json">{
+  "action" : "string",
+  "args" : "array",
+  "cmdText" : "string",
+  "cmdType" : "enum",
+  "envCustomization" : "boolean",
+  "envPrefix" : "string",
+  "module" : "string"
+}</code></pre>
+</div>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_fcli_cmd_optiondefaultifset"><a class="anchor" href="#_fcli_cmd_optiondefaultifset"></a><code>fcli.cmd().optionDefaultIfSet</code></h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 1%;">
+<col>
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Signature</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong><code>object #fcli.cmd().optionDefaultIfSet(string name, object value)</code></strong></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Parameters</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><em>string name</em> - option name, like <code>--rel</code><br>
+<em>object value</em> - option value; option default is omitted if <code>null</code> or blank</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Returns</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">New command builder with the given option default added if the value is set</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p>Like <code>.optionDefault(&#8230;&#8203;)</code>, but omits the option default if the value is <code>null</code> or blank, rather than failing the step. Use this for optional values, like an action option that the user may or may not have specified.</p>
+</div></div></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p><strong>Return Type Structure:</strong><br></p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-json" data-lang="json">{
+  "action" : "string",
+  "args" : "array",
+  "cmdText" : "string",
+  "cmdType" : "enum",
+  "envCustomization" : "boolean",
+  "envPrefix" : "string",
+  "module" : "string"
+}</code></pre>
+</div>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_fcli_cmd_optiondefaultsfromenv"><a class="anchor" href="#_fcli_cmd_optiondefaultsfromenv"></a><code>fcli.cmd().optionDefaultsFromEnv</code></h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 1%;">
+<col>
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Signature</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong><code>object #fcli.cmd().optionDefaultsFromEnv(string mapping)</code></strong></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Parameters</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><em>string mapping</em> - space-separated <code>--option=ENV_NAME</code> pairs</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Returns</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">New command builder with the given option defaults added</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p>Like <code>.optionsFromEnv(&#8230;&#8203;)</code>, but adds the options as defaults, like <code>.optionDefault(&#8230;&#8203;)</code>. For example, <code>.optionDefaultsFromEnv('--copy-from=COPY_FROM_RELEASE --oss=DO_SCA_SCAN')</code> passes <code>--copy-from</code> and <code>--oss</code> based on the given environment variables, unless these options were specified in <code>&lt;envPrefix&gt;_EXTRA_OPTS</code>.</p>
+</div>
+<div class="paragraph">
+<p>The mapping must be written by the action author; values from external sources are not allowed.</p>
+</div></div></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p><strong>Return Type Structure:</strong><br></p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-json" data-lang="json">{
+  "action" : "string",
+  "args" : "array",
+  "cmdText" : "string",
+  "cmdType" : "enum",
+  "envCustomization" : "boolean",
+  "envPrefix" : "string",
+  "module" : "string"
+}</code></pre>
+</div>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_fcli_cmd_optionifset"><a class="anchor" href="#_fcli_cmd_optionifset"></a><code>fcli.cmd().optionIfSet</code></h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 1%;">
+<col>
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Signature</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong><code>object #fcli.cmd().optionIfSet(string name, object value)</code></strong></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Parameters</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><em>string name</em> - option name, like <code>--rel</code><br>
+<em>object value</em> - option value; option is omitted if <code>null</code> or blank</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Returns</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">New command builder with the given option added if the value is set</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p>Like <code>.option(&#8230;&#8203;)</code>, but omits the option if the value is <code>null</code> or blank, rather than failing the step. Use this for optional values, like an action option that the user may or may not have specified. Like for <code>.option(&#8230;&#8203;)</code>, the value is passed literally, without resolving <code>::var::</code> references or expanding <code>@file</code> references.</p>
+</div></div></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p><strong>Return Type Structure:</strong><br></p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-json" data-lang="json">{
+  "action" : "string",
+  "args" : "array",
+  "cmdText" : "string",
+  "cmdType" : "enum",
+  "envCustomization" : "boolean",
+  "envPrefix" : "string",
+  "module" : "string"
+}</code></pre>
+</div>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_fcli_cmd_optionsfromenv"><a class="anchor" href="#_fcli_cmd_optionsfromenv"></a><code>fcli.cmd().optionsFromEnv</code></h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 1%;">
+<col>
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Signature</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong><code>object #fcli.cmd().optionsFromEnv(string mapping)</code></strong></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Parameters</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><em>string mapping</em> - space-separated <code>--option=ENV_NAME</code> pairs</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Returns</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">New command builder with the given options added</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p>Adds options with values taken from environment variables. The mapping lists options and environment variable names, like <code>--url=FOD_URL --client-id=FOD_CLIENT_ID</code>; options for which the environment variable isn&#8217;t defined or blank are omitted. Each environment variable value is passed as a single, literal argument, without resolving <code>::var::</code> references or expanding <code>@file</code> references.</p>
+</div>
+<div class="paragraph">
+<p>The mapping must be written by the action author; values from external sources are not allowed.</p>
+</div></div></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p><strong>Return Type Structure:</strong><br></p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-json" data-lang="json">{
+  "action" : "string",
+  "args" : "array",
+  "cmdText" : "string",
+  "cmdType" : "enum",
+  "envCustomization" : "boolean",
+  "envPrefix" : "string",
+  "module" : "string"
+}</code></pre>
+</div>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_fcli_cmd_optionsfromgroup"><a class="anchor" href="#_fcli_cmd_optionsfromgroup"></a><code>fcli.cmd().optionsFromGroup</code></h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 1%;">
+<col>
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Signature</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong><code>object #fcli.cmd().optionsFromGroup(string group)</code></strong></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Parameters</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><em>string group</em> - <code>cli.options</code> group name</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Returns</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">New command builder with the given group added</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p>Adds the options from the given <code>cli.options</code> group of the current action, like <code>--name=value</code>, passing each value as a single, literal argument, without resolving <code>::var::</code> references or expanding <code>@file</code> references. Options with a <code>null</code> or blank value are omitted; array values are passed as a single comma-separated value.</p>
+</div></div></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p><strong>Return Type Structure:</strong><br></p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-json" data-lang="json">{
+  "action" : "string",
+  "args" : "array",
+  "cmdText" : "string",
+  "cmdType" : "enum",
+  "envCustomization" : "boolean",
+  "envPrefix" : "string",
+  "module" : "string"
+}</code></pre>
+</div>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_fcli_cmd_param"><a class="anchor" href="#_fcli_cmd_param"></a><code>fcli.cmd().param</code></h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 1%;">
+<col>
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Signature</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong><code>object #fcli.cmd().param(object value)</code></strong></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Parameters</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><em>object value</em> - parameter value; may not be <code>null</code> or blank</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Returns</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">New command builder with the given parameter added</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p>Adds the given positional parameter as a single, literal argument. Positional parameters are passed after a <code>--</code> delimiter, so values starting with <code>-</code> can&#8217;t be interpreted as options; for <code>fcli tool * run</code> commands, positional parameters are passed to the tool. The value may be any expression result. The value is passed literally: <code>::var::</code> fcli variable references aren&#8217;t resolved, <code>@file</code> references aren&#8217;t expanded, and quotes and whitespace are passed as part of the value; use <code>.paramVar(&#8230;&#8203;)</code> to pass the value of an fcli variable. The step fails if the value is <code>null</code> or blank. Lists are rejected; use <code>.params(&#8230;&#8203;)</code> instead.</p>
+</div></div></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p><strong>Return Type Structure:</strong><br></p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-json" data-lang="json">{
+  "action" : "string",
+  "args" : "array",
+  "cmdText" : "string",
+  "cmdType" : "enum",
+  "envCustomization" : "boolean",
+  "envPrefix" : "string",
+  "module" : "string"
+}</code></pre>
+</div>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_fcli_cmd_paramvar"><a class="anchor" href="#_fcli_cmd_paramvar"></a><code>fcli.cmd().paramVar</code></h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 1%;">
+<col>
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Signature</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong><code>object #fcli.cmd().paramVar(string ref)</code></strong></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Parameters</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><em>string ref</em> - fcli variable name or reference, like <code>myArtifact</code>, <code>::myArtifact::</code> or <code>::av::application.name</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Returns</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">New command builder with the given variable parameter added</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p>Adds a positional parameter holding the value of the given fcli variable, using the same syntax as fcli variable references on the command line, with or without the surrounding <code>::</code>: <code>name</code> or <code>::name::</code> resolve to the value of the variable&#8217;s default property, as stored through the <code>--store</code> option of an earlier fcli command, while <code>::name::propertyPath</code> resolves to the given property path, like <code>::av::application.name</code>. For example, <code>#fcli.cmd('ssc artifact wait-for').paramVar('myArtifact')</code> waits for the artifact stored through <code>--store=myArtifact</code>. Like <code>.param(&#8230;&#8203;)</code>, the resolved value is passed as a single, literal argument after a <code>--</code> delimiter. The step fails if the reference is invalid, if the variable doesn&#8217;t exist, or if the (default) property value is <code>null</code>.</p>
+</div></div></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p><strong>Return Type Structure:</strong><br></p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-json" data-lang="json">{
+  "action" : "string",
+  "args" : "array",
+  "cmdText" : "string",
+  "cmdType" : "enum",
+  "envCustomization" : "boolean",
+  "envPrefix" : "string",
+  "module" : "string"
+}</code></pre>
+</div>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_fcli_cmd_params"><a class="anchor" href="#_fcli_cmd_params"></a><code>fcli.cmd().params</code></h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 1%;">
+<col>
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Signature</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong><code>object #fcli.cmd().params(object values)</code></strong></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Parameters</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><em>object values</em> - list or array of parameter values</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Returns</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">New command builder with the given parameters added</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p>Adds each element of the given list or array as a separate positional parameter. Allowed inputs and processing are the same as for <code>.param(&#8230;&#8203;)</code>; the step fails if the list or any of its elements is <code>null</code> or blank.</p>
+</div></div></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p><strong>Return Type Structure:</strong><br></p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-json" data-lang="json">{
+  "action" : "string",
+  "args" : "array",
+  "cmdText" : "string",
+  "cmdType" : "enum",
+  "envCustomization" : "boolean",
+  "envPrefix" : "string",
+  "module" : "string"
+}</code></pre>
+</div>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_fcli_cmd_paramsfromtext"><a class="anchor" href="#_fcli_cmd_paramsfromtext"></a><code>fcli.cmd().paramsFromText</code></h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 1%;">
+<col>
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Signature</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong><code>object #fcli.cmd().paramsFromText(string text)</code></strong></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Parameters</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><em>string text</em> - command-line text to split; ignored if <code>null</code> or blank</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Returns</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">New command builder with the given parameters added</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p>Adds positional parameters obtained by splitting the given text on whitespace, like the legacy string form of <code>run.fcli::cmd</code>. Double quotes group words, <code>::var::</code> references are resolved, and <code>@file</code> references are expanded. Like <code>.param(&#8230;&#8203;)</code>, the parameters are passed after a <code>--</code> delimiter; for <code>fcli tool * run</code> commands, they are passed to the tool. For example, <code>.paramsFromText(cli.extraOpts)</code> passes user-specified extra options to the tool.</p>
+</div>
+<div class="paragraph">
+<p>Only use this for text written by action authors or pipeline owners, never for values from external sources like repository, branch or server data.</p>
+</div></div></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p><strong>Return Type Structure:</strong><br></p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-json" data-lang="json">{
+  "action" : "string",
+  "args" : "array",
+  "cmdText" : "string",
+  "cmdType" : "enum",
+  "envCustomization" : "boolean",
+  "envPrefix" : "string",
+  "module" : "string"
+}</code></pre>
+</div>
 </div></div></td>
 </tr>
 </tbody>
@@ -5590,6 +6512,11 @@ used with <code>records.for-each::from</code> to iterate over object properties.
 <td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Returns</strong></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">String listing non-blank command-line options copied from the given <code>cli.options</code> group</p></td>
 </tr>
+<tr>
+<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p>Legacy string form of <code>#fcli.cmd(&#8230;&#8203;).optionsFromGroup(&#8230;&#8203;)</code>. Each option is rendered as <code>"--name=value" `, and the result is re-split on whitespace and quotes when run as part of a command string, so values containing quotes may change the command arguments. Options of `type: array</code> are omitted. Prefer <code>.optionsFromGroup(&#8230;&#8203;)</code> on a command builder.</p>
+</div></div></td>
+</tr>
 </tbody>
 </table>
 </div>
@@ -5641,8 +6568,10 @@ used with <code>records.for-each::from</code> to iterate over object properties.
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
-<p>Constructs an fcli command for running an fcli action based on function arguments combined with
-user-supplied environment variables. Example environment variable names:</p>
+<p>Legacy function returning a command string, which is re-split on whitespace and quotes when run, so values containing whitespace or quotes may change the command arguments. Prefer <code>#fcli.action(module, action).envPrefix(envPrefix)</code>, which passes values as single, literal arguments.</p>
+</div>
+<div class="paragraph">
+<p>Constructs an fcli command for running an fcli action based on function arguments combined with user-supplied environment variables. Example environment variable names:</p>
 </div>
 <div class="ulist">
 <ul>
@@ -5667,7 +6596,7 @@ where:</p>
 <p><code>&lt;module&gt;</code> is taken from the corresponding function argument</p>
 </li>
 <li>
-<p><code>&lt;action&gt;</code> is taken from either environment variable (if defined) or function argument, allowing the user to run a custom    fcli action instead of built-in action</p>
+<p><code>&lt;action&gt;</code> is taken from either environment variable (if defined) or function argument, allowing the user to run a custom fcli action instead of built-in action</p>
 </li>
 <li>
 <p><code>&lt;extra-opts&gt;</code> is taken from environment variable</p>
@@ -5837,8 +6766,10 @@ if not, we return an appropriate skip reason.</p>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
-<p>Returns the given fcli command, amended with extra options specified in an optional,
-user-supplied environment variable named <code>&lt;envPrefix&gt;_EXTRA_OPTS</code>.</p>
+<p>Legacy function returning a command string, which is re-split on whitespace and quotes when run, so values containing whitespace or quotes may change the command arguments. Prefer <code>#fcli.cmd(cmd).envPrefix(envPrefix)</code>, which passes values as single, literal arguments.</p>
+</div>
+<div class="paragraph">
+<p>Returns the given fcli command, amended with extra options specified in an optional, user-supplied environment variable named <code>&lt;envPrefix&gt;_EXTRA_OPTS</code>.</p>
 </div></div></td>
 </tr>
 </tbody>
@@ -5896,6 +6827,9 @@ user-supplied environment variable named <code>&lt;envPrefix&gt;_EXTRA_OPTS</cod
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p>Legacy function returning a command string, which is re-split on whitespace and quotes when run, so values containing whitespace or quotes may change the command arguments. Prefer <code>#fcli.cmd(&#8230;&#8203;).option(name, value)</code>, which passes values as single, literal arguments.</p>
+</div>
+<div class="paragraph">
 <p>Returns a formatted option string in the form <code>"name=value"</code> if the value is not blank, or an empty string if the value is blank. This is useful for conditionally including command-line options based on whether environment variables or other values are set.</p>
 </div></div></td>
 </tr>
@@ -5924,6 +6858,9 @@ user-supplied environment variable named <code>&lt;envPrefix&gt;_EXTRA_OPTS</cod
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
+<p>Legacy function returning a command string, which is re-split on whitespace and quotes when run, so values containing whitespace or quotes may change the command arguments. Prefer <code>#fcli.cmd(&#8230;&#8203;).optionsFromEnv(&#8230;&#8203;)</code>, which passes values as single, literal arguments.</p>
+</div>
+<div class="paragraph">
 <p>Replaces environment variable references in the given options string with the corresponding environment variable values, removing any options for which the environment variable doesn&#8217;t exist or its value is blank. For example, given <code>--opt1=ENV1 --opt2=ENV2</code>, this function will return <code>"--opt1=SomeValue"</code> if <code>ENV1</code> is set to <code>SomeValue</code> and <code>ENV2</code> is either blank or doesn&#8217;t exist.</p>
 </div></div></td>
 </tr>
@@ -6383,8 +7320,8 @@ This method does NOT process other references - call render() first if needed.</
 </div>
 <div id="footer">
 <div id="footer-text">
-Version 0.20261222.152311-dev_v3.x<br>
-Last updated 2026-12-22 15:26:47 UTC
+Version 0.20261224.145755-dev_v3.x<br>
+Last updated 2026-12-24 15:01:41 UTC
 </div>
 </div>
 </body>
