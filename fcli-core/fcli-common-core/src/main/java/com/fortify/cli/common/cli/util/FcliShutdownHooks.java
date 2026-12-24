@@ -238,11 +238,12 @@ public final class FcliShutdownHooks {
         }
 
         private void runIfNotExpired(long deadlineNanos) {
+            // Log before checking the deadline, as logging may be slow
+            LOG.debug("Running shutdown action: {}", description);
             if ( System.nanoTime()-deadlineNanos>=0 ) {
                 actionState.compareAndSet(ActionState.NOT_STARTED, ActionState.SKIPPED);
             }
             if ( actionState.compareAndSet(ActionState.NOT_STARTED, ActionState.STARTED) ) {
-                LOG.debug("Running shutdown action: {}", description);
                 action.run();
             }
         }

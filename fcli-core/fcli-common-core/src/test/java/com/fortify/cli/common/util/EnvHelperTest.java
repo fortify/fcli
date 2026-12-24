@@ -13,10 +13,14 @@
 package com.fortify.cli.common.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 
@@ -42,15 +46,22 @@ public class EnvHelperTest {
     }
 
     @Test
-    void nestedMixedCaseUnsetRemovesInheritedVariableFromSubprocessEnv() {
-        var processEnv = new HashMap<>(Map.of("FCLI_FTEST_NESTED", "inherited"));
+    void nestedMixedCaseUnsetRemovesInheritedVariableFromSubprocess() throws Exception {
+        assumeFalse(PlatformHelper.isWindows(), "Requires a POSIX shell");
+        var pb = new ProcessBuilder("sh", "-c", "echo \"${FCLI_FTEST_NESTED-unset}|${Fcli_Ftest_Nested-unset}\"");
+        pb.redirectErrorStream(true);
+        // Simulate an inherited variable, as we can't modify the JVM's own environment
+        pb.environment().put("FCLI_FTEST_NESTED", "inherited");
         try ( var frame = FcliExecutionContextHolder.pushNew();
               var outer = frame.context().addEnvOverrides(Map.of("Fcli_Ftest_Nested", "outer"));
               var inner = frame.context().addEnvOverrides(Collections.singletonMap("FCLI_FTEST_NESTED", null)) ) {
             assertEquals(null, EnvHelper.env("FCLI_FTEST_NESTED"));
-            EnvHelper.applyEnvOverrides(processEnv, frame.context().getEnvOverrides(), false);
+            EnvHelper.applyEnvOverrides(pb.environment());
         }
-        assertEquals(Map.of(), processEnv);
+        var process = pb.start();
+        var output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+        assertTrue(process.waitFor(10, TimeUnit.SECONDS));
+        assertEquals("unset|unset", output);
     }
 
     @Test
