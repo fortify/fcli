@@ -94,10 +94,16 @@ public final class FcliShutdownHooks {
         Registration registration;
         try {
             while ( (registration = REGISTRATIONS.poll())!=null ) {
+                // Check the deadline before claiming or starting the next action, to avoid
+                // starting cleanup that would be cut off immediately
+                if ( System.nanoTime()-deadline>=0 ) {
+                    warnTimeout(timeout, null, registration);
+                    return;
+                }
                 var result = registration.runOnShutdown(deadline);
                 interrupted |= result.interrupted();
                 if ( !result.completed() ) {
-                    warnTimeout(timeout, registration);
+                    warnTimeout(timeout, registration, null);
                     return;
                 }
             }
@@ -106,13 +112,16 @@ public final class FcliShutdownHooks {
         }
     }
 
-    private static void warnTimeout(Duration timeout, Registration incomplete) {
+    private static void warnTimeout(Duration timeout, Registration incomplete, Registration firstSkipped) {
         var skipped = new ArrayList<String>();
+        if ( firstSkipped!=null ) { skipped.add(firstSkipped.description); }
         Registration r;
         while ( (r = REGISTRATIONS.poll())!=null ) { skipped.add(r.description); }
         var msg = new StringBuilder("WARN: fcli shutdown actions did not complete within ")
-                .append(timeout.toSeconds()).append(" seconds; exiting anyway.")
-                .append("\n  Incomplete: ").append(incomplete.description);
+                .append(timeout.toSeconds()).append(" seconds; exiting anyway.");
+        if ( incomplete!=null ) {
+            msg.append("\n  Incomplete: ").append(incomplete.description);
+        }
         if ( !skipped.isEmpty() ) {
             msg.append("\n  Skipped: ").append(String.join(", ", skipped));
         }

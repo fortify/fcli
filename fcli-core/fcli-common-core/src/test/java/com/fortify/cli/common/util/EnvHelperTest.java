@@ -19,11 +19,13 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+import com.fortify.cli.common.cli.util.FcliExecutionContextHolder;
+
 public class EnvHelperTest {
     @Test
-    void caseInsensitiveOverridesReplaceAndRemoveAllCaseVariants() {
+    void windowsOverridesReplaceAndRemoveAllCaseVariants() {
         var processEnv = new HashMap<>(Map.of("Path", "inherited", "Temp", "inherited", "Other", "x"));
-        var overrides = EnvHelper.newEnvVarMap(true);
+        var overrides = EnvHelper.newEnvVarMap();
         overrides.put("PATH", "override");
         overrides.put("TEMP", null);
         EnvHelper.applyEnvOverrides(processEnv, overrides, true);
@@ -31,8 +33,16 @@ public class EnvHelperTest {
     }
 
     @Test
-    void caseInsensitiveEnvVarMapMergesCaseVariants() {
-        var map = EnvHelper.newEnvVarMap(true);
+    void envMatchesOverrideNamesCaseInsensitively() {
+        try ( var frame = FcliExecutionContextHolder.pushNew();
+              var env = frame.context().addEnvOverrides(Map.of("Fcli_Ftest_Mixed_Case", "value")) ) {
+            assertEquals("value", EnvHelper.env("FCLI_FTEST_MIXED_CASE"));
+        }
+    }
+
+    @Test
+    void envVarMapMergesCaseVariants() {
+        var map = EnvHelper.newEnvVarMap();
         map.put("Path", "outer");
         map.putAll(Map.of("PATH", "inner"));
         assertEquals(1, map.size());
@@ -40,9 +50,9 @@ public class EnvHelperTest {
     }
 
     @Test
-    void caseSensitiveOverridesOnlyAffectExactName() {
+    void nonWindowsOverridesOnlyAffectExactName() {
         var processEnv = new HashMap<>(Map.of("Path", "inherited", "Temp", "inherited"));
-        var overrides = EnvHelper.newEnvVarMap(false);
+        var overrides = EnvHelper.newEnvVarMap();
         overrides.put("PATH", "override");
         overrides.put("TEMP", null);
         EnvHelper.applyEnvOverrides(processEnv, overrides, false);

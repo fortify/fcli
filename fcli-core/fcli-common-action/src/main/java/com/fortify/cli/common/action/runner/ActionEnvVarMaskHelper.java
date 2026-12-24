@@ -53,11 +53,14 @@ public final class ActionEnvVarMaskHelper {
     /**
      * Register masks for the given environment variable overrides that are configured for masking.
      * This must be called before installing the overrides, to make sure that override values are
-     * masked in any output produced while the overrides are active.
+     * masked in any output produced while the overrides are active. Like override lookups, mask
+     * names are matched case-insensitively against override names.
      */
     public static void registerEnvVarMasks(ActionConfig config, Map<String, String> envOverrides) {
         if ( envOverrides!=null && !envOverrides.isEmpty() ) {
-            registerEnvVarMasks(config, envOverrides::get);
+            var envVarMap = EnvHelper.newEnvVarMap();
+            envVarMap.putAll(envOverrides);
+            registerEnvVarMasks(config, envVarMap::get);
         }
     }
 

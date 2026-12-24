@@ -123,6 +123,23 @@ public class FcliShutdownHooksTest {
         }
     }
 
+    @Test
+    void startsNoActionsIfBudgetAlreadyExpired() throws Exception {
+        var events = Collections.synchronizedList(new ArrayList<String>());
+        var first = FcliShutdownHooks.register("first", ()->events.add("first"));
+        var second = FcliShutdownHooks.register("second", ()->events.add("second"));
+        var hookThread = new Thread(()->FcliShutdownHooks.runAll(Duration.ZERO));
+        hookThread.start();
+        hookThread.join(5000);
+        assertFalse(hookThread.isAlive());
+        assertEquals(List.of(), events);
+        // Skipped actions have been unregistered without being claimed
+        assertTrue(first.tryClaim());
+        assertTrue(second.tryClaim());
+        first.release();
+        second.release();
+    }
+
     private static Runnable recorder(String name, List<String> events, List<FcliExecutionContext> contexts) {
         return ()->{
             var ctx = FcliExecutionContextHolder.tryCurrentContext();

@@ -12,7 +12,6 @@
  */
 package com.fortify.cli.common.util;
 
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Supplier;
@@ -26,7 +25,7 @@ import com.fortify.cli.common.exception.FcliSimpleException;
 public final class EnvHelper {
     private static final String PFX = "FCLI";
     // Windows environment variable names are case-insensitive
-    private static final boolean CASE_INSENSITIVE_ENV_NAMES = PlatformHelper.isWindows();
+    private static final boolean CASE_INSENSITIVE_PROCESS_ENV = PlatformHelper.isWindows();
     private EnvHelper() {}
     
     public static final String getUserHome() {
@@ -106,13 +105,15 @@ public final class EnvHelper {
      * with a {@code null} value.
      */
     public static final void applyEnvOverrides(Map<String, String> processEnv) {
-        applyEnvOverrides(processEnv, currentEnvOverrides(), CASE_INSENSITIVE_ENV_NAMES);
+        applyEnvOverrides(processEnv, currentEnvOverrides(), CASE_INSENSITIVE_PROCESS_ENV);
     }
 
     static final void applyEnvOverrides(Map<String, String> processEnv, Map<String, String> overrides, boolean caseInsensitive) {
         overrides.forEach((name, value)->{
-            // On Windows, the subprocess environment map is case-sensitive, so we need to
-            // remove all case variants of the given name, like 'Path' when overriding 'PATH'.
+            // Windows matches env var names case-insensitively, but the subprocess environment map
+            // is case-sensitive, so remove all case variants, like 'Path' when overriding 'PATH'.
+            // Other platforms are case-sensitive, so for example 'http_proxy' and 'HTTP_PROXY'
+            // are distinct variables, and we use the exact name as specified in the override.
             if ( caseInsensitive ) {
                 processEnv.keySet().removeIf(name::equalsIgnoreCase);
             } else {
@@ -123,15 +124,13 @@ public final class EnvHelper {
     }
 
     /**
-     * Create a new, empty map for holding environment variables, matching environment
-     * variable names case-insensitively on Windows and case-sensitively on other platforms.
+     * Create a new, empty map for holding environment variable overrides. As fcli only uses
+     * upper-case environment variable names, override names are matched case-insensitively
+     * on all platforms; the original case is preserved when applying overrides to subprocess
+     * environments.
      */
     public static final Map<String, String> newEnvVarMap() {
-        return newEnvVarMap(CASE_INSENSITIVE_ENV_NAMES);
-    }
-
-    static final Map<String, String> newEnvVarMap(boolean caseInsensitive) {
-        return caseInsensitive ? new TreeMap<>(String.CASE_INSENSITIVE_ORDER) : new LinkedHashMap<>();
+        return new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     }
 
     private static final Map<String, String> currentEnvOverrides() {
