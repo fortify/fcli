@@ -122,17 +122,23 @@ public final class FcliExecutionContext implements AutoCloseable {
     }
 
     /**
-     * Like {@link #createChild()}, but the child also shares this context's ephemeral encryption
-     * state, so it can read and update data (like session descriptors) that was saved using
-     * ephemeral encryption within this context. The child still has its own {@link UnirestContext}.
-     * Used for cleanup on behalf of this context, like session logout from shutdown hooks.
+     * Like {@link #createChild()}, but the child also shares this context's {@link FcliActionState}
+     * and ephemeral encryption state, so cleanup sees the same {@code global.*} action variables
+     * as normal processing, and can read and update data (like session descriptors) that was saved
+     * using ephemeral encryption within this context. The child still has its own
+     * {@link UnirestContext}. Used for cleanup on behalf of this context, like session logout from
+     * shutdown hooks.
      */
     public FcliExecutionContext createCleanupChild() {
-        return createChild(encryptionState);
+        return createChild(actionState, encryptionState);
     }
 
     private FcliExecutionContext createChild(EncryptionState childEncryptionState) {
-        var child = new FcliExecutionContext(isolationScope, new FcliActionState(), logMaskContext, childEncryptionState);
+        return createChild(new FcliActionState(), childEncryptionState);
+    }
+
+    private FcliExecutionContext createChild(FcliActionState childActionState, EncryptionState childEncryptionState) {
+        var child = new FcliExecutionContext(isolationScope, childActionState, logMaskContext, childEncryptionState);
         child.envOverrides = envOverrides;
         return child;
     }

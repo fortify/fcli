@@ -113,6 +113,17 @@ public final class EnvHelper {
         return env(name);
     }
 
+    /**
+     * Like {@link #scopedEnv(String)}, but falling back to the process environment only, ignoring
+     * {@code fcli.env.*} system properties. Used where fcli has always read the process environment
+     * directly, like {@code env:} option value sources.
+     */
+    public static final String scopedProcessEnv(String name) {
+        var overrides = currentEnvOverrides();
+        if ( overrides.containsKey(name) ) { return overrides.get(name); }
+        return System.getenv(name);
+    }
+
     /** Like {@link #envOrDefault(String, String)}, but using {@link #scopedEnv(String)}. */
     public static final String scopedEnvOrDefault(String name, String defaultValue) {
         var value = scopedEnv(name);

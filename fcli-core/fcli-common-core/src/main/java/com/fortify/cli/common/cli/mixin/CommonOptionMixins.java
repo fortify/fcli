@@ -205,7 +205,7 @@ public class CommonOptionMixins {
             }
             
             private static final String resolveEnv(String envName) {
-                return EnvHelper.scopedEnv(envName);
+                return EnvHelper.scopedProcessEnv(envName);
             }
         }
         

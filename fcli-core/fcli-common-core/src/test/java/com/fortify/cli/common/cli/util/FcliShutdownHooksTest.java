@@ -85,7 +85,7 @@ public class FcliShutdownHooksTest {
     }
 
     @Test
-    void sharesEphemeralEncryptionButNotHttpConnectionsWithRegistrationContext(@TempDir Path tempDir) throws Exception {
+    void sharesActionStateAndEphemeralEncryptionButNotHttpConnectionsWithRegistrationContext(@TempDir Path tempDir) throws Exception {
         var file = tempDir.resolve("session.json").toAbsolutePath();
         var results = Collections.synchronizedList(new ArrayList<Object>());
         FcliExecutionContext registrationContext;
@@ -93,10 +93,13 @@ public class FcliShutdownHooksTest {
             registrationContext = frame.context();
             registrationContext.enableEphemeralEncryption();
             registrationContext.saveEncrypted(file, "ephemeralSessionData");
+            registrationContext.getActionState().getGlobalActionValues().put("parentGlobal", "parentValue");
+            // Represents a logout command that runs a nested action reading the parent's global.* values
             FcliShutdownHooks.register("logout", ()->{
                 var ctx = FcliExecutionContextHolder.current();
                 results.add(ctx.readEncrypted(file));
                 results.add(ctx.getUnirestContext());
+                results.add(ctx.getActionState().getGlobalActionValues().path("parentGlobal").asText(null));
             });
         }
         var thread = new Thread(()->FcliShutdownHooks.runAll(Duration.ofSeconds(5)));
@@ -105,6 +108,7 @@ public class FcliShutdownHooksTest {
 
         assertEquals("ephemeralSessionData", results.get(0));
         assertNotSame(registrationContext.getUnirestContext(), results.get(1));
+        assertEquals("parentValue", results.get(2));
     }
 
     @Test

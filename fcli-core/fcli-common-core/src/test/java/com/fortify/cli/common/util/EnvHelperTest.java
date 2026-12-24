@@ -13,6 +13,7 @@
 package com.fortify.cli.common.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
@@ -42,6 +43,27 @@ public class EnvHelperTest {
         try ( var frame = FcliExecutionContextHolder.pushNew();
               var env = frame.context().addEnvOverrides(Map.of("Fcli_Ftest_Mixed_Case", "value")) ) {
             assertEquals("value", EnvHelper.scopedEnv("FCLI_FTEST_MIXED_CASE"));
+        }
+    }
+
+    @Test
+    void scopedProcessEnvIgnoresSystemPropertiesButHonorsOverrides() {
+        var name = "FCLI_FTEST_PROCESS_ONLY";
+        var inheritedName = System.getenv().keySet().iterator().next();
+        System.setProperty(EnvHelper.envSystemPropertyName(name), "property");
+        try {
+            assertNull(EnvHelper.scopedProcessEnv(name));
+            assertEquals(System.getenv(inheritedName), EnvHelper.scopedProcessEnv(inheritedName));
+            var overrides = new HashMap<String, String>();
+            overrides.put(name, "scoped");
+            overrides.put(inheritedName, null);
+            try ( var frame = FcliExecutionContextHolder.pushNew();
+                  var env = frame.context().addEnvOverrides(overrides) ) {
+                assertEquals("scoped", EnvHelper.scopedProcessEnv(name));
+                assertNull(EnvHelper.scopedProcessEnv(inheritedName));
+            }
+        } finally {
+            System.clearProperty(EnvHelper.envSystemPropertyName(name));
         }
     }
 
