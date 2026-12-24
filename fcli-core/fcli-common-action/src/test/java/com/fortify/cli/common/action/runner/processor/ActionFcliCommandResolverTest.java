@@ -17,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -28,6 +29,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -45,6 +47,7 @@ import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.json.JsonHelper;
 import com.fortify.cli.common.progress.helper.IProgressWriterI18n;
 import com.fortify.cli.common.spel.SpelHelper;
+import com.fortify.cli.common.variable.FcliVariableHelper;
 
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
@@ -105,7 +108,7 @@ class ActionFcliCommandResolverTest {
 
     @Test
     void valuesArePassedAsSingleLiteralArguments() {
-        var cmd = resolve("${#fcli.cmd('fcli fod rel ls --embed=x').option('--q', cli.unsafe).param(cli.dash).param('@file')}");
+        var cmd = resolve("${#fcli.cmd('fcli fod rel ls').option('--embed', 'x').option('--q', cli.unsafe).param(cli.dash).param('@file')}");
         assertEquals(List.of("fod", "rel", "ls", "--embed=x", "--q="+ctx.getParameterValues().get("unsafe").asText(), "--", "-n", "@@file"),
                 List.of(cmd.args()));
         assertTrue(cmd.literal());
@@ -220,13 +223,42 @@ class ActionFcliCommandResolverTest {
         assertThrows(FcliSimpleException.class, () -> resolve("fcli ${#fcli.cmd('x')}"));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "fod rel ls --embed=x", "fod rel ls -q x", "ssc artifact wait-for -- 123", "ssc artifact wait-for ::x::",
+        "fod rel ls \"a b\"", "fod rel ls @file", "fod rel ls x=y", "Fod rel ls", "fod rel ls\t-x",
+    })
+    void commandTextOnlyAcceptsCommandWords(String cmdText) {
+        var e = assertThrows(FcliSimpleException.class, () -> ActionFcliCommandBuilder.forCmd(cmdText));
+        assertTrue(e.getMessage().contains(".option(") && e.getMessage().contains(".paramVar("), e.getMessage());
+    }
+
     @Test
-    void optionsAreInsertedBeforeEndOfOptionsDelimiterInCommandText() {
-        env("WAIT_EXTRA_OPTS", "--timeout=1h");
-        var expr = SpelHelper.parseTemplateExpression("${#fcli.cmd('fcli ssc artifact wait-for -- 123').option('--output', 'json').param('456')}");
-        var cmd = resolver.resolve(expr, "WAIT", true);
-        assertEquals(List.of("ssc", "artifact", "wait-for", "--timeout=1h", "--output=json", "--", "123", "456"), List.of(cmd.args()));
+    void commandTextMayContainFcliPrefixAndLineBreaks() {
+        var cmd = resolver.resolve(ActionFcliCommandBuilder.forCmd(" fcli ssc\n artifact  wait-for "), null, false);
+        assertEquals(List.of("ssc", "artifact", "wait-for"), List.of(cmd.args()));
         assertEquals("ssc artifact wait-for", cmd.displayCmd());
+    }
+
+    @Test
+    void paramVarResolvesStoredVariable(@TempDir Path tempDir) {
+        List.of("FCLI_DATA_DIR", "FCLI_STATE_DIR", "FCLI_CONFIG_DIR").forEach(name->env(name, tempDir.resolve(name).toString()));
+        FcliVariableHelper.save("ftest_artifact", "id", JsonHelper.getObjectMapper().createObjectNode().put("id", "@123"), true, false);
+        env("WAIT_EXTRA_OPTS", "--timeout=1h");
+        var expr = SpelHelper.parseTemplateExpression("${#fcli.cmd('ssc artifact wait-for').paramVar('ftest_artifact').param('x')}");
+        assertEquals(List.of("ssc", "artifact", "wait-for", "--timeout=1h", "--", "@@123", "x"), List.of(resolver.resolve(expr, "WAIT", true).args()));
+        assertThrows(FcliSimpleException.class, () -> resolve("${#fcli.cmd('x').paramVar('ftest_missing')}"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "${#fcli.cmd('x').paramVar(null)}", "${#fcli.cmd('x').paramVar(' ')}",
+        "${#fcli.cmd('x').paramVar('a::b')}", "${#fcli.cmd('x').paramVar('../a')}",
+    })
+    void invalidParamVarNamesAreRejected(String expr) {
+        var e = assertThrows(Exception.class, () -> resolve(expr));
+        assertTrue(ExceptionUtils.getThrowableList(e).stream().anyMatch(t->t instanceof FcliSimpleException),
+                () -> "Unexpected exception: "+e);
     }
 
     @Test

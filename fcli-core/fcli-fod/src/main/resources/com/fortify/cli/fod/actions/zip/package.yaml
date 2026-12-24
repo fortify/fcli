@@ -97,7 +97,8 @@ steps:
                 .optionIfSet('--tool-definitions', cli.toolDefinitions)}
           RUN_SC_CLIENT:
             cmd: >-
-              ${#fcli.cmd('tool sc-client run --logdir=.')
+              ${#fcli.cmd('tool sc-client run')
+                .option('--logdir', '.')
                 .option('--workdir', cli.sourceDir)
                 .params({'package', '-o', global.package.output})
                 .paramsFromText(effectiveExtraOpts)}

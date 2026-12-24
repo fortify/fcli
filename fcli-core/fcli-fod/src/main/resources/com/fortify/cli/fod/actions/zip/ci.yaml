@@ -115,7 +115,8 @@ steps:
           
       SAST_SCAN: 
         cmd: >-
-          ${#fcli.cmd('fod sast-scan start --store=fod_sast_scan')
+          ${#fcli.cmd('fod sast-scan start')
+            .option('--store', 'fod_sast_scan')
             .option('--rel', global.ci.rel)
             .option('--file', global.package.output)}
         skip.if-reason:
@@ -123,7 +124,7 @@ steps:
           - ${PACKAGE_ACTION.dependencySkipReason} # Skip if PACKAGE_ACTION was skipped or failed
           
       SAST_WAIT:
-        cmd: "${#fcli.cmd('fod sast-scan wait-for ::fod_sast_scan:: --store=fod_sast_wait')}"
+        cmd: "${#fcli.cmd('fod sast-scan wait-for').option('--store', 'fod_sast_wait').paramVar('fod_sast_scan')}"
         skip.if-reason:
           - ${wait.skipReason}                                 # Skip if wait.skipReason!=null
           - ${SAST_SCAN.dependencySkipReason}                  # Skip if SAST_SCAN was skipped or failed

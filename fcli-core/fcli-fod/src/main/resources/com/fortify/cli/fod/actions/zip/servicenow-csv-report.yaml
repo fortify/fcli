@@ -40,7 +40,9 @@ steps:
         - run.fcli:
             issues:
               cmd: >-
-                ${#fcli.cmd('fod issue ls --embed=details --include=visible,fixed,suppressed')
+                ${#fcli.cmd('fod issue ls')
+                  .option('--embed', 'details')
+                  .option('--include', 'visible,fixed,suppressed')
                   .option('--rel', rel.releaseId)
                   .option('--query', issueListQuery)}
               records.for-each:

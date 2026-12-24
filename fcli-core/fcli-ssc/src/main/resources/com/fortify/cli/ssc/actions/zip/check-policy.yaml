@@ -25,7 +25,7 @@ steps:
       fs: ${#ssc.filterSet(av, cli.filterset)}
   - run.fcli:
       countsByFolder:
-        cmd: ${#fcli.cmd('ssc issue count --by=FOLDER').option('--av', av.id).option('--fs', fs.guid)}
+        cmd: ${#fcli.cmd('ssc issue count').option('--by', 'FOLDER').option('--av', av.id).option('--fs', fs.guid)}
         records.collect: true
   - run.fcli:
       countsByNewIssue:

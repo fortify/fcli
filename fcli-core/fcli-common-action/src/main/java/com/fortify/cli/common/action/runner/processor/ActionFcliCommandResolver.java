@@ -38,13 +38,11 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * Resolves an {@link ActionFcliCommandBuilder} into literal fcli command-line arguments. Text that
- * is meant to be parsed as command-line text (command text, {@code <envPrefix>_EXTRA_OPTS},
- * split arguments) is split and has fcli variable references resolved; all other values are
- * passed as single arguments, with argument file references escaped. Resulting argument order:
- * command words, extra options, other options in the order specified, and finally {@code --}
- * followed by positional parameters, if any. If the command text includes {@code --}, extra options
- * and other options are inserted before it, and positional parameters are appended to those
- * following it.
+ * is meant to be parsed as command-line text ({@code <envPrefix>_EXTRA_OPTS}, split arguments) is
+ * split and has fcli variable references resolved; all other values are passed as single arguments,
+ * with argument file references escaped. Resulting argument order: command words, extra options,
+ * other options in the order specified, and finally {@code --} followed by positional parameters,
+ * if any.
  */
 @RequiredArgsConstructor
 final class ActionFcliCommandResolver {
@@ -142,20 +140,18 @@ final class ActionFcliCommandResolver {
         var args = new ArrayList<String>(cmdWords.args());
         args.addAll(extraOpts);
         args.addAll(options);
-        if ( cmdWords.params()!=null || !params.isEmpty() ) {
+        if ( !params.isEmpty() ) {
             args.add("--");
-            if ( cmdWords.params()!=null ) { args.addAll(cmdWords.params()); }
             args.addAll(params);
         }
         return new ResolvedFcliCommand(args.toArray(String[]::new), true, cmdWords.display(), "fcli "+cmdWords.display(), optionDefaults);
     }
 
     /**
-     * @param args Command words and any options included in the command text
-     * @param params Positional parameters following '--' in the command text, or null if no '--'
+     * @param args Command words
      * @param display Command display name
      */
-    private record CmdWords(List<String> args, List<String> params, String display) {}
+    private record CmdWords(List<String> args, String display) {}
 
     private CmdWords resolveCmdWords(ActionFcliCommandBuilder builder, String envPrefix) {
         if ( builder.cmdType()==CmdType.action ) {
@@ -168,16 +164,11 @@ final class ActionFcliCommandResolver {
                         : String.format("No %s action specified; please specify %s", builder.module(), ActionEnvCustomizationHelper.actionEnvName(envPrefix)));
             }
             var args = List.of(builder.module(), "action", "run", FcliCommandExecutorFactory.escapeAtFileReference(action));
-            return new CmdWords(args, null, String.format("%s action run %s", builder.module(), action));
+            return new CmdWords(args, String.format("%s action run %s", builder.module(), action));
         } else {
-            var words = Arrays.asList(FcliVariableHelper.resolveVariables(
-                    FcliCommandExecutorFactory.parseCommand(builder.cmdText().trim())));
-            var display = String.join(" ", words.stream().takeWhile(w->!w.startsWith("-")).toList());
-            // Split on '--' in command text, such that options are inserted before rather than after it
-            var delimiterIdx = words.indexOf("--");
-            return delimiterIdx<0
-                    ? new CmdWords(words, null, display)
-                    : new CmdWords(words.subList(0, delimiterIdx), words.subList(delimiterIdx+1, words.size()), display);
+            // Command text only contains command words, as validated by ActionFcliCommandBuilder
+            var words = Arrays.asList(FcliCommandExecutorFactory.parseCommand(builder.cmdText().trim()));
+            return new CmdWords(words, String.join(" ", words));
         }
     }
 
@@ -200,6 +191,8 @@ final class ActionFcliCommandResolver {
         case optionDefault -> optionDefaults.put(arg.name(), arg.value());
         case optionsFromGroup -> addGroupOptions(arg.value(), options);
         case param -> params.add(FcliCommandExecutorFactory.escapeAtFileReference(arg.value()));
+        case paramVar -> params.add(FcliCommandExecutorFactory.escapeAtFileReference(
+                FcliVariableHelper.resolveVariable("::"+arg.value()+"::")));
         case paramsFromText -> params.addAll(splitTrusted(arg.value()));
         }
     }

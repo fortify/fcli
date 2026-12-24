@@ -407,7 +407,8 @@ steps:
                     - run.fcli:
                         run_correlation:
                           cmd: >-
-                            ${#fcli.cmd('aviator ssc correlate-sast-dast --log-level=INFO')
+                            ${#fcli.cmd('aviator ssc correlate-sast-dast')
+                              .option('--log-level', 'INFO')
                               .option('--av', project.id)
                               .option('--app', project.aviator_app_name)}
                           status.check: false

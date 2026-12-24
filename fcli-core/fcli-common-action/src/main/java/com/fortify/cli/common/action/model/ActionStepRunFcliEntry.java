@@ -59,7 +59,7 @@ import lombok.NoArgsConstructor;
         steps:
           - run.fcli:
               getAv:
-                cmd: ${#fcli.cmd('ssc appversion get --embed=attrValuesByName').option('--av', cli.appversion)}
+                cmd: ${#fcli.cmd('ssc appversion get').option('--av', cli.appversion).option('--embed', 'attrValuesByName')}
         ""","""
         steps:
           - run.fcli:
@@ -75,7 +75,8 @@ import lombok.NoArgsConstructor;
           - run.fcli:
               SAST_SCAN: # Adds SAST_SCAN_EXTRA_OPTS, which may override --notes but not --rel
                 cmd: >-
-                  ${#fcli.cmd('fod sast-scan start --store=fod_sast_scan')
+                  ${#fcli.cmd('fod sast-scan start')
+                    .option('--store', 'fod_sast_scan')
                     .option('--rel', global.ci.rel)
                     .optionDefault('--notes', global.ci.notes)}
               CHECK_POLICY: # Runs CHECK_POLICY_ACTION if defined, adds CHECK_POLICY_EXTRA_OPTS
@@ -139,7 +140,7 @@ public final class ActionStepRunFcliEntry extends AbstractActionStepElement impl
         
         fcli fod rel ls
 
-        ${#fcli.cmd('ssc appversion get --embed=attrValuesByName').option('--av', av.id)}
+        ${#fcli.cmd('ssc appversion get').option('--av', av.id).option('--embed', 'attrValuesByName')}
 
         Command strings are split on whitespace, with double quotes grouping words; this is done \
         after evaluating any `${...}` expressions. As such, quotes and whitespace in evaluated values \

@@ -84,14 +84,11 @@ public final class FcliCommandsSpelFunctions {
 
     @SpelFunction(cat = fcli, desc = """
         Returns an immutable builder for the given fcli command, for use with `run.fcli::cmd` and \
-        `with.sessions` login/logout commands. The command text is written by the action author and is \
-        split on whitespace like the legacy string form of `run.fcli::cmd`, so `::var::` references are \
-        resolved and `@file` references are expanded; a leading `fcli` is optional. Never include values \
-        from external sources in the command text; add these through builder methods like `.option(...)` \
-        or `.param(...)` instead, which pass each value as a single, literal argument. Positional parameters \
-        added through `.param(...)`, `.params(...)` or `.paramsFromText(...)` are passed after `--`; if the \
-        command text already contains `--`, options are inserted before it and parameters are appended after \
-        any parameters in the command text. For example:
+        `with.sessions` login/logout commands. The command text may only contain the command name, \
+        like `fod sast-scan start`; a leading `fcli` is optional. Options, including options with \
+        fixed values, are added through builder methods like `.option(...)` or `.flag(...)`, and \
+        positional parameters through `.param(...)` or `.paramVar(...)`; these pass each value as a \
+        single, literal argument. Positional parameters are passed after `--`. For example:
 
         ```
         cmd: ${#fcli.cmd('fod sast-scan start').option('--rel', global.ci.rel).optionDefault('--notes', notes)}
@@ -102,7 +99,7 @@ public final class FcliCommandsSpelFunctions {
         """,
         returns = "Command builder")
     public ActionFcliCommandBuilder cmd(
-            @SpelFunctionParam(name = "cmd", desc = "fcli command written by the action author, like `fod sast-scan start`") String cmd) {
+            @SpelFunctionParam(name = "cmd", desc = "fcli command name, like `fod sast-scan start`") String cmd) {
         return ActionFcliCommandBuilder.forCmd(cmd);
     }
 

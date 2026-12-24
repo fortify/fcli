@@ -78,7 +78,8 @@ steps:
   - run.fcli:
       createAppVersion:
         cmd: >-
-          ${#fcli.cmd('ssc av create --skip-if-exists --auto-required-attrs --refresh')
+          ${#fcli.cmd('ssc av create')
+            .flags({'--skip-if-exists', '--auto-required-attrs', '--refresh'})
             .optionsFromGroup('av_create_opts')
             .param(cli.appversion)}
       

@@ -139,20 +139,23 @@ steps:
   - run.fcli:
       createRelease:
         cmd: >-
-          ${#fcli.cmd('fod release create --skip-if-exists --auto-required-attrs')
+          ${#fcli.cmd('fod release create')
+            .flags({'--skip-if-exists', '--auto-required-attrs'})
             .optionsFromGroup('rel_create_opts')
             .param(cli.release)}
   - log.progress: "Waiting for release to leave suspended state"
   - run.fcli:
       waitForRelease:
-        cmd: ${#fcli.cmd('fod release wait-for --progress=none').param(cli.release)}
+        cmd: ${#fcli.cmd('fod release wait-for').option('--progress', 'none').param(cli.release)}
   - if: ${cli["scan-types"].contains("sast")}
     do:
       - log.progress: "Configuring FoD application release ${rel} for SAST scanning"
       - run.fcli:
           setupSast:
             cmd: >-
-              ${#fcli.cmd('fod sast-scan setup --frequency=Subscription --audit-preference=Automated')
+              ${#fcli.cmd('fod sast-scan setup')
+                .option('--frequency', 'Subscription')
+                .option('--audit-preference', 'Automated')
                 .option('--rel', cli.release)
                 .option('--skip-if-exists', !cli['override-sast-settings'])
                 .optionsFromGroup('sast_setup_opts')}

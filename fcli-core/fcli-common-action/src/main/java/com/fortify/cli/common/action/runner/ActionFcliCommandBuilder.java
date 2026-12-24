@@ -36,9 +36,10 @@ import com.fortify.cli.common.util.EnvHelper;
  * a new instance, so a partially configured builder can safely be stored in an action variable and
  * be re-used by multiple steps. Values passed to methods like {@link #option(String, Object)} and
  * {@link #param(Object)} are treated as data: they are passed to the fcli command as single,
- * literal arguments, without splitting, variable resolution or argument file expansion. Only text
- * passed to {@code #fcli.cmd(...)} and {@link #paramsFromText(String)} is
- * parsed as command-line text, so only action authors or pipeline owners should provide such text.
+ * literal arguments, without splitting, variable resolution or argument file expansion. Text passed
+ * to {@code #fcli.cmd(...)} may only contain command words; only text passed to
+ * {@link #paramsFromText(String)} is parsed as command-line text, so only action authors or
+ * pipeline owners should provide such text.
  */
 @Reflectable @SpelFunctions
 public record ActionFcliCommandBuilder(
@@ -46,11 +47,13 @@ public record ActionFcliCommandBuilder(
         String envPrefix, Boolean envCustomization, List<Arg> args)
 {
     private static final Pattern OPTION_NAME_PATTERN = Pattern.compile("^--?[^\\s=-][^\\s=]*$");
+    private static final Pattern CMD_TEXT_PATTERN = Pattern.compile("^(fcli\\s+)?[a-z0-9][a-z0-9-]*(\\s+[a-z0-9][a-z0-9-]*)*$");
+    private static final Pattern VAR_NAME_PATTERN = Pattern.compile("^[a-zA-Z0-9_]+$");
 
     public static enum CmdType { cmd, action }
-    public static enum ArgType { option, flag, optionDefault, optionsFromGroup, param, paramsFromText }
+    public static enum ArgType { option, flag, optionDefault, optionsFromGroup, param, paramVar, paramsFromText }
 
-    /** Single builder argument; value is the group name for {@link ArgType#optionsFromGroup} */
+    /** Single builder argument; value is the group name for {@link ArgType#optionsFromGroup}, or the variable name for {@link ArgType#paramVar} */
     @Reflectable
     public static record Arg(ArgType type, String name, String value) {}
 
@@ -60,6 +63,12 @@ public record ActionFcliCommandBuilder(
 
     public static final ActionFcliCommandBuilder forCmd(String cmdText) {
         if ( StringUtils.isBlank(cmdText) ) { throw new FcliSimpleException("#fcli.cmd(...) requires a non-blank command"); }
+        if ( !CMD_TEXT_PATTERN.matcher(cmdText.trim()).matches() ) {
+            throw new FcliSimpleException(String.format(
+                "#fcli.cmd(...) only accepts command words, like 'fod sast-scan start'; add options through "
+                + ".option(...), .optionIfSet(...), .flag(...) or .flags(...), and positional parameters through "
+                + ".param(...) or .paramVar(...): %s", cmdText));
+        }
         return new ActionFcliCommandBuilder(CmdType.cmd, cmdText, null, null, null, null, null);
     }
 
@@ -221,7 +230,7 @@ public record ActionFcliCommandBuilder(
             are passed after a `--` delimiter, so values starting with `-` can't be interpreted as \
             options; for `fcli tool * run` commands, positional parameters are passed to the tool. The \
             value may be any expression result; `::var::` and `@file` references in the value aren't \
-            resolved. The step fails if the value is `null` or blank. Lists are rejected; use \
+            resolved; use `.paramVar(...)` to pass the value of an fcli variable. The step fails if the value is `null` or blank. Lists are rejected; use \
             `.params(...)` instead.
             """,
             returns="New command builder with the given parameter added")
@@ -232,6 +241,26 @@ public record ActionFcliCommandBuilder(
         var text = toText(value);
         if ( StringUtils.isBlank(text) ) { throw missingValue("param", null); }
         return withArg(new Arg(ArgType.param, null, text));
+    }
+
+    @SpelFunction(cat=fcli, desc="""
+            Adds a positional parameter holding the value of the given fcli variable, like a `::name::` \
+            reference in a legacy command string: the value of the variable's default property, as \
+            stored through the `--store` option of an earlier fcli command. For example, \
+            `#fcli.cmd('ssc artifact wait-for').paramVar('myArtifact')` waits for the artifact stored \
+            through `--store=myArtifact`. Like `.param(...)`, the resolved value is passed as a single, \
+            literal argument after a `--` delimiter. The step fails if the variable name is invalid, \
+            or if the variable doesn't exist or has no default property value.
+            """,
+            returns="New command builder with the given variable parameter added")
+    public ActionFcliCommandBuilder paramVar(
+            @SpelFunctionParam(name="name", desc="fcli variable name, like `myArtifact`") String name)
+    {
+        if ( StringUtils.isBlank(name) ) { throw missingValue("paramVar", null); }
+        if ( !VAR_NAME_PATTERN.matcher(name).matches() ) {
+            throw new FcliSimpleException(String.format("%s: invalid paramVar(...) variable name: %s", this, name));
+        }
+        return withArg(new Arg(ArgType.paramVar, null, name));
     }
 
     @SpelFunction(cat=fcli, desc="""

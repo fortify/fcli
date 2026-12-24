@@ -75,7 +75,8 @@ steps:
   - run.fcli:
       APPLY_REMEDIATIONS:
         cmd: >-
-          ${#fcli.cmd('aviator ssc apply-remediations --progress=none')
+          ${#fcli.cmd('aviator ssc apply-remediations')
+            .option('--progress', 'none')
             .option('--source-dir', cli.sourceDir)
             .option('--artifact-id', cli.artifactId)}
         status.check: true

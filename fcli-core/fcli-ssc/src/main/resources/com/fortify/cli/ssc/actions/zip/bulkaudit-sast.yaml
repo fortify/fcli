@@ -124,7 +124,8 @@ functions:
       - run.fcli:
           run_audit:
             cmd: >-
-              ${#fcli.cmd('aviator ssc audit-sast --log-level=INFO')
+              ${#fcli.cmd('aviator ssc audit-sast')
+                .option('--log-level', 'INFO')
                 .option('--av', args.projectId)
                 .option('--app', args.aviatorAppName)
                 .optionIfSet('--tag-mapping', args.tagMapping)

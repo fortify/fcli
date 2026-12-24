@@ -15,7 +15,6 @@ class ActionFunctionsSpec extends FcliBaseSpec {
     @Shared @TestResource("runtime/actions/run-fcli-builder-cmd.yaml") String runFcliBuilderCmdActionPath
     @Shared @TestResource("runtime/actions/run-fcli-on-fail.yaml") String runFcliOnFailActionPath
     @Shared @TestResource("runtime/actions/run-fcli-on-fail-throw.yaml") String runFcliOnFailThrowActionPath
-    @Shared @TestResource("runtime/actions/run-fcli-full-cmd-delimiter.yaml") String runFcliFullCmdDelimiterActionPath
     @Shared @TestResource("runtime/actions/fod-ci-setup-echo.yaml") String fodCiSetupActionPath
     
     def "fn-call-spel"() {
@@ -100,15 +99,6 @@ class ActionFunctionsSpec extends FcliBaseSpec {
                 {it.expectSuccess(false)})
         then:
             result.stdout.findAll { it.contains("onFail=") }.size() == 1
-    }
-
-    def "run.fcli full command may contain end-of-options delimiter and variable references"() {
-        when:
-            def result = Fcli.run("action run ${runFcliFullCmdDelimiterActionPath} --progress=none --on-unsigned=ignore --on-invalid-version=ignore", [
-                DEBRICKED_WAIT_EXTRA_OPTS: "\"--output=expr=id:{id}\""
-            ])
-        then:
-            result.stdout.any { it.contains("waited=id:5") }
     }
 
     def "run.fcli runs on.fail steps if command can't be resolved"() {

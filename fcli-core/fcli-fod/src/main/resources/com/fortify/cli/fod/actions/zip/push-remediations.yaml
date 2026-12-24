@@ -75,7 +75,8 @@ steps:
   - run.fcli:
       APPLY_REMEDIATIONS:
         cmd: >-
-          ${#fcli.cmd('fod aviator apply-remediations --progress=none')
+          ${#fcli.cmd('fod aviator apply-remediations')
+            .option('--progress', 'none')
             .option('--rel', cli.rel)
             .option('--source-dir', cli.sourceDir)}
         status.check: true

@@ -40,7 +40,8 @@ import lombok.NoArgsConstructor;
          - with:
              sessions:
                - login: >-
-                   ${#fcli.cmd('fod session login --fod-session=myActionSession')
+                   ${#fcli.cmd('fod session login')
+                     .option('--fod-session', 'myActionSession')
                      .optionsFromEnv('--url=FOD_URL --client-id=FOD_CLIENT_ID --client-secret=FOD_CLIENT_SECRET')}
                  logout: fcli fod session logout --fod-session=myActionSession
            do:
