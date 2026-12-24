@@ -13,6 +13,7 @@
 package com.fortify.cli.common.action.runner;
 
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 
 import org.apache.commons.lang3.StringUtils;
@@ -30,9 +31,23 @@ import com.fortify.cli.common.util.EnvHelper;
 public final class ActionEnvVarMaskHelper {
     private ActionEnvVarMaskHelper() {}
 
-    /** Register masks for the current values of all environment variables configured for masking. */
+    /**
+     * Register masks for the current values of all environment variables configured for masking.
+     * Both the effective value (which may come from execution context overrides or 'fcli.env.*'
+     * system properties) and the OS value inherited by subprocesses are masked.
+     */
     public static void registerEnvVarMasks(ActionConfig config) {
-        registerEnvVarMasks(config, EnvHelper::env);
+        var envVarMasks = config==null ? null : config.getEnvVarMasks();
+        if ( envVarMasks!=null ) {
+            envVarMasks.forEach((envVar, maskConfig)->{
+                var effectiveValue = EnvHelper.env(envVar);
+                var inheritedValue = System.getenv(envVar);
+                registerEnvVarMask(envVar, effectiveValue, maskConfig);
+                if ( !Objects.equals(effectiveValue, inheritedValue) ) {
+                    registerEnvVarMask(envVar, inheritedValue, maskConfig);
+                }
+            });
+        }
     }
 
     /**

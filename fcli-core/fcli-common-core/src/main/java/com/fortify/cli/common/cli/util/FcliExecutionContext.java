@@ -16,7 +16,6 @@ import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -25,6 +24,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import com.fortify.cli.common.crypto.helper.EncryptionHelper;
 import com.fortify.cli.common.log.LogMaskContext;
 import com.fortify.cli.common.rest.unirest.UnirestContext;
+import com.fortify.cli.common.util.EnvHelper;
 
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -135,7 +135,8 @@ public final class FcliExecutionContext implements AutoCloseable {
      */
     public EnvOverridesScope addEnvOverrides(Map<String, String> overrides) {
         if ( overrides==null || overrides.isEmpty() ) { return setEnvOverrides(envOverrides); }
-        var merged = new LinkedHashMap<>(envOverrides);
+        var merged = EnvHelper.newEnvVarMap();
+        merged.putAll(envOverrides);
         merged.putAll(overrides);
         return setEnvOverrides(merged);
     }
@@ -146,9 +147,13 @@ public final class FcliExecutionContext implements AutoCloseable {
      */
     public EnvOverridesScope setEnvOverrides(Map<String, String> overrides) {
         var scope = new EnvOverridesScope(this, envOverrides);
-        envOverrides = overrides==null || overrides.isEmpty()
-                ? Map.of()
-                : Collections.unmodifiableMap(new LinkedHashMap<>(overrides));
+        if ( overrides==null || overrides.isEmpty() ) {
+            envOverrides = Map.of();
+        } else {
+            var copy = EnvHelper.newEnvVarMap();
+            copy.putAll(overrides);
+            envOverrides = Collections.unmodifiableMap(copy);
+        }
         return scope;
     }
 

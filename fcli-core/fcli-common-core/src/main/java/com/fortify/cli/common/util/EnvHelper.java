@@ -12,7 +12,9 @@
  */
 package com.fortify.cli.common.util;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.Supplier;
 
 import org.apache.commons.lang3.StringUtils;
@@ -23,6 +25,8 @@ import com.fortify.cli.common.exception.FcliSimpleException;
 
 public final class EnvHelper {
     private static final String PFX = "FCLI";
+    // Windows environment variable names are case-insensitive
+    private static final boolean CASE_INSENSITIVE_ENV_NAMES = PlatformHelper.isWindows();
     private EnvHelper() {}
     
     public static final String getUserHome() {
@@ -102,9 +106,32 @@ public final class EnvHelper {
      * with a {@code null} value.
      */
     public static final void applyEnvOverrides(Map<String, String> processEnv) {
-        currentEnvOverrides().forEach((name, value)->{
-            if ( value==null ) { processEnv.remove(name); } else { processEnv.put(name, value); }
+        applyEnvOverrides(processEnv, currentEnvOverrides(), CASE_INSENSITIVE_ENV_NAMES);
+    }
+
+    static final void applyEnvOverrides(Map<String, String> processEnv, Map<String, String> overrides, boolean caseInsensitive) {
+        overrides.forEach((name, value)->{
+            // On Windows, the subprocess environment map is case-sensitive, so we need to
+            // remove all case variants of the given name, like 'Path' when overriding 'PATH'.
+            if ( caseInsensitive ) {
+                processEnv.keySet().removeIf(name::equalsIgnoreCase);
+            } else {
+                processEnv.remove(name);
+            }
+            if ( value!=null ) { processEnv.put(name, value); }
         });
+    }
+
+    /**
+     * Create a new, empty map for holding environment variables, matching environment
+     * variable names case-insensitively on Windows and case-sensitively on other platforms.
+     */
+    public static final Map<String, String> newEnvVarMap() {
+        return newEnvVarMap(CASE_INSENSITIVE_ENV_NAMES);
+    }
+
+    static final Map<String, String> newEnvVarMap(boolean caseInsensitive) {
+        return caseInsensitive ? new TreeMap<>(String.CASE_INSENSITIVE_ORDER) : new LinkedHashMap<>();
     }
 
     private static final Map<String, String> currentEnvOverrides() {
