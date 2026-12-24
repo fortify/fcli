@@ -137,7 +137,9 @@ public final class FcliExecutionContext implements AutoCloseable {
         if ( overrides==null || overrides.isEmpty() ) { return setEnvOverrides(envOverrides); }
         var merged = EnvHelper.newEnvVarMap();
         merged.putAll(envOverrides);
-        merged.putAll(overrides);
+        // Remove before putting, as the case-insensitive map would otherwise retain the outer
+        // override's name spelling, which is the name applied to subprocess environments
+        overrides.forEach((name, value)->{ merged.remove(name); merged.put(name, value); });
         return setEnvOverrides(merged);
     }
 

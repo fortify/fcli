@@ -140,6 +140,20 @@ public class FcliShutdownHooksTest {
         second.release();
     }
 
+    @Test
+    void workerSkipsActionIfDeadlineExpiredBeforeItStarts() {
+        var events = Collections.synchronizedList(new ArrayList<String>());
+        var registration = FcliShutdownHooks.register("expired", ()->events.add("expired"));
+        try {
+            // Simulate the worker thread starting after the deadline that the coordinator checked
+            var result = registration.runOnShutdown(System.nanoTime()-1);
+            assertEquals(FcliShutdownHooks.Outcome.SKIPPED, result.outcome());
+            assertEquals(List.of(), events);
+        } finally {
+            registration.release();
+        }
+    }
+
     private static Runnable recorder(String name, List<String> events, List<FcliExecutionContext> contexts) {
         return ()->{
             var ctx = FcliExecutionContextHolder.tryCurrentContext();

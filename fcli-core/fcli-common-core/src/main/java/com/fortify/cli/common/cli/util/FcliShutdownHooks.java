@@ -20,6 +20,7 @@ import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -102,9 +103,10 @@ public final class FcliShutdownHooks {
                 }
                 var result = registration.runOnShutdown(deadline);
                 interrupted |= result.interrupted();
-                if ( !result.completed() ) {
-                    warnTimeout(timeout, registration, null);
-                    return;
+                switch ( result.outcome() ) {
+                case COMPLETED: break;
+                case SKIPPED: warnTimeout(timeout, null, registration); return;
+                default: warnTimeout(timeout, registration, null); return;
                 }
             }
         } finally {
@@ -130,7 +132,10 @@ public final class FcliShutdownHooks {
         LOG.warn(msg.toString());
     }
 
-    private static record RunResult(boolean completed, boolean interrupted) {}
+    enum Outcome { COMPLETED, INCOMPLETE, SKIPPED }
+    static record RunResult(Outcome outcome, boolean interrupted) {}
+
+    private enum ActionState { NOT_STARTED, STARTED, SKIPPED }
 
     /** Handle for a registered shutdown action. */
     public static final class Registration implements AutoCloseable {
@@ -140,6 +145,7 @@ public final class FcliShutdownHooks {
         private final Map<String, String> envOverrides;
         private final AtomicBoolean claimed = new AtomicBoolean();
         private final CountDownLatch completed = new CountDownLatch(1);
+        private final AtomicReference<ActionState> actionState = new AtomicReference<>(ActionState.NOT_STARTED);
 
         private Registration(String description, Runnable action, FcliExecutionContext context) {
             this.description = description;
@@ -186,45 +192,69 @@ public final class FcliShutdownHooks {
         /**
          * Run the action on a daemon thread, or wait for the claiming owner to complete its
          * cleanup, until the given deadline. Running on a separate thread ensures that a hanging
-         * action cannot block JVM exit beyond the deadline.
+         * action cannot block JVM exit beyond the deadline. The daemon thread rechecks the
+         * deadline immediately before invoking the action, as thread startup may be delayed;
+         * package-private for testing.
          */
-        private RunResult runOnShutdown(long deadlineNanos) {
-            if ( tryClaim() ) {
-                LOG.debug("Running shutdown action: {}", description);
-                var thread = new Thread(this::runAction, "fcli-shutdown-action");
-                thread.setDaemon(true);
-                thread.start();
-            } else {
+        RunResult runOnShutdown(long deadlineNanos) {
+            if ( !tryClaim() ) {
                 LOG.debug("Waiting for cleanup to complete: {}", description);
+                var result = awaitCompletion(deadlineNanos);
+                return new RunResult(result.completed() ? Outcome.COMPLETED : Outcome.INCOMPLETE, result.interrupted());
             }
-            return awaitCompletion(deadlineNanos);
+            var thread = new Thread(()->runAction(deadlineNanos), "fcli-shutdown-action");
+            thread.setDaemon(true);
+            thread.start();
+            var result = awaitCompletion(deadlineNanos);
+            // If the action hasn't started yet, mark it as skipped to prevent it from starting
+            if ( !result.completed() ) { actionState.compareAndSet(ActionState.NOT_STARTED, ActionState.SKIPPED); }
+            var outcome = switch ( actionState.get() ) {
+                case SKIPPED -> Outcome.SKIPPED;
+                case STARTED -> result.completed() ? Outcome.COMPLETED : Outcome.INCOMPLETE;
+                // Not reachable, as the action state is updated before completion
+                case NOT_STARTED -> Outcome.INCOMPLETE;
+            };
+            return new RunResult(outcome, result.interrupted());
         }
 
-        private void runAction() {
+        private void runAction(long deadlineNanos) {
             try {
                 if ( context==null ) {
-                    action.run();
+                    runIfNotExpired(deadlineNanos);
                 } else {
                     var childContext = context.createChild();
                     try ( var frame = FcliExecutionContextHolder.push(childContext);
                           var env = childContext.setEnvOverrides(envOverrides) ) {
-                        action.run();
+                        runIfNotExpired(deadlineNanos);
                     }
                 }
             } catch ( Exception | LinkageError e ) {
                 LOG.warn("Failed to run shutdown action {}: {}", description, e.getMessage());
                 LOG.debug("Shutdown action failure details", e);
             } finally {
+                actionState.compareAndSet(ActionState.NOT_STARTED, ActionState.SKIPPED);
                 completed.countDown();
             }
         }
 
-        private RunResult awaitCompletion(long deadlineNanos) {
+        private void runIfNotExpired(long deadlineNanos) {
+            if ( System.nanoTime()-deadlineNanos>=0 ) {
+                actionState.compareAndSet(ActionState.NOT_STARTED, ActionState.SKIPPED);
+            }
+            if ( actionState.compareAndSet(ActionState.NOT_STARTED, ActionState.STARTED) ) {
+                LOG.debug("Running shutdown action: {}", description);
+                action.run();
+            }
+        }
+
+        private record AwaitResult(boolean completed, boolean interrupted) {}
+
+        private AwaitResult awaitCompletion(long deadlineNanos) {
             var interrupted = false;
             while ( true ) {
                 try {
                     var remaining = deadlineNanos-System.nanoTime();
-                    return new RunResult(completed.await(remaining, TimeUnit.NANOSECONDS), interrupted);
+                    return new AwaitResult(completed.await(remaining, TimeUnit.NANOSECONDS), interrupted);
                 } catch ( InterruptedException e ) {
                     interrupted = true;
                 }

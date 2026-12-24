@@ -14,6 +14,7 @@ package com.fortify.cli.common.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -38,6 +39,18 @@ public class EnvHelperTest {
               var env = frame.context().addEnvOverrides(Map.of("Fcli_Ftest_Mixed_Case", "value")) ) {
             assertEquals("value", EnvHelper.env("FCLI_FTEST_MIXED_CASE"));
         }
+    }
+
+    @Test
+    void nestedMixedCaseUnsetRemovesInheritedVariableFromSubprocessEnv() {
+        var processEnv = new HashMap<>(Map.of("FCLI_FTEST_NESTED", "inherited"));
+        try ( var frame = FcliExecutionContextHolder.pushNew();
+              var outer = frame.context().addEnvOverrides(Map.of("Fcli_Ftest_Nested", "outer"));
+              var inner = frame.context().addEnvOverrides(Collections.singletonMap("FCLI_FTEST_NESTED", null)) ) {
+            assertEquals(null, EnvHelper.env("FCLI_FTEST_NESTED"));
+            EnvHelper.applyEnvOverrides(processEnv, frame.context().getEnvOverrides(), false);
+        }
+        assertEquals(Map.of(), processEnv);
     }
 
     @Test
