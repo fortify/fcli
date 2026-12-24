@@ -508,6 +508,20 @@ class AviatorSSCAuditHelperTest {
     }
 
     @Test
+    void noOutputTagUsesClientEligibilityAndKeepsAnalysisAndPrimaryProtection() throws Exception {
+        try (var server = new TestSscServer(unprocessedIssue(), processedWithAnalysisIssue(), legacyAnalysisIssue(),
+                humanAuditedIssue()); var unirest = newUnirest(server)) {
+            server.tagSelectorsAvailable = true;
+            server.addSuppressedControl();
+            assertEquals(3, AviatorSSCAuditHelper.getAuditableIssueCount(unirest, appVersion(), logger(), true, null,
+                    null, true, null, Constants.ANALYSIS_TAG_ID));
+            assertTrue(server.getLastIssueQuery().contains("limit=200"));
+            assertEquals(1, AviatorSSCAuditHelper.getAuditableIssueCount(unirest, appVersion(), logger(), true, null,
+                    null, false, null, Constants.ANALYSIS_TAG_ID));
+        }
+    }
+
+    @Test
     void forceServerCountIncludesProcessedAndLegacyIssuesWithoutDoubleCounting() throws Exception {
         try (var server = new TestSscServer(unprocessedIssue(), processedWithAnalysisIssue(), legacyAnalysisIssue());
                 var unirest = newUnirest(server)) {

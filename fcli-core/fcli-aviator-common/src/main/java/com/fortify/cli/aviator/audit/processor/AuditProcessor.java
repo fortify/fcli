@@ -258,8 +258,9 @@ public class AuditProcessor {
                 resultConfig = null;
             }
 
-            if (resultConfig != null && resultConfig.getValue() != null && !resultConfig.getValue().isBlank()) {
-                updateOrAddTag(issueElement, tagMappingConfig.getTag_id(), resultConfig.getValue());
+            String outputTagValue = tagMappingConfig.getOutputTagValue(resultConfig);
+            if (outputTagValue != null) {
+                updateOrAddTag(issueElement, tagMappingConfig.getTag_id(), outputTagValue);
             }
             suppressedHistoryValue = applySuppressionDecision(issueElement, issueElement.getAttribute("instanceId"), resultConfig,
                     tagMappingConfig, issueCategoryLookup);
@@ -303,8 +304,9 @@ public class AuditProcessor {
                 resultConfig = null;
             }
 
-            if (resultConfig != null && resultConfig.getValue() != null && !resultConfig.getValue().isBlank()) {
-                addTagHistory(clientAuditTrail, tagMappingConfig.getTag_id(), resultConfig.getValue());
+            String outputTagValue = tagMappingConfig.getOutputTagValue(resultConfig);
+            if (outputTagValue != null) {
+                addTagHistory(clientAuditTrail, tagMappingConfig.getTag_id(), outputTagValue);
             }
             if (suppressedHistoryValue != null) {
                 addTagHistory(clientAuditTrail, Constants.SUPPRESSED_TAG_ID, suppressedHistoryValue.toString());
@@ -483,8 +485,9 @@ public class AuditProcessor {
                 resultConfig = null;
             }
 
-            if (resultConfig != null && resultConfig.getValue() != null && !resultConfig.getValue().isBlank()) {
-                updateOrAddTag(newIssue, tagMappingConfig.getTag_id(), resultConfig.getValue());
+            String outputTagValue = tagMappingConfig.getOutputTagValue(resultConfig);
+            if (outputTagValue != null) {
+                updateOrAddTag(newIssue, tagMappingConfig.getTag_id(), outputTagValue);
             }
             suppressedHistoryValue = applySuppressionDecision(newIssue, instanceId, resultConfig, tagMappingConfig, issueCategoryLookup);
         }
@@ -745,8 +748,9 @@ public class AuditProcessor {
         String prediction = response.getAviatorPredictionTag();
         updateOrAddTag(issueElement, Constants.AVIATOR_PREDICTION_TAG_ID, prediction);
         TagMappingConfig.Result resultConfig = getDastResultConfig(response, tagMappingConfig);
-        if (resultConfig.getValue() != null && !resultConfig.getValue().isBlank()) {
-            updateOrAddTag(issueElement, tagMappingConfig.getTag_id(), resultConfig.getValue());
+        String outputTagValue = tagMappingConfig.getOutputTagValue(resultConfig);
+        if (outputTagValue != null) {
+            updateOrAddTag(issueElement, tagMappingConfig.getTag_id(), outputTagValue);
         }
         Boolean suppressedHistoryValue = updateSuppressedState(
             issueElement, Boolean.TRUE.equals(resultConfig.getSuppress()));
@@ -756,8 +760,8 @@ public class AuditProcessor {
         }
         Element clientAuditTrail = getClientAuditTrailElement(issueElement);
         addTagHistory(clientAuditTrail, Constants.AVIATOR_PREDICTION_TAG_ID, prediction);
-        if (resultConfig.getValue() != null && !resultConfig.getValue().isBlank()) {
-            addTagHistory(clientAuditTrail, tagMappingConfig.getTag_id(), resultConfig.getValue());
+        if (outputTagValue != null) {
+            addTagHistory(clientAuditTrail, tagMappingConfig.getTag_id(), outputTagValue);
         }
         addTagHistory(clientAuditTrail, Constants.AVIATOR_STATUS_TAG_ID, Constants.PROCESSED_BY_AVIATOR);
         if (suppressedHistoryValue != null) {
