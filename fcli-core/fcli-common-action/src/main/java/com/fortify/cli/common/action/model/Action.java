@@ -19,6 +19,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -254,8 +255,16 @@ public class Action implements IActionElement {
      */
     static final void checkEnvVarNames(String property, Map<String, ?> env, Object entity) {
         if ( env!=null ) {
-            env.keySet().forEach(name->throwIf(name==null || !ENV_VAR_NAME_PATTERN.matcher(name).matches(), entity,
-                    ()->String.format("Invalid environment variable name in %s: %s", property, name)));
+            // Override names are matched case-insensitively, so names that only differ in case
+            // would be ambiguous, for example http_proxy and HTTP_PROXY on POSIX systems
+            var seen = new TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER);
+            env.keySet().forEach(name->{
+                throwIf(name==null || !ENV_VAR_NAME_PATTERN.matcher(name).matches(), entity,
+                    ()->String.format("Invalid environment variable name in %s: %s", property, name));
+                var previous = seen.putIfAbsent(name, name);
+                throwIf(previous!=null, entity,
+                    ()->String.format("Environment variable names in %s may not differ only in case: %s, %s", property, previous, name));
+            });
         }
     }
     

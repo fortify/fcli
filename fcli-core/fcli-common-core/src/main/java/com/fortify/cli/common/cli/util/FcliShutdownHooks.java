@@ -49,6 +49,7 @@ import org.slf4j.LoggerFactory;
 public final class FcliShutdownHooks {
     private static final Logger LOG = LoggerFactory.getLogger(FcliShutdownHooks.class);
     static final Duration TIMEOUT = Duration.ofSeconds(30);
+    private static final Duration REPORT_GRACE = Duration.ofSeconds(1);
     private static final ConcurrentLinkedDeque<Registration> REGISTRATIONS = new ConcurrentLinkedDeque<>();
     private static volatile boolean hookInstalled;
 
@@ -127,9 +128,27 @@ public final class FcliShutdownHooks {
         if ( !skipped.isEmpty() ) {
             msg.append("\n  Skipped: ").append(String.join(", ", skipped));
         }
-        // Logging may already have been shut down, so also print to stderr
-        System.err.println(msg);
-        LOG.warn(msg.toString());
+        var text = msg.toString();
+        // Report on a daemon thread, as a blocked stderr or log appender (like a CI log pipe that
+        // is no longer being drained) would otherwise block JVM exit. Logging may already have
+        // been shut down, so also print to stderr. We give reporting a short grace period.
+        var reporter = runBestEffort("fcli-shutdown-report", ()->{
+            System.err.println(text);
+            LOG.warn(text);
+        });
+        try {
+            reporter.join(REPORT_GRACE.toMillis());
+        } catch ( InterruptedException e ) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** Run the given task on a new daemon thread, such that it cannot block JVM exit. */
+    private static Thread runBestEffort(String threadName, Runnable task) {
+        var thread = new Thread(task, threadName);
+        thread.setDaemon(true);
+        thread.start();
+        return thread;
     }
 
     enum Outcome { COMPLETED, INCOMPLETE, SKIPPED }
@@ -198,13 +217,12 @@ public final class FcliShutdownHooks {
          */
         RunResult runOnShutdown(long deadlineNanos) {
             if ( !tryClaim() ) {
-                LOG.debug("Waiting for cleanup to complete: {}", description);
+                // Log asynchronously, as a blocked log appender would otherwise block JVM exit
+                runBestEffort("fcli-shutdown-report", ()->LOG.debug("Waiting for cleanup to complete: {}", description));
                 var result = awaitCompletion(deadlineNanos);
                 return new RunResult(result.completed() ? Outcome.COMPLETED : Outcome.INCOMPLETE, result.interrupted());
             }
-            var thread = new Thread(()->runAction(deadlineNanos), "fcli-shutdown-action");
-            thread.setDaemon(true);
-            thread.start();
+            runBestEffort("fcli-shutdown-action", ()->runAction(deadlineNanos));
             var result = awaitCompletion(deadlineNanos);
             // If the action hasn't started yet, mark it as skipped to prevent it from starting
             if ( !result.completed() ) { actionState.compareAndSet(ActionState.NOT_STARTED, ActionState.SKIPPED); }

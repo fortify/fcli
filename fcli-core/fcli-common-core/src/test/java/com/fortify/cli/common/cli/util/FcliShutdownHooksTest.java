@@ -18,6 +18,8 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.OutputStream;
+import java.io.PrintStream;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -151,6 +153,29 @@ public class FcliShutdownHooksTest {
             assertEquals(List.of(), events);
         } finally {
             registration.release();
+        }
+    }
+
+    @Test
+    void timeoutReportingDoesNotBlockOnBlockedStderr() throws Exception {
+        var blocker = new CountDownLatch(1);
+        var originalErr = System.err;
+        System.setErr(new PrintStream(new OutputStream() {
+            @Override public void write(int b) {
+                try { blocker.await(); } catch ( InterruptedException e ) { Thread.currentThread().interrupt(); }
+            }
+        }, true));
+        FcliShutdownHooks.register("hanging", ()->{
+            try { blocker.await(); } catch ( InterruptedException e ) { Thread.currentThread().interrupt(); }
+        });
+        try {
+            var hookThread = new Thread(()->FcliShutdownHooks.runAll(Duration.ofMillis(100)));
+            hookThread.start();
+            hookThread.join(5000);
+            assertFalse(hookThread.isAlive());
+        } finally {
+            System.setErr(originalErr);
+            blocker.countDown();
         }
     }
 

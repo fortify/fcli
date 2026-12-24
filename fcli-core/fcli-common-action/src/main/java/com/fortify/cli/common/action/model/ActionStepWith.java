@@ -78,7 +78,8 @@ public final class ActionStepWith extends AbstractActionStepElement {
         Optional map of SpEL template expressions: Environment variables to override while running \
         the steps in the do-block. Map keys specify environment variable names; map values specify \
         the corresponding values, evaluated once before any sessions are set up. If a value evaluates \
-        to null or a blank string, the environment variable is treated as not set.
+        to null or a blank string, the environment variable is treated as not set. Names are matched case-insensitively within fcli, so names may not differ only in case; \
+        subprocesses receive the name as specified.
         
         Overrides apply to session login and logout commands, all steps in the do-block (including \
         '#env(...)' expressions and nested 'with' steps), any fcli commands run from those steps \

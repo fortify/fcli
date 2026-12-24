@@ -165,7 +165,8 @@ public final class ActionStepRunFcliEntry extends AbstractActionStepElement impl
         this fcli command. Map keys specify environment variable names; map values specify the \
         corresponding values. If a value evaluates to null or a blank string, the environment \
         variable is treated as not set, for example to prevent a nested action from using a \
-        default value taken from that environment variable.
+        default value taken from that environment variable. Names are matched case-insensitively within fcli, so names may not differ only in case; \
+        subprocesses receive the name as specified.
         
         The map values are evaluated first, without the overrides applied. The overrides then apply \
         while evaluating the 'cmd' expression, including environment customization like \
