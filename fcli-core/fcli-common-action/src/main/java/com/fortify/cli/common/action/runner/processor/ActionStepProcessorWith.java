@@ -50,11 +50,17 @@ public class ActionStepProcessorWith extends AbstractActionStepProcessor {
             handlers.forEach(IActionStepWithHandler::doBefore);
             new ActionStepProcessorSteps(childCtx, withStep.get_do()).process();
         } finally {
-            // If the shutdown hook has already started running the shutdown handlers, we skip them here
-            var runShutdownHandlers = shutdownRegistration==null || shutdownRegistration.cancel();
-            handlers.stream()
-                .filter(h->runShutdownHandlers || !h.isAddShutdownHandler())
-                .forEach(IActionStepWithHandler::doAfter);
+            // If the shutdown hook has already claimed the shutdown handlers, we skip them here.
+            // Otherwise, the registration remains visible until the handlers have completed, such
+            // that the shutdown hook waits for completion if JVM shutdown is initiated in the meantime.
+            var runShutdownHandlers = shutdownRegistration==null || shutdownRegistration.tryClaim();
+            try {
+                handlers.stream()
+                    .filter(h->runShutdownHandlers || !h.isAddShutdownHandler())
+                    .forEach(IActionStepWithHandler::doAfter);
+            } finally {
+                if ( runShutdownHandlers && shutdownRegistration!=null ) { shutdownRegistration.release(); }
+            }
         }
     }
 

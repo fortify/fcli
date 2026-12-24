@@ -98,6 +98,8 @@ public class AsyncJobManager {
         var listener = descriptor.getListener();
         var description = descriptor.getDescription() == null ? "" : descriptor.getDescription();
         var parentContext = FcliExecutionContextHolder.current();
+        // Capture env overrides on submission, as the submitting scope may have ended once the job starts
+        var envOverrides = parentContext.getEnvOverrides();
         var executionContextSupplier = descriptor.getExecutionContextSupplier();
         var scopeState = getScopeState();
         var entry = new JobEntry(jobId, description);
@@ -107,7 +109,8 @@ public class AsyncJobManager {
 
         var future = CompletableFuture.runAsync(() -> {
             entry.thread = Thread.currentThread();
-            try (var frame = FcliExecutionContextHolder.push(executionContextSupplier != null ? executionContextSupplier.get() : parentContext.createChild())) {
+            var jobContext = executionContextSupplier != null ? executionContextSupplier.get() : parentContext.createChild();
+            try (var frame = FcliExecutionContextHolder.push(jobContext); var env = jobContext.setEnvOverrides(envOverrides)) {
                 // Register per-thread progress callback so that progress writer
                 // messages are forwarded to the job event listener as notifications.
                 // Masking is applied by StdioHelper before invoking the callback.

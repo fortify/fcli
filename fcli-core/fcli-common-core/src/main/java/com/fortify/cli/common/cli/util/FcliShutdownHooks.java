@@ -12,9 +12,12 @@
  */
 package com.fortify.cli.common.cli.util;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.slf4j.Logger;
@@ -30,12 +33,16 @@ import org.slf4j.LoggerFactory;
  *       such that cleanup of inner scopes happens before cleanup of outer scopes.</li>
  *   <li>Run with a child of the {@link FcliExecutionContext} that was active on registration,
  *       with the environment variable overrides that were active on registration.</li>
- *   <li>Run at most once; {@link Registration#cancel()} allows for unregistering an action
- *       and checking whether the shutdown hook has already started running it.</li>
+ *   <li>Run at most once. Code that also runs the action (or equivalent cleanup) during normal
+ *       processing should use {@link Registration#runAndUnregister(Runnable)} or
+ *       {@link Registration#tryClaim()}/{@link Registration#release()}. The registration remains
+ *       visible to the shutdown hook until the cleanup has completed, such that the shutdown hook
+ *       waits for the cleanup to finish if JVM shutdown is initiated while the cleanup is running.</li>
  * </ul>
  */
 public final class FcliShutdownHooks {
     private static final Logger LOG = LoggerFactory.getLogger(FcliShutdownHooks.class);
+    private static final Duration OWNER_COMPLETION_TIMEOUT = Duration.ofSeconds(60);
     private static final ConcurrentLinkedDeque<Registration> REGISTRATIONS = new ConcurrentLinkedDeque<>();
     private static volatile boolean hookInstalled;
 
@@ -43,7 +50,8 @@ public final class FcliShutdownHooks {
 
     /**
      * Register the given action to be run on JVM shutdown. The returned {@link Registration}
-     * should be cancelled once the action is no longer needed.
+     * should be closed or run through {@link Registration#runAndUnregister(Runnable)} once the
+     * action is no longer needed.
      */
     public static Registration register(String description, Runnable action) {
         var registration = new Registration(description, Objects.requireNonNull(action),
@@ -83,6 +91,7 @@ public final class FcliShutdownHooks {
         private final FcliExecutionContext context;
         private final Map<String, String> envOverrides;
         private final AtomicBoolean claimed = new AtomicBoolean();
+        private final CountDownLatch completed = new CountDownLatch(1);
 
         private Registration(String description, Runnable action, FcliExecutionContext context) {
             this.description = description;
@@ -92,20 +101,45 @@ public final class FcliShutdownHooks {
         }
 
         /**
-         * Unregister this action without running it.
-         * @return true if the action was successfully cancelled, false if the shutdown hook
-         *         has already started running this action, or if it was cancelled before
+         * Claim this registration for running cleanup on the current thread. If this method returns
+         * true, the caller must call {@link #release()} once cleanup has completed; until then, the
+         * shutdown hook will wait for the cleanup to complete rather than running the action.
+         * @return true if the caller now owns the cleanup, false if the shutdown hook or another
+         *         caller has already claimed this registration
          */
-        public boolean cancel() {
-            REGISTRATIONS.remove(this);
+        public boolean tryClaim() {
             return claimed.compareAndSet(false, true);
         }
 
+        /** Unregister this action after the claiming caller has completed its cleanup. */
+        public void release() {
+            REGISTRATIONS.remove(this);
+            completed.countDown();
+        }
+
+        /**
+         * Run the given cleanup on the current thread and unregister this action, unless the
+         * shutdown hook has already claimed this registration.
+         */
+        public void runAndUnregister(Runnable cleanup) {
+            if ( tryClaim() ) {
+                try {
+                    cleanup.run();
+                } finally {
+                    release();
+                }
+            }
+        }
+
+        /** Unregister this action without running it. */
         @Override
-        public void close() { cancel(); }
+        public void close() { runAndUnregister(()->{}); }
 
         private void runOnShutdown() {
-            if ( !claimed.compareAndSet(false, true) ) { return; }
+            if ( !tryClaim() ) {
+                awaitCompletionByOwner();
+                return;
+            }
             LOG.debug("Running shutdown action: {}", description);
             try {
                 if ( context==null ) {
@@ -120,6 +154,18 @@ public final class FcliShutdownHooks {
             } catch ( Exception | LinkageError e ) {
                 LOG.warn("Failed to run shutdown action {}: {}", description, e.getMessage());
                 LOG.debug("Shutdown action failure details", e);
+            } finally {
+                completed.countDown();
+            }
+        }
+
+        private void awaitCompletionByOwner() {
+            try {
+                if ( !completed.await(OWNER_COMPLETION_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS) ) {
+                    LOG.warn("Timed out waiting for cleanup to complete: {}", description);
+                }
+            } catch ( InterruptedException e ) {
+                Thread.currentThread().interrupt();
             }
         }
     }

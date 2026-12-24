@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=https://fortify.github.io/fcli/schemas/action/fcli-action-schema-dev-2.x.json
+
+author: ftest
+usage:
+  header: Ftest env override masking
+  description: |
+    Verifies that values of with::env and run.fcli::env overrides are masked if the corresponding
+    environment variable is listed in config::mask.env-vars.
+
+config:
+  mask.env-vars:
+    FTEST_RUN_FCLI_ENV_SET:
+      description: MASKED ENV
+      sensitivity: high
+
+cli.options:
+  childActionPath:
+    names: --child-action-path
+    description: Absolute path to the child action file, which doesn't define any masks
+    required: true
+
+steps:
+  - log.info: "start=${#env('FTEST_RUN_FCLI_ENV_SET')}"
+  - with:
+      env:
+        FTEST_RUN_FCLI_ENV_SET: WithOverride456
+      do:
+        - log.info: "with=${#env('FTEST_RUN_FCLI_ENV_SET')}"
+  - run.fcli:
+      CHILD:
+        cmd: action run "${cli.childActionPath}" --progress none --on-unsigned ignore --on-invalid-version ignore
+        env:
+          FTEST_RUN_FCLI_ENV_SET: RunFcliOverride789

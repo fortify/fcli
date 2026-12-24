@@ -108,6 +108,11 @@ public final class FcliExecutionContext implements AutoCloseable {
      * <p>Used when the child must share the same auth/session boundary as its parent
      * (e.g. worker threads in {@code MCPJobManager} and {@code AsyncJobManager}) but
      * must not see or mutate the parent's {@code global.*} action variables.</p>
+     *
+     * <p>The child copies the env overrides that are active when this method is called.
+     * Callers that create the child later on another thread should capture
+     * {@link #getEnvOverrides()} when submitting the work, and apply them to the child
+     * through {@link #setEnvOverrides(Map)}.</p>
      */
     public FcliExecutionContext createChild() {
         var child = new FcliExecutionContext(isolationScope, new FcliActionState(), logMaskContext);

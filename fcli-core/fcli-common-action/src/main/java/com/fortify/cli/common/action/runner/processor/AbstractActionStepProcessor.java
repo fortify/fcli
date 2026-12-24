@@ -35,6 +35,7 @@ import com.fortify.cli.common.action.model.ActionStep;
 import com.fortify.cli.common.action.model.IActionStepElement;
 import com.fortify.cli.common.action.model.IMapKeyAware;
 import com.fortify.cli.common.action.model.MessageWithCause;
+import com.fortify.cli.common.action.runner.ActionEnvVarMaskHelper;
 import com.fortify.cli.common.action.runner.ActionRunnerContextLocal;
 import com.fortify.cli.common.action.runner.ActionRunnerVars;
 import com.fortify.cli.common.json.JsonHelper;
@@ -111,6 +112,8 @@ public abstract class AbstractActionStepProcessor implements IActionStepProcesso
     /**
      * Evaluate the given environment variable overrides, mapping null or blank values to null
      * to indicate that the corresponding environment variable should be treated as not set.
+     * Override values for environment variables listed in the action's 'config::mask.env-vars'
+     * property are registered for masking, before the caller installs the overrides.
      */
     protected final Map<String, String> evaluateEnvOverrides(Map<String, TemplateExpression> env) {
         if ( env==null || env.isEmpty() ) { return Map.of(); }
@@ -119,6 +122,7 @@ public abstract class AbstractActionStepProcessor implements IActionStepProcesso
             var value = expr==null ? null : getVars().eval(expr, String.class);
             result.put(name, StringUtils.isBlank(value) ? null : value);
         });
+        ActionEnvVarMaskHelper.registerEnvVarMasks(getCtx().getConfig().getAction().getConfig(), result);
         return Collections.unmodifiableMap(result);
     }
 

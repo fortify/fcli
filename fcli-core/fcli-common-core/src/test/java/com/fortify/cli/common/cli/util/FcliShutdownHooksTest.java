@@ -45,7 +45,7 @@ public class FcliShutdownHooksTest {
                     cancelled = FcliShutdownHooks.register("cancelled", recorder("cancelled", events, contexts));
                 }
             }
-            assertTrue(cancelled.cancel());
+            cancelled.close();
         }
         var thread = new Thread(FcliShutdownHooks::runAll);
         thread.start();
@@ -56,8 +56,8 @@ public class FcliShutdownHooksTest {
             assertNotSame(registrationContext, c);
             assertSame(registrationContext.getIsolationScope(), c.getIsolationScope());
         });
-        assertFalse(inner.cancel());
-        assertFalse(outer.cancel());
+        assertFalse(inner.tryClaim());
+        assertFalse(outer.tryClaim());
     }
 
     @Test
@@ -68,6 +68,22 @@ public class FcliShutdownHooksTest {
         thread.start();
         thread.join();
         assertEquals(List.of("null"), events);
+    }
+
+    @Test
+    void waitsForCleanupClaimedByOwner() throws Exception {
+        var events = Collections.synchronizedList(new ArrayList<String>());
+        var registration = FcliShutdownHooks.register("owned", ()->events.add("hook"));
+        assertTrue(registration.tryClaim());
+        var hookThread = new Thread(FcliShutdownHooks::runAll);
+        hookThread.start();
+        hookThread.join(200);
+        assertTrue(hookThread.isAlive());
+        events.add("owner");
+        registration.release();
+        hookThread.join(5000);
+        assertFalse(hookThread.isAlive());
+        assertEquals(List.of("owner"), events);
     }
 
     private static Runnable recorder(String name, List<String> events, List<FcliExecutionContext> contexts) {

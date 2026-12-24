@@ -49,7 +49,7 @@ import lombok.NoArgsConstructor;
           do:
             - run.fcli:
                 PACKAGE:
-                  cmd: ${#action.cmd('package').option('--source-dir', cli['source-dir']).build()}
+                  cmd: ${#fcli.action('fod', 'package').option('--source-dir', cli.sourceDir)}
     """}, copyFrom = {ActionStepWithSession.class, ActionStepWithWriter.class})
 public final class ActionStepWith extends AbstractActionStepElement {
     @JsonPropertyDescription("""

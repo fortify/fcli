@@ -49,9 +49,8 @@ public class FprExtractor implements Closeable, AutoCloseable {
 
     @Override
     public void close() {
-        // If cancel() returns false, the shutdown hook has already started deleting the extracted contents
-        if (shutdownRegistration!=null && shutdownRegistration.cancel()) {
-            deleteExtractedPath();
+        if (shutdownRegistration!=null) {
+            shutdownRegistration.runAndUnregister(this::deleteExtractedPath);
         }
         this.shutdownRegistration = null;
     }

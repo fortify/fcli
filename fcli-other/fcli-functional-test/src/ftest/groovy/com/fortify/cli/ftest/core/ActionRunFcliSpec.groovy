@@ -16,6 +16,7 @@ class ActionRunFcliSpec extends FcliBaseSpec {
     @Shared @TestResource("runtime/actions/run-fcli-on-fail.yaml") String runFcliOnFailActionPath
     @Shared @TestResource("runtime/actions/run-fcli-on-fail-throw.yaml") String runFcliOnFailThrowActionPath
     @Shared @TestResource("runtime/actions/run-fcli-env-parent.yaml") String runFcliEnvParentActionPath
+    @Shared @TestResource("runtime/actions/run-fcli-env-masking.yaml") String runFcliEnvMaskingActionPath
     @Shared @TestResource("runtime/actions/run-fcli-env-child.yaml") String runFcliEnvChildActionPath
 
     def "run.fcli reuses parent action state"() {
@@ -90,6 +91,21 @@ class ActionRunFcliSpec extends FcliBaseSpec {
                 "withOnSuccess=fromWith",
                 "after=fromProcess,fromProcess"
             ])
+    }
+
+    def "env override values are masked if configured in mask.env-vars"() {
+        when:
+            def result = Fcli.run("action run ${runFcliEnvMaskingActionPath} --progress=none --on-unsigned=ignore --on-invalid-version=ignore --child-action-path ${runFcliEnvChildActionPath}", [
+                FTEST_RUN_FCLI_ENV_SET: "FromProcess123",
+                FTEST_RUN_FCLI_ENV_REMOVE: "fromProcess"
+            ])
+        then:
+            verifyAll(result) {
+                stdout.any { it.contains("start=<REDACTED MASKED ENV (ENV_VAR)>") }
+                stdout.any { it.contains("with=<REDACTED MASKED ENV (ENV_VAR)>") }
+                stdout.any { it.contains("child=<REDACTED MASKED ENV (ENV_VAR)>,fromProcess") }
+                !(stdout + stderr).any { it.contains("FromProcess123") || it.contains("WithOverride456") || it.contains("RunFcliOverride789") }
+            }
     }
 
     def "run.fcli runs on.fail steps if command can't be resolved"() {
