@@ -381,8 +381,7 @@ public class IssueAuditor {
                 throw new AviatorSimpleException("Empty tag mapping configuration: " + tagMappingPath);
             }
         }
-        return config.getSast() != null && config.getSast().getTag_id() != null
-                ? config.getSast().getTag_id() : config.getTag_id();
+        return config.getSastOutputTagId();
     }
 
     private boolean isAudited(UserPrompt userPrompt) {

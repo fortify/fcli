@@ -68,6 +68,29 @@ class AuditProcessorSuppressionHistoryTest {
         assertEquals(1, countTagHistory(issue, Constants.AVIATOR_PREDICTION_TAG_ID));
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void noneOutputTagWritesOnlyAviatorTagsAndKeepsSuppression(boolean existingIssue) throws Exception {
+        fprHandle = new FprHandle(createTestFpr(existingIssue ? minimalAuditXml() : emptyAuditXml()));
+        AuditProcessor processor = new AuditProcessor(fprHandle);
+        processor.processAuditXML();
+        TagMappingConfig mapping = createTagMappingConfig();
+        mapping.setTag_id("None");
+        if (existingIssue) {
+            processor.updateIssueElement(processor.findIssueElement(INSTANCE_ID),
+                    createAuditResponse("GOLD", Constants.NOT_AN_ISSUE), mapping, Map.of());
+        } else {
+            processor.addNewIssueElement(INSTANCE_ID, createAuditResponse("GOLD", Constants.NOT_AN_ISSUE), mapping, Map.of());
+        }
+        Element issue = processor.findIssueElement(INSTANCE_ID);
+        assertNull(currentTagValue(issue, "None"));
+        assertEquals(0, countTagHistory(issue, "None"));
+        assertEquals(Constants.AVIATOR_NOT_AN_ISSUE, currentTagValue(issue, Constants.AVIATOR_PREDICTION_TAG_ID));
+        assertEquals(Constants.PROCESSED_BY_AVIATOR, currentTagValue(issue, Constants.AVIATOR_STATUS_TAG_ID));
+        assertEquals("true", issue.getAttribute("suppressed"));
+        assertEquals(1, countTagHistory(issue, Constants.SUPPRESSED_TAG_ID, Boolean.TRUE.toString()));
+    }
+
     private String currentTagValue(Element issue, String tagId) {
         NodeList tags = issue.getElementsByTagNameNS(AUDIT_NAMESPACE_URI, "Tag");
         for (int index = 0; index < tags.getLength(); index++) {

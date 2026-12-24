@@ -33,6 +33,8 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 import com.fortify.cli.aviator.config.IAviatorLogger;
+import com.fortify.cli.aviator.config.TagMappingConfig;
+import com.fortify.cli.aviator.util.ResourceUtil;
 import com.fortify.cli.common.json.JsonHelper;
 import com.fortify.cli.common.rest.unirest.UnirestHelper;
 import com.fortify.cli.common.rest.unirest.config.UnirestJsonHeaderConfigurer;
@@ -106,6 +108,23 @@ class AviatorSSCTagValidatorTest {
         server.withTags(customTag("invalid", "Analysis").put("primaryTag", true));
         assertThrows(AviatorSimpleException.class, this::requirePrimaryTag);
         assertThrows(AviatorSimpleException.class, () -> AviatorSSCTagValidator.requirePrimaryTag(unirest, VERSION_ID, null));
+    }
+
+    @Test
+    void noneMappingSkipsOutputTagChecksButDefaultMappingStillFails() throws Exception {
+        server = new TestSscServer().withTags(customTag(CUSTOM_PRIMARY_GUID, "Do Not Set").put("primaryTag", true));
+        unirest = newUnirest(server);
+        ArrayNode tags = AviatorSSCTagValidator.fetchCustomTags(unirest, VERSION_ID);
+        TagMappingConfig none = defaultMapping();
+        none.setTag_id("none");
+
+        AviatorSSCTagValidator.requireValidSastOutput(unirest, VERSION_ID, none.resolveForSast(), tags);
+        assertThrows(AviatorSimpleException.class, () -> AviatorSSCTagValidator.requireValidSastOutput(
+                unirest, VERSION_ID, defaultMapping().resolveForSast(), tags));
+    }
+
+    private static TagMappingConfig defaultMapping() {
+        return ResourceUtil.loadYamlResource("default_tag_mapping.yaml", TagMappingConfig.class);
     }
 
     @Test
