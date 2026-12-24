@@ -12,6 +12,8 @@
  */
 package com.fortify.cli.common.action.runner.processor;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
@@ -37,6 +39,7 @@ import com.fortify.cli.common.action.runner.ActionRunnerContextLocal;
 import com.fortify.cli.common.action.runner.ActionRunnerVars;
 import com.fortify.cli.common.json.JsonHelper;
 import com.fortify.cli.common.rest.unirest.UnexpectedHttpResponseException;
+import com.fortify.cli.common.spel.wrapper.TemplateExpression;
 import com.fortify.cli.common.spel.wrapper.TemplateExpressionKeySerializer;
 import com.fortify.cli.common.util.StringHelper;
 
@@ -105,6 +108,20 @@ public abstract class AbstractActionStepProcessor implements IActionStepProcesso
         return true;
     }
     
+    /**
+     * Evaluate the given environment variable overrides, mapping null or blank values to null
+     * to indicate that the corresponding environment variable should be treated as not set.
+     */
+    protected final Map<String, String> evaluateEnvOverrides(Map<String, TemplateExpression> env) {
+        if ( env==null || env.isEmpty() ) { return Map.of(); }
+        var result = new LinkedHashMap<String, String>();
+        env.forEach((name, expr)->{
+            var value = expr==null ? null : getVars().eval(expr, String.class);
+            result.put(name, StringUtils.isBlank(value) ? null : value);
+        });
+        return Collections.unmodifiableMap(result);
+    }
+
     protected final String getEntryAsString(Object value) {
         if ( value==null ) { return null; }
         try {

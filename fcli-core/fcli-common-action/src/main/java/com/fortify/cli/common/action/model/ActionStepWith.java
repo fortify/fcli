@@ -12,6 +12,7 @@
  */
 package com.fortify.cli.common.action.model;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -24,6 +25,7 @@ import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import com.fasterxml.jackson.annotation.JsonTypeName;
 import com.formkiq.graalvm.annotations.Reflectable;
 import com.fortify.cli.common.action.schema.SampleYamlSnippets;
+import com.fortify.cli.common.spel.wrapper.TemplateExpression;
 
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -37,8 +39,18 @@ import lombok.NoArgsConstructor;
 @Data @EqualsAndHashCode(callSuper = true)
 @JsonInclude(Include.NON_NULL)
 @JsonTypeName("with")
-@JsonClassDescription("Run the steps in the `do` block within the context of one or more writers or sessions.")
-@SampleYamlSnippets(copyFrom = {ActionStepWithSession.class, ActionStepWithWriter.class})
+@JsonClassDescription("Run the steps in the `do` block within the context of one or more writers, sessions or environment variable overrides.")
+@SampleYamlSnippets(value = {"""
+    steps:
+      - with:
+          env:
+            USE_PACKAGE: ""          # Treat USE_PACKAGE as not set within the do-block
+            SOME_VAR: ${cli.someValue}
+          do:
+            - run.fcli:
+                PACKAGE:
+                  cmd: ${#action.cmd('package').option('--source-dir', cli['source-dir']).build()}
+    """}, copyFrom = {ActionStepWithSession.class, ActionStepWithWriter.class})
 public final class ActionStepWith extends AbstractActionStepElement {
     @JsonPropertyDescription("""
         This instruction allows for running a set of initialization steps before running the \
@@ -63,6 +75,24 @@ public final class ActionStepWith extends AbstractActionStepElement {
     @JsonProperty(value = "sessions", required = false) private List<ActionStepWithSession> sessions;
     
     @JsonPropertyDescription("""
+        Optional map of SpEL template expressions: Environment variables to override while running \
+        the steps in the do-block. Map keys specify environment variable names; map values specify \
+        the corresponding values, evaluated once before any sessions are set up. If a value evaluates \
+        to null or a blank string, the environment variable is treated as not set.
+        
+        Overrides apply to session login and logout commands, all steps in the do-block (including \
+        '#env(...)' expressions and nested 'with' steps), any fcli commands run from those steps \
+        (including their 'on.success', 'on.fail' and 'records.for-each' steps), and any tools run by \
+        those fcli commands. Overrides are removed once the do-block and session logouts have completed.
+        
+        Overrides only apply to environment variables that fcli retrieves while running the do-block \
+        steps, like option default values and action '#env(...)' expressions. Environment variables \
+        that are read when fcli starts, or that are read directly from the process environment (like \
+        proxy settings), can't be overridden.
+        """)
+    @JsonProperty(value = "env", required = false) private LinkedHashMap<String, TemplateExpression> env;
+    
+    @JsonPropertyDescription("""
         This instruction allows for setting up one or more record writers that can referenced by \
         writer.append steps in the associated do-block. After all steps in the do-block have been \
         executed, the writer will be closed. This instruction takes a map, with map keys defining \
@@ -82,6 +112,7 @@ public final class ActionStepWith extends AbstractActionStepElement {
     @Override
     public void postLoad(Action action) {
         Action.checkNotNull("do", this, _do);
+        Action.checkEnvVarNames("with::env", env, this);
     }
     
     

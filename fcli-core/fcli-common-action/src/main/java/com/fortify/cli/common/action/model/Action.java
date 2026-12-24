@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import org.apache.commons.lang3.StringUtils;
@@ -240,6 +241,22 @@ public class Action implements IActionElement {
      */
     static final void checkNotNull(String property, Object value, Object entity) {
         throwIf(value==null, entity, ()->String.format("Action %s property must be specified", property));
+    }
+    
+    private static final Pattern ENV_VAR_NAME_PATTERN = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]*$");
+    
+    /**
+     * Utility method for checking whether all keys in the given environment variable
+     * map are valid environment variable names, throwing an exception otherwise.
+     * @param property Descriptive name of the YAML property being checked
+     * @param env Environment variable map to be checked; may be null
+     * @param entity The object containing the property to be checked
+     */
+    static final void checkEnvVarNames(String property, Map<String, ?> env, Object entity) {
+        if ( env!=null ) {
+            env.keySet().forEach(name->throwIf(name==null || !ENV_VAR_NAME_PATTERN.matcher(name).matches(), entity,
+                    ()->String.format("Invalid environment variable name in %s: %s", property, name)));
+        }
     }
     
     /**

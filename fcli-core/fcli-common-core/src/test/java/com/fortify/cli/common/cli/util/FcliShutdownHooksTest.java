@@ -1,0 +1,80 @@
+/*
+ * Copyright 2021-2026 Open Text.
+ *
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
+ * without notice.
+ */
+package com.fortify.cli.common.cli.util;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+
+import com.fortify.cli.common.util.EnvHelper;
+
+public class FcliShutdownHooksTest {
+    private static final String ENV_NAME = "FCLI_FTEST_SHUTDOWN_HOOK_ENV";
+
+    @Test
+    void runsActionsOnceInReverseOrderWithRegistrationContextAndEnv() throws Exception {
+        var events = Collections.synchronizedList(new ArrayList<String>());
+        var contexts = Collections.synchronizedList(new ArrayList<FcliExecutionContext>());
+        FcliExecutionContext registrationContext;
+        FcliShutdownHooks.Registration outer, inner, cancelled;
+        try (var frame = FcliExecutionContextHolder.pushNew()) {
+            registrationContext = frame.context();
+            try (var env = registrationContext.addEnvOverrides(Map.of(ENV_NAME, "outer"))) {
+                outer = FcliShutdownHooks.register("outer", recorder("outer", events, contexts));
+                try (var innerEnv = registrationContext.addEnvOverrides(Map.of(ENV_NAME, "inner"))) {
+                    inner = FcliShutdownHooks.register("inner", recorder("inner", events, contexts));
+                    cancelled = FcliShutdownHooks.register("cancelled", recorder("cancelled", events, contexts));
+                }
+            }
+            assertTrue(cancelled.cancel());
+        }
+        var thread = new Thread(FcliShutdownHooks::runAll);
+        thread.start();
+        thread.join();
+
+        assertEquals(List.of("inner=inner", "outer=outer"), events);
+        contexts.forEach(c->{
+            assertNotSame(registrationContext, c);
+            assertSame(registrationContext.getIsolationScope(), c.getIsolationScope());
+        });
+        assertFalse(inner.cancel());
+        assertFalse(outer.cancel());
+    }
+
+    @Test
+    void runsActionsWithoutContextIfRegisteredWithoutContext() throws Exception {
+        var events = Collections.synchronizedList(new ArrayList<String>());
+        FcliShutdownHooks.register("noContext", ()->events.add(String.valueOf(FcliExecutionContextHolder.tryCurrentContext())));
+        var thread = new Thread(FcliShutdownHooks::runAll);
+        thread.start();
+        thread.join();
+        assertEquals(List.of("null"), events);
+    }
+
+    private static Runnable recorder(String name, List<String> events, List<FcliExecutionContext> contexts) {
+        return ()->{
+            var ctx = FcliExecutionContextHolder.tryCurrentContext();
+            if ( ctx!=null ) { contexts.add(ctx); }
+            events.add(name+"="+EnvHelper.env(ENV_NAME));
+        };
+    }
+}

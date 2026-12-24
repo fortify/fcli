@@ -12,7 +12,6 @@
  */
 package com.fortify.cli.common.action.runner.processor;
 import java.io.PrintStream;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -108,21 +107,10 @@ public class ActionStepProcessorRunFcli extends AbstractActionStepProcessorMapEn
         }
     }
 
-    /**
-     * Evaluate the env overrides for the given entry, mapping blank values to null to indicate
-     * that the corresponding environment variable should be treated as not set. Evaluation
-     * errors are handled like any other fcli command failure.
-     */
+    /** Evaluate the env overrides for the given entry; errors are handled like any other fcli command failure. */
     private Map<String, String> resolveEnvOverridesOrHandleException(ActionStepRunFcliEntry entry) {
-        var env = entry.getEnv();
-        if ( env==null || env.isEmpty() ) { return Map.of(); }
         try {
-            var result = new LinkedHashMap<String, String>();
-            env.forEach((name, expr)->{
-                var value = expr==null ? null : getVars().eval(expr, String.class);
-                result.put(name, StringUtils.isBlank(value) ? null : value);
-            });
-            return Collections.unmodifiableMap(result);
+            return evaluateEnvOverrides(entry.getEnv());
         } catch ( Exception e ) {
             onFcliException(entry, e);
             return null;

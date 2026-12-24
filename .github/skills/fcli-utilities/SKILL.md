@@ -59,3 +59,5 @@ Also check `com.fortify.cli.common.cli.util` for execution context classes:
 - `FcliExecutionContext` / `FcliExecutionContextHolder` — per-invocation context
 - `FcliIsolationScope` — auth/session boundary isolation
 - `FcliActionState` — mutable `global.*` action variables
+- `FcliShutdownHooks` — register shutdown actions (never call `Runtime.addShutdownHook` directly); actions run once, in reverse registration order, with the registering execution context and env overrides
+- `EnvHelper.env(name)` (in `common.util`) — use instead of `System.getenv` so scoped env overrides from `run.fcli::env`/`with::env` are honored

@@ -13,10 +13,13 @@
 package com.fortify.cli.common.action.runner.processor;
 
 import java.util.ArrayList;
+import java.util.List;
 
 import com.formkiq.graalvm.annotations.Reflectable;
 import com.fortify.cli.common.action.model.ActionStepWith;
 import com.fortify.cli.common.action.runner.ActionRunnerContextLocal;
+import com.fortify.cli.common.cli.util.FcliExecutionContextHolder;
+import com.fortify.cli.common.cli.util.FcliShutdownHooks;
 
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -29,32 +32,37 @@ public class ActionStepProcessorWith extends AbstractActionStepProcessor {
 
     @Override
     public void process() {
+        var envOverrides = evaluateEnvOverrides(withStep.getEnv());
+        try ( var envScope = envOverrides.isEmpty() ? null
+                : FcliExecutionContextHolder.current().addEnvOverrides(envOverrides) ) {
+            processWithHandlers();
+        }
+    }
+
+    private void processWithHandlers() {
         var childCtx = ctx.createChild();
         var handlers = new ArrayList<IActionStepWithHandler>();
         handlers.addAll(ActionStepWithCleanupHandler.createHandlers(this, childCtx, withStep));
         handlers.addAll(ActionStepWithSessionHandler.createHandlers(this, childCtx, withStep));
         handlers.addAll(ActionStepWithWriterHandler.createHandlers(this, childCtx, withStep));
-        var shutdownThread = registerShutdownThread(handlers);
+        var shutdownRegistration = registerShutdownHandlers(handlers);
         try {
             handlers.forEach(IActionStepWithHandler::doBefore);
             new ActionStepProcessorSteps(childCtx, withStep.get_do()).process();
         } finally {
-            handlers.forEach(IActionStepWithHandler::doAfter);
-            if ( shutdownThread!=null ) {
-                Runtime.getRuntime().removeShutdownHook(shutdownThread);
-            }
+            // If the shutdown hook has already started running the shutdown handlers, we skip them here
+            var runShutdownHandlers = shutdownRegistration==null || shutdownRegistration.cancel();
+            handlers.stream()
+                .filter(h->runShutdownHandlers || !h.isAddShutdownHandler())
+                .forEach(IActionStepWithHandler::doAfter);
         }
     }
 
-    private Thread registerShutdownThread(ArrayList<IActionStepWithHandler> handlers) {
-        var shutdownHandlers = handlers.stream()
-                .filter(IActionStepWithHandler::isAddShutdownHandler)
-                .<Runnable>map(h->()->h.doAfter()).toList();
-        var shutdownThread = shutdownHandlers.isEmpty() ? null : new Thread(()->{
+    private FcliShutdownHooks.Registration registerShutdownHandlers(List<IActionStepWithHandler> handlers) {
+        var shutdownHandlers = handlers.stream().filter(IActionStepWithHandler::isAddShutdownHandler).toList();
+        return shutdownHandlers.isEmpty() ? null : FcliShutdownHooks.register("action with-step cleanup", ()->{
             System.out.println("\n");
-            shutdownHandlers.forEach(Runnable::run);
+            shutdownHandlers.forEach(IActionStepWithHandler::doAfter);
         });
-        if ( shutdownThread!=null ) { Runtime.getRuntime().addShutdownHook(shutdownThread); }
-        return shutdownThread;
     }
 }

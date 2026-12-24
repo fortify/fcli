@@ -74,7 +74,7 @@ class ActionRunFcliSpec extends FcliBaseSpec {
             result.stdout.findAll { it.contains("onFail=") }.size() == 1
     }
 
-    def "run.fcli env overrides only apply to the fcli command"() {
+    def "run.fcli and with env overrides apply to the expected steps"() {
         when:
             def result = Fcli.run("action run ${runFcliEnvParentActionPath} --progress=none --on-unsigned=ignore --on-invalid-version=ignore --child-action-path ${runFcliEnvChildActionPath}", [
                 FTEST_RUN_FCLI_ENV_SET: "fromProcess",
@@ -85,6 +85,9 @@ class ActionRunFcliSpec extends FcliBaseSpec {
                 "child=overridden,unset",
                 "onSuccess=fromProcess",
                 "forEach=fromProcess",
+                "withStep=fromWith,unset",
+                "child=fromWith,unset",
+                "withOnSuccess=fromWith",
                 "after=fromProcess,fromProcess"
             ])
     }

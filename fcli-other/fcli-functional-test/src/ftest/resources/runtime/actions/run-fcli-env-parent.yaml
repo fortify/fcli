@@ -5,7 +5,8 @@ usage:
   header: Ftest run.fcli env overrides
   description: |
     Verifies that run.fcli::env overrides apply to the fcli command, including nested actions,
-    but not to on.success or records.for-each steps, or to subsequent steps.
+    but not to on.success or records.for-each steps, or to subsequent steps. Also verifies that
+    with::env overrides apply to all steps in the do-block, but not to subsequent steps.
 
 cli.options:
   childActionPath:
@@ -32,5 +33,18 @@ steps:
           do:
             - out.write:
                 stdout: "forEach=${#env('FTEST_RUN_FCLI_ENV_SET')}\n"
+  - with:
+      env:
+        FTEST_RUN_FCLI_ENV_SET: fromWith
+        FTEST_RUN_FCLI_ENV_REMOVE: ""
+      do:
+        - out.write:
+            stdout: "withStep=${#env('FTEST_RUN_FCLI_ENV_SET')},${#ifBlank(#env('FTEST_RUN_FCLI_ENV_REMOVE'),'unset')}\n"
+        - run.fcli:
+            WITH_CHILD:
+              cmd: action run "${cli.childActionPath}" --progress none --on-unsigned ignore --on-invalid-version ignore
+              on.success:
+                - out.write:
+                    stdout: "withOnSuccess=${#env('FTEST_RUN_FCLI_ENV_SET')}\n"
   - out.write:
       stdout: "after=${#env('FTEST_RUN_FCLI_ENV_SET')},${#env('FTEST_RUN_FCLI_ENV_REMOVE')}\n"

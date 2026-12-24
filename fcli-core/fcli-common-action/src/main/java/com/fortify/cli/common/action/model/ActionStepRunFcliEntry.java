@@ -14,7 +14,6 @@ package com.fortify.cli.common.action.model;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.annotation.JsonClassDescription;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -94,7 +93,6 @@ import lombok.NoArgsConstructor;
         """,
         ActionStepRunFcliEntry.SAMPLE_SNIPPET_FOR_EACH})
 public final class ActionStepRunFcliEntry extends AbstractActionStepElement implements IMapKeyAware<String> {
-    private static final Pattern ENV_NAME_PATTERN = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]*$");
     @JsonIgnore private String key;
     
     public static final String SAMPLE_SNIPPET_FOR_EACH = """
@@ -171,8 +169,10 @@ public final class ActionStepRunFcliEntry extends AbstractActionStepElement impl
         
         Overrides apply to the fcli command itself, any fcli commands run by that command (like \
         commands run by a nested action), and any tools run by that command (like \
-        'fcli tool ... run'). They don't apply to the 'on.success', 'on.fail' or \
-        'records.for-each' steps of this 'run.fcli' entry.
+        'fcli tool ... run'). They intentionally don't apply to the 'on.success', 'on.fail' or \
+        'records.for-each' steps of this 'run.fcli' entry, nor to any subsequent steps, to avoid \
+        overrides unexpectedly affecting fcli commands run from those steps. Use a 'with' step \
+        with 'env' property to apply environment variable overrides to a broader set of steps.
         
         Overrides only apply to environment variables that fcli retrieves while running the \
         command, like option default values and action '#env(...)' expressions. Environment \
@@ -258,10 +258,7 @@ public final class ActionStepRunFcliEntry extends AbstractActionStepElement impl
      */
     public final void postLoad(Action action) {
         Action.checkNotNull("fcli cmd", cmd, this);
-        if ( env!=null ) {
-            env.keySet().forEach(name->Action.throwIf(name==null || !ENV_NAME_PATTERN.matcher(name).matches(), this,
-                    ()->String.format("Invalid environment variable name in run.fcli::env: %s", name)));
-        }
+        Action.checkEnvVarNames("run.fcli::env", env, this);
     }
     
     /**
