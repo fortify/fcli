@@ -156,6 +156,15 @@ class ActionFcliCommandResolverTest {
     }
 
     @Test
+    void optionalDefaultsAreOmittedIfNotSet() {
+        var cmd = resolve("${#fcli.cmd('x').optionDefaultIfSet('--a', null).optionDefaultIfSet('--b', cli.blank).optionDefaultIfSet('--c', 'v')}");
+        assertEquals(Map.of("--c", "v"), cmd.optionDefaults());
+        var e = assertThrows(Exception.class, () -> resolve("${#fcli.cmd('x').optionDefault('--a', null)}"));
+        var msg = ExceptionUtils.getThrowableList(e).stream().filter(t->t instanceof FcliSimpleException).findFirst().orElseThrow().getMessage();
+        assertTrue(msg.contains("optionDefaultIfSet"), msg);
+    }
+
+    @Test
     void storedBuildersCanBeReused() {
         ctx.getVars().set("base", new POJONode(ActionFcliCommandBuilder.forCmd("x").option("--a", "1")));
         assertEquals(List.of("x", "--a=1", "--b=2"), List.of(resolve("${base.option('--b', '2')}").args()));

@@ -268,7 +268,7 @@ public class ActionSpelFunctions {
     {
         return String.format("fcli %s action run \"%s\" %s",
                 moduleName,
-                ActionEnvCustomizationHelper.actionOrDefault(envPrefix, actionName),
+                ActionRunnerHelper.actionOrDefault(envPrefix, actionName),
                 extraOpts(envPrefix));
     }
 
@@ -300,7 +300,7 @@ public class ActionSpelFunctions {
             @SpelFunctionParam(name="moduleName", desc="the name of the module to check for built-in actions") String moduleName,
             @SpelFunctionParam(name="actionName", desc="the name of the action to check for availability") String actionName)
     {
-        var actionEnvValue = EnvHelper.env(ActionEnvCustomizationHelper.actionEnvName(envPrefix));
+        var actionEnvValue = EnvHelper.env(ActionRunnerHelper.actionEnvName(envPrefix));
         if (StringUtils.isBlank(actionEnvValue)) {
             if (StringUtils.isBlank(actionName)) {
                 return "No built-in action available";
@@ -336,8 +336,8 @@ public class ActionSpelFunctions {
                         .format("%s must be either blank, true, or false; current value: %s", doEnvName, doEnvValue));
             }
         }
-        var actionEnvValue = EnvHelper.env(ActionEnvCustomizationHelper.actionEnvName(envPrefix));
-        var extraOptsEnvValue = ActionEnvCustomizationHelper.extraOpts(envPrefix);
+        var actionEnvValue = EnvHelper.env(ActionRunnerHelper.actionEnvName(envPrefix));
+        var extraOptsEnvValue = ActionRunnerHelper.extraOpts(envPrefix);
         if (StringUtils.isNotBlank(actionEnvValue) || StringUtils.isNotBlank(extraOptsEnvValue)) {
             return null;
         }
@@ -368,7 +368,7 @@ public class ActionSpelFunctions {
                         .format("%s must be either blank, true, or false; current value: %s", doEnvName, doEnvValue));
             }
         }
-        var extraOptsEnvValue = ActionEnvCustomizationHelper.extraOpts(envPrefix);
+        var extraOptsEnvValue = ActionRunnerHelper.extraOpts(envPrefix);
         if (StringUtils.isNotBlank(extraOptsEnvValue)) {
             return null;
         }
@@ -457,7 +457,7 @@ public class ActionSpelFunctions {
     public static final String extraOpts(
         @SpelFunctionParam(name="envPrefix", desc="the environment variable prefix used to construct the full `EXTRA_OPTS` variable name") String envPrefix)
     {
-        return ActionEnvCustomizationHelper.extraOpts(envPrefix);
+        return ActionRunnerHelper.extraOpts(envPrefix);
     }
 
     @SpelFunction(cat=util, desc = """

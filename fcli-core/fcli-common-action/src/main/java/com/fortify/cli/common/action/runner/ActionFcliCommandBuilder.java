@@ -30,6 +30,9 @@ import com.fortify.cli.common.spel.fn.descriptor.annotation.SpelFunctionParam;
 import com.fortify.cli.common.spel.fn.descriptor.annotation.SpelFunctions;
 import com.fortify.cli.common.util.EnvHelper;
 
+import lombok.AccessLevel;
+import lombok.With;
+
 /**
  * Immutable builder for fcli commands to be run through {@code run.fcli} or {@code with.sessions},
  * created through {@code #fcli.cmd(...)} or {@code #fcli.action(...)}. Every builder method returns
@@ -41,7 +44,7 @@ import com.fortify.cli.common.util.EnvHelper;
  * {@link #paramsFromText(String)} is parsed as command-line text, so only action authors or
  * pipeline owners should provide such text.
  */
-@Reflectable @SpelFunctions
+@Reflectable @SpelFunctions @With(AccessLevel.PRIVATE)
 public record ActionFcliCommandBuilder(
         CmdType cmdType, String cmdText, String module, String action,
         String envPrefix, Boolean envCustomization, List<Arg> args)
@@ -88,10 +91,12 @@ public record ActionFcliCommandBuilder(
             `.optionDefault(...)` instead if users should be able to override the option value.
 
             The option name must be written by the action author, like `--rel`. The value may be any \
-            expression result, like a variable, environment variable or value from external data; \
-            `::var::` references, `@file` references, quotes and whitespace in the value are passed \
-            as-is. Arrays and lists are passed as a single comma-separated value. The step fails if \
-            the value is `null` or blank; use `.optionIfSet(...)` for optional values.
+            expression result, like a variable, environment variable or value from external data. The \
+            value is passed literally: `::var::` fcli variable references aren't resolved, `@file` \
+            references aren't expanded, and quotes and whitespace are passed as part of the value; use \
+            for example `#var('name').property` to pass an fcli variable property value. Arrays and \
+            lists are passed as a single comma-separated value. The step fails if the value is `null` \
+            or blank; use `.optionIfSet(...)` for optional values.
             """,
             returns="New command builder with the given option added")
     public ActionFcliCommandBuilder option(
@@ -104,7 +109,8 @@ public record ActionFcliCommandBuilder(
     @SpelFunction(cat=fcli, desc="""
             Like `.option(...)`, but omits the option if the value is `null` or blank, rather than \
             failing the step. Use this for optional values, like an action option that the user \
-            may or may not have specified.
+            may or may not have specified. Like for `.option(...)`, the value is passed literally, \
+            without resolving `::var::` references or expanding `@file` references.
             """,
             returns="New command builder with the given option added if the value is set")
     public ActionFcliCommandBuilder optionIfSet(
@@ -156,9 +162,10 @@ public record ActionFcliCommandBuilder(
             example, specifying `--release` in `<envPrefix>_EXTRA_OPTS` overrides `.optionDefault('--rel', ...)`. \
             The step fails if the command or action doesn't support the given option.
 
-            Allowed inputs are the same as for `.option(...)`; the step fails if the value is `null` \
-            or blank. Use `.optionDefaultsFromEnv(...)` for defaults taken from environment variables \
-            that may not be set.
+            Allowed inputs are the same as for `.option(...)`; the value is passed literally, without \
+            resolving `::var::` references or expanding `@file` references. The step fails if the value \
+            is `null` or blank; use `.optionDefaultIfSet(...)` for optional values, or \
+            `.optionDefaultsFromEnv(...)` for defaults taken from environment variables that may not be set.
             """,
             returns="New command builder with the given option default added")
     public ActionFcliCommandBuilder optionDefault(
@@ -169,9 +176,23 @@ public record ActionFcliCommandBuilder(
     }
 
     @SpelFunction(cat=fcli, desc="""
+            Like `.optionDefault(...)`, but omits the option default if the value is `null` or blank, \
+            rather than failing the step. Use this for optional values, like an action option that \
+            the user may or may not have specified.
+            """,
+            returns="New command builder with the given option default added if the value is set")
+    public ActionFcliCommandBuilder optionDefaultIfSet(
+            @SpelFunctionParam(name="name", desc="option name, like `--rel`") String name,
+            @SpelFunctionParam(name="value", desc="option value; option default is omitted if `null` or blank") Object value)
+    {
+        return withOption(ArgType.optionDefault, "optionDefaultIfSet", name, value, false);
+    }
+
+    @SpelFunction(cat=fcli, desc="""
             Adds the options from the given `cli.options` group of the current action, like \
-            `--name=value`, passing each value as a single, literal argument. Options with a `null` \
-            or blank value are omitted; array values are passed as a single comma-separated value.
+            `--name=value`, passing each value as a single, literal argument, without resolving \
+            `::var::` references or expanding `@file` references. Options with a `null` or blank \
+            value are omitted; array values are passed as a single comma-separated value.
             """,
             returns="New command builder with the given group added")
     public ActionFcliCommandBuilder optionsFromGroup(
@@ -185,7 +206,8 @@ public record ActionFcliCommandBuilder(
             Adds options with values taken from environment variables. The mapping lists options and \
             environment variable names, like `--url=FOD_URL --client-id=FOD_CLIENT_ID`; options for \
             which the environment variable isn't defined or blank are omitted. Each environment \
-            variable value is passed as a single, literal argument.
+            variable value is passed as a single, literal argument, without resolving `::var::` \
+            references or expanding `@file` references.
 
             The mapping must be written by the action author; values from external sources are \
             not allowed.
@@ -231,9 +253,10 @@ public record ActionFcliCommandBuilder(
             Adds the given positional parameter as a single, literal argument. Positional parameters \
             are passed after a `--` delimiter, so values starting with `-` can't be interpreted as \
             options; for `fcli tool * run` commands, positional parameters are passed to the tool. The \
-            value may be any expression result; `::var::` and `@file` references in the value aren't \
-            resolved; use `.paramVar(...)` to pass the value of an fcli variable. The step fails if the value is `null` or blank. Lists are rejected; use \
-            `.params(...)` instead.
+            value may be any expression result. The value is passed literally: `::var::` fcli variable \
+            references aren't resolved, `@file` references aren't expanded, and quotes and whitespace \
+            are passed as part of the value; use `.paramVar(...)` to pass the value of an fcli variable. \
+            The step fails if the value is `null` or blank. Lists are rejected; use `.params(...)` instead.
             """,
             returns="New command builder with the given parameter added")
     public ActionFcliCommandBuilder param(
@@ -322,7 +345,7 @@ public record ActionFcliCommandBuilder(
             @SpelFunctionParam(name="prefix", desc="environment variable prefix, like `SETUP`") String prefix)
     {
         if ( StringUtils.isBlank(prefix) ) { throw new FcliSimpleException("envPrefix(...) requires a non-blank prefix"); }
-        return new ActionFcliCommandBuilder(cmdType, cmdText, module, action, prefix, true, args);
+        return withEnvPrefix(prefix).withEnvCustomization(true);
     }
 
     @SpelFunction(cat=fcli, desc="""
@@ -333,7 +356,7 @@ public record ActionFcliCommandBuilder(
     public ActionFcliCommandBuilder envCustomization(
             @SpelFunctionParam(name="enabled", desc="whether to enable environment customization") boolean enabled)
     {
-        return new ActionFcliCommandBuilder(cmdType, cmdText, module, action, envPrefix, enabled, args);
+        return withEnvCustomization(enabled);
     }
 
     @Override
@@ -355,7 +378,10 @@ public record ActionFcliCommandBuilder(
     }
 
     private FcliSimpleException missingValue(String methodName, String name) {
-        var hint = "option".equals(methodName) ? "; use .optionIfSet(...) if this option is optional" : "";
+        var hint = switch ( methodName ) {
+            case "option", "optionDefault" -> String.format("; use .%sIfSet(...) if this option is optional", methodName);
+            default -> "";
+        };
         return new FcliSimpleException(String.format("%s: %s(%s) value may not be null or blank%s",
                 this, methodName, name==null ? "" : "'"+name+"', ...", hint));
     }
@@ -369,7 +395,7 @@ public record ActionFcliCommandBuilder(
     private ActionFcliCommandBuilder withArg(Arg arg) {
         var newArgs = new ArrayList<>(args);
         newArgs.add(arg);
-        return new ActionFcliCommandBuilder(cmdType, cmdText, module, action, envPrefix, envCustomization, newArgs);
+        return withArgs(newArgs);
     }
 
     /** Convert the given value to text; lists are converted to a comma-separated value */

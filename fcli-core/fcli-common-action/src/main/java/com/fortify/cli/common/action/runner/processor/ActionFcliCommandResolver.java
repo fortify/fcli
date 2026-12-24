@@ -22,12 +22,12 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.expression.common.LiteralExpression;
 
 import com.fasterxml.jackson.databind.node.POJONode;
-import com.fortify.cli.common.action.runner.ActionEnvCustomizationHelper;
 import com.fortify.cli.common.action.runner.ActionFcliCommandBuilder;
 import com.fortify.cli.common.action.runner.ActionFcliCommandBuilder.Arg;
 import com.fortify.cli.common.action.runner.ActionFcliCommandBuilder.ArgType;
 import com.fortify.cli.common.action.runner.ActionFcliCommandBuilder.CmdType;
 import com.fortify.cli.common.action.runner.ActionRunnerContextLocal;
+import com.fortify.cli.common.action.runner.ActionRunnerHelper;
 import com.fortify.cli.common.cli.util.FcliCommandExecutorFactory;
 import com.fortify.cli.common.cli.util.FcliCommandExecutorFactory.FcliCommandExecutorFactoryBuilder;
 import com.fortify.cli.common.exception.FcliSimpleException;
@@ -129,7 +129,7 @@ final class ActionFcliCommandResolver {
             throw new FcliSimpleException("Environment customization for '"+builder+"' requires envPrefix(...)");
         }
         var cmdWords = resolveCmdWords(builder, envCustomization ? envPrefix : null);
-        var extraOpts = envCustomization ? splitTrusted(ActionEnvCustomizationHelper.extraOpts(envPrefix)) : List.<String>of();
+        var extraOpts = envCustomization ? splitTrusted(ActionRunnerHelper.extraOpts(envPrefix)) : List.<String>of();
         checkFixedOptions(builder, envPrefix, extraOpts);
         var options = new ArrayList<String>();
         var params = new ArrayList<String>();
@@ -157,11 +157,11 @@ final class ActionFcliCommandResolver {
         if ( builder.cmdType()==CmdType.action ) {
             var action = envPrefix==null
                     ? builder.action()
-                    : ActionEnvCustomizationHelper.actionOrDefault(envPrefix, builder.action());
+                    : ActionRunnerHelper.actionOrDefault(envPrefix, builder.action());
             if ( StringUtils.isBlank(action) ) {
                 throw new FcliSimpleException(envPrefix==null
                         ? "#fcli.action(...) requires a non-blank action name"
-                        : String.format("No %s action specified; please specify %s", builder.module(), ActionEnvCustomizationHelper.actionEnvName(envPrefix)));
+                        : String.format("No %s action specified; please specify %s", builder.module(), ActionRunnerHelper.actionEnvName(envPrefix)));
             }
             var args = List.of(builder.module(), "action", "run", FcliCommandExecutorFactory.escapeAtFileReference(action));
             return new CmdWords(args, String.format("%s action run %s", builder.module(), action));
@@ -201,7 +201,7 @@ final class ActionFcliCommandResolver {
         ctx.getConfig().getAction().getCliOptions().forEach((name, option)->{
             if ( group.equals(option.getGroup()) ) {
                 var value = ctx.getParameterValues().get(name);
-                var text = value==null ? null : ActionFcliCommandBuilder.toText(value);
+                var text = ActionFcliCommandBuilder.toText(value);
                 if ( StringUtils.isNotBlank(text) ) { options.add("--"+name+"="+text); }
             }
         });

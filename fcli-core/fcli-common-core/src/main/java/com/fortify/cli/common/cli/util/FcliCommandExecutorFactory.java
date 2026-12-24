@@ -163,25 +163,26 @@ public final class FcliCommandExecutorFactory {
             // If no leaf command can be found, parsing will report an appropriate error
             var leaf = findLeafCommand(args);
             if ( leaf==null ) { return args; }
-            var leafSpec = leaf.spec();
             // Options may be specified through aliases or argument files, so use parse results
             var leafParseResult = getLeafParseResult(parseArgs(args, true));
             var result = new ArrayList<>(Arrays.asList(args));
-            var unmatchedInsertIndex = leaf.cmdWordCount();
-            for ( var e : strictDefaultOptionsIfNotPresent.entrySet() ) {
-                var name = e.getKey();
-                var value = e.getValue();
-                if ( StringUtils.isBlank(value) ) { continue; }
-                var option = leafSpec.optionsMap().get(name);
-                if ( option!=null ) {
-                    if ( !hasMatchedOption(leafParseResult, name) ) { insertOption(result, name, value); }
-                } else if ( !leafSpec.unmatchedArgsBindings().isEmpty() ) {
-                    result.add(unmatchedInsertIndex++, name+"="+value);
-                } else {
-                    throw new FcliSimpleException(String.format("Command '%s' doesn't support option %s", leafSpec.qualifiedName(" "), name));
-                }
-            }
+            var unmatchedOptions = new ArrayList<String>();
+            strictDefaultOptionsIfNotPresent.forEach((name, value)->
+                addStrictDefaultOption(leaf.spec(), leafParseResult, result, unmatchedOptions, name, value));
+            // Insert directly after command name, so later occurrences override these defaults
+            result.addAll(leaf.cmdWordCount(), unmatchedOptions);
             return result.toArray(String[]::new);
+        }
+
+        private void addStrictDefaultOption(CommandSpec leafSpec, ParseResult leafParseResult, List<String> result, List<String> unmatchedOptions, String name, String value) {
+            if ( StringUtils.isBlank(value) ) { return; }
+            if ( leafSpec.optionsMap().containsKey(name) ) {
+                if ( !hasMatchedOption(leafParseResult, name) ) { insertOption(result, name, value); }
+            } else if ( !leafSpec.unmatchedArgsBindings().isEmpty() ) {
+                unmatchedOptions.add(name+"="+value);
+            } else {
+                throw new FcliSimpleException(String.format("Command '%s' doesn't support option %s", leafSpec.qualifiedName(" "), name));
+            }
         }
 
         private record LeafCommand(CommandSpec spec, int cmdWordCount) {}
@@ -291,8 +292,7 @@ public final class FcliCommandExecutorFactory {
                     LOG.debug("Executing '{}'", String.join(" ", args));
                 }
             }
-            var commandLine = createCommandLine();
-            return commandLine.execute(args);
+            return createCommandLine().execute(args);
         }
 
         private void configureParser(CommandSpec spec, boolean lenient, Map<ParserSpec, ParserSpec> originalSettings) {
@@ -317,8 +317,8 @@ public final class FcliCommandExecutorFactory {
         }
         
         private final void addOptionIfNotPresent(List<String> resolvedArgs, String optionName, String value) {
-            var option = StringUtils.isBlank(value) ? null : replicatedLeafCommandSpec.optionsMap().get(optionName);
-            if ( option!=null && !hasMatchedOption(leafParseResult, optionName) ) {
+            if ( StringUtils.isNotBlank(value) && replicatedLeafCommandSpec.optionsMap().containsKey(optionName)
+                    && !hasMatchedOption(leafParseResult, optionName) ) {
                 insertOption(resolvedArgs, optionName, value);
             }
         }
