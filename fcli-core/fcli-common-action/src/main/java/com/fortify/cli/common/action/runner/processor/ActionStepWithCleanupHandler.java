@@ -51,4 +51,9 @@ public class ActionStepWithCleanupHandler implements IActionStepWithHandler {
         // TOOD Make this configurable
         return true;
     }
+    
+    @Override
+    public final String getAfterDescription() {
+        return "action with-step cleanup steps";
+    }
 }

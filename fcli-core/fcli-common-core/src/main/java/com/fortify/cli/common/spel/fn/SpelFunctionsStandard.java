@@ -347,7 +347,7 @@ public class SpelFunctionsStandard {
         if (StringUtils.isBlank(name)) {
             throw new FcliSimpleException("Environment variable name passed to #env may not be null");
         }
-        var result = EnvHelper.env(name);
+        var result = EnvHelper.scopedEnv(name);
         // Return null in case of blank string
         return StringUtils.isBlank(result) ? null : result;
     }

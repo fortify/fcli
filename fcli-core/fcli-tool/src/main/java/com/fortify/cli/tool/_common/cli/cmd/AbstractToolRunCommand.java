@@ -30,6 +30,7 @@ import com.fortify.cli.common.exception.FcliBugException;
 import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.tool.definitions.helper.ToolDefinitionVersionDescriptor;
 import com.fortify.cli.common.tool.definitions.helper.ToolDefinitionsHelper;
+import com.fortify.cli.common.util.EnvHelper;
 import com.fortify.cli.tool._common.helper.Tool;
 import com.fortify.cli.tool._common.helper.ToolInstallationDescriptor;
 import com.fortify.cli.tool._common.helper.ToolInstallationsResolver;
@@ -112,7 +113,7 @@ public abstract class AbstractToolRunCommand extends AbstractRunnableCommand {
                 .redirectInput(ProcessBuilder.Redirect.INHERIT)
                 .redirectOutput(ProcessBuilder.Redirect.PIPE)
                 .redirectError(ProcessBuilder.Redirect.PIPE);
-        updateProcessBuilder(pb);
+        configureProcessEnvironment(pb);
         var process = pb.start();
         inheritIO(process.getInputStream(), System.out);
         inheritIO(process.getErrorStream(), System.err);
@@ -186,5 +187,15 @@ public abstract class AbstractToolRunCommand extends AbstractRunnableCommand {
         return null;
     }
     protected void updateProcessBuilder(ProcessBuilder pb) {};
+
+    /**
+     * Apply tool-specific process setup, followed by any scoped environment variable overrides
+     * (like those from action {@code run.fcli::env} or {@code with::env}), such that explicit
+     * overrides and unsets take precedence over environment variables set by the tool setup.
+     */
+    final void configureProcessEnvironment(ProcessBuilder pb) {
+        updateProcessBuilder(pb);
+        EnvHelper.applyEnvOverrides(pb.environment());
+    }
 
 }

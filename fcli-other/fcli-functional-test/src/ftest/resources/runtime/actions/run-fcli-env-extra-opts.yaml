@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=https://fortify.github.io/fcli/schemas/action/fcli-action-schema-dev-2.x.json
+
+author: ftest
+usage:
+  header: Ftest run.fcli env overrides for env customization
+  description: |
+    Verifies that run.fcli::env overrides are applied while resolving the command, such that
+    they can replace or unset <envPrefix>_EXTRA_OPTS, and that on.fail steps for resolution
+    failures don't see the overrides.
+
+steps:
+  - run.fcli:
+      REPLACED:
+        cmd: ${#fcli.cmd('util sample-data list').envPrefix('FTEST_ENV_OPTS').option('--query', 'id<1')}
+        env:
+          FTEST_ENV_OPTS_EXTRA_OPTS: '--output=expr=replaced={id}\n'
+      UNSET:
+        cmd: ${#fcli.cmd('util sample-data list').envPrefix('FTEST_ENV_OPTS').option('--query', 'id<1')}
+        env:
+          FTEST_ENV_OPTS_EXTRA_OPTS: ""
+      INVALID:
+        cmd: ${#fcli.cmd('util sample-data list').envPrefix('FTEST_ENV_OPTS').option('--query', 'id<1')}
+        env:
+          FTEST_ENV_OPTS_EXTRA_OPTS: '--query=id<2'
+          FTEST_ENV_OPTS_MARKER: overridden
+        on.fail:
+          - out.write:
+              stdout: "invalidOnFail=${#env('FTEST_ENV_OPTS_MARKER')}\n"

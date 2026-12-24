@@ -15,6 +15,10 @@ class ActionRunFcliSpec extends FcliBaseSpec {
     @Shared @TestResource("runtime/actions/run-fcli-legacy-cmd.yaml") String runFcliLegacyCmdActionPath
     @Shared @TestResource("runtime/actions/run-fcli-on-fail.yaml") String runFcliOnFailActionPath
     @Shared @TestResource("runtime/actions/run-fcli-on-fail-throw.yaml") String runFcliOnFailThrowActionPath
+    @Shared @TestResource("runtime/actions/run-fcli-env-parent.yaml") String runFcliEnvParentActionPath
+    @Shared @TestResource("runtime/actions/run-fcli-env-masking.yaml") String runFcliEnvMaskingActionPath
+    @Shared @TestResource("runtime/actions/run-fcli-env-child.yaml") String runFcliEnvChildActionPath
+    @Shared @TestResource("runtime/actions/run-fcli-env-extra-opts.yaml") String runFcliEnvExtraOptsActionPath
 
     def "run.fcli reuses parent action state"() {
         when:
@@ -70,6 +74,68 @@ class ActionRunFcliSpec extends FcliBaseSpec {
                 {it.expectSuccess(false)})
         then:
             result.stdout.findAll { it.contains("onFail=") }.size() == 1
+    }
+
+    def "run.fcli and with env overrides apply to the expected steps"() {
+        when:
+            def result = Fcli.run("action run ${runFcliEnvParentActionPath} --progress=none --on-unsigned=ignore --on-invalid-version=ignore --child-action-path ${runFcliEnvChildActionPath}", [
+                FTEST_RUN_FCLI_ENV_SET: "fromProcess",
+                FTEST_RUN_FCLI_ENV_REMOVE: "fromProcess"
+            ])
+        then:
+            result.stdout.containsAll([
+                "child=overridden,unset",
+                "onSuccess=fromProcess",
+                "forEach=fromProcess",
+                "withStep=fromWith,unset",
+                "child=fromWith,unset",
+                "withOnSuccess=fromWith",
+                "after=fromProcess,fromProcess"
+            ])
+    }
+
+    def "env override values are masked if configured in mask.env-vars"() {
+        when:
+            def result = Fcli.run("action run ${runFcliEnvMaskingActionPath} --progress=none --on-unsigned=ignore --on-invalid-version=ignore --child-action-path ${runFcliEnvChildActionPath}", [
+                FTEST_RUN_FCLI_ENV_SET: "FromProcess123",
+                FTEST_RUN_FCLI_ENV_REMOVE: "fromProcess"
+            ])
+        then:
+            verifyAll(result) {
+                stdout.any { it.contains("start=<REDACTED MASKED ENV (ENV_VAR)>") }
+                stdout.any { it.contains("with=<REDACTED MASKED ENV (ENV_VAR)>") }
+                stdout.any { it.contains("child=<REDACTED MASKED ENV (ENV_VAR)>,fromProcess") }
+                !(stdout + stderr).any { it.contains("FromProcess123") || it.contains("WithOverride456") || it.contains("RunFcliOverride789") }
+            }
+    }
+
+    def "env override values are masked in debug log file"() {
+        given:
+            def logFile = java.nio.file.Files.createTempFile("fcli-env-masking", ".log")
+        when:
+            def result = Fcli.run("action run ${runFcliEnvMaskingActionPath} --progress=none --on-unsigned=ignore --on-invalid-version=ignore --child-action-path ${runFcliEnvChildActionPath} --log-level=DEBUG --log-file=${logFile}", [
+                FTEST_RUN_FCLI_ENV_SET: "FromProcess123",
+                FTEST_RUN_FCLI_ENV_REMOVE: "fromProcess"
+            ])
+            def log = java.nio.file.Files.readString(logFile)
+        then:
+            log.contains("FTEST_RUN_FCLI_ENV_SET: <REDACTED>")
+            !log.contains("FromProcess123")
+            !log.contains("WithOverride456")
+            !log.contains("RunFcliOverride789")
+        cleanup:
+            java.nio.file.Files.deleteIfExists(logFile)
+    }
+
+    def "run.fcli env overrides apply to command env customization"() {
+        when:
+            def result = Fcli.run("action run ${runFcliEnvExtraOptsActionPath} --progress=none --on-unsigned=ignore --on-invalid-version=ignore", [
+                FTEST_ENV_OPTS_EXTRA_OPTS: "--output=expr=process={id}\\n",
+                FTEST_ENV_OPTS_MARKER: "fromProcess"
+            ])
+        then:
+            result.stdout.containsAll(["replaced=0", "invalidOnFail=fromProcess"])
+            !result.stdout.any { it.contains("process=") }
     }
 
     def "run.fcli runs on.fail steps if command can't be resolved"() {

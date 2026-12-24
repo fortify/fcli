@@ -42,7 +42,7 @@ All step instructions and their properties — evaluated **during** action execu
 `out.write::to`, `out.write::type`, `out.write::type-args`, `out.write::style`
 
 ### Other
-`with.session::login`, `with.session::logout`, `run.fcli::cmd`, `run.fcli::skip.if-reason`
+`with.session::login`, `with.session::logout`, `with::env` values, `run.fcli::cmd`, `run.fcli::env` values, `run.fcli::skip.if-reason`
 
 See action model classes in `com.fortify.cli.common.action.model` for the complete list.
 
@@ -121,7 +121,7 @@ For a complete, up-to-date function list:
 - CI: `ActionGitHubSpelFunctions`, `ActionGitLabSpelFunctions`, `ActionAdoSpelFunctions`, `ActionBitbucketSpelFunctions`
 
 ### Commonly used functions
-- `#fcli.cmd(cmd)` / `#fcli.action(module, action)` — immutable fcli command builders for `run.fcli::cmd` and `with.sessions` `login`/`logout`; `cmd` text is the command name only; chain `.option`, `.optionIfSet`, `.flag`/`.flags`, `.optionDefault`/`.optionDefaultIfSet`, `.optionsFromGroup`, `.param`/`.params`/`.paramVar`, `.optionsFromEnv`/`.optionDefaultsFromEnv`, `.paramsFromText` (trusted input only), `.envPrefix`, `.envCustomization`. Values are passed as single literal arguments.
+- `#fcli.cmd(cmd)` / `#fcli.action(module, action)` — immutable fcli command builders for `run.fcli::cmd` and `with.sessions` `login`/`logout`; `cmd` text is the command name only; chain `.option`, `.optionIfSet`, `.flag`/`.flags`, `.optionDefault`/`.optionDefaultIfSet`, `.optionsFromGroup`, `.param`/`.params`/`.paramVar`, `.optionsFromEnv`/`.optionDefaultsFromEnv`, `.paramsFromText` (trusted input only), `.envPrefix`, `.envCustomization`. Values are passed as single literal arguments. Use the `run.fcli::env` map to override (or, with null/blank values, unset) environment variables for a single command, including nested actions and tool subprocesses but excluding its `on.success`/`on.fail`/`records.for-each` steps; use `with::env` for overrides that apply to all steps in a `do` block.
 - `#ifBlank(value, default)` — returns default if value is blank
 - `#extraOpts(prefix)` — retrieves `<prefix>_EXTRA_OPTS` env var
 - `#env(name)` — environment variable

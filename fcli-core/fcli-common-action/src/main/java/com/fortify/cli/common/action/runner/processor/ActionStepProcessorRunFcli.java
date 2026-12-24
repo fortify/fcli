@@ -35,6 +35,7 @@ import com.fortify.cli.common.action.runner.FcliActionStepException;
 import com.fortify.cli.common.action.runner.processor.ActionFcliCommandResolver.ResolvedFcliCommand;
 import com.fortify.cli.common.cli.util.FcliCommandExecutorFactory;
 import com.fortify.cli.common.cli.util.FcliCommandExecutorFactory.FcliCommandExecutor;
+import com.fortify.cli.common.cli.util.FcliExecutionContextHolder;
 import com.fortify.cli.common.cli.util.StdioHelper;
 import com.fortify.cli.common.json.JsonHelper;
 import com.fortify.cli.common.util.OutputHelper.OutputType;
@@ -77,27 +78,45 @@ public class ActionStepProcessorRunFcli extends AbstractActionStepProcessorMapEn
     protected final void process(String name, ActionStepRunFcliEntry entry) {
         if ( isSkipped(entry) ) { return; }
         logStatus(entry, "START");
-        var cmd = resolveCmdOrHandleException(entry);
-        if ( cmd==null ) { return; }
-        ctx.getProgressWriter().writeProgress("Executing fcli %s", asSingleLineString(cmd.displayCmd()));
+        var envOverrides = resolveEnvOverridesOrHandleException(entry);
+        if ( envOverrides==null ) { return; }
+        // Created outside the override scope, as records.for-each steps run with the step's own env
         var recordConsumer = createFcliRecordConsumer(entry);
-        var cmdExecutor = createCmdExecutor(entry, cmd, recordConsumer);
-        if ( cmdExecutor!=null ) {
-            if ( recordConsumer!=null && !cmdExecutor.hasParseError() && !cmdExecutor.canCollectRecords() ) {
-                throw new FcliActionValidationException("Can't use records.for-each on fcli command: "+cmd.displayCmd());
-            }
-            cmdExecutor.execute();
+        var prepared = prepareOrHandleException(entry, envOverrides, recordConsumer);
+        if ( prepared==null ) { return; }
+        var cmd = prepared.cmd();
+        var cmdExecutor = prepared.cmdExecutor();
+        if ( recordConsumer!=null && !cmdExecutor.hasParseError() && !cmdExecutor.canCollectRecords() ) {
+            throw new FcliActionValidationException("Can't use records.for-each on fcli command: "+cmd.displayCmd());
+        }
+        cmdExecutor.execute();
+    }
+
+    private record PreparedFcliCommand(ResolvedFcliCommand cmd, FcliCommandExecutor cmdExecutor) {}
+
+    /**
+     * Resolve the command and create the executor with the entry's env overrides applied, such that
+     * command expressions, env customization (like {@code <envPrefix>_EXTRA_OPTS}) and option defaults
+     * see the overrides. Failures, like invalid EXTRA_OPTS, are handled like any other fcli command
+     * failure, but only after the override scope has been closed, so on.fail steps don't see overrides.
+     */
+    private PreparedFcliCommand prepareOrHandleException(ActionStepRunFcliEntry entry,
+            Map<String, String> envOverrides, FcliRecordConsumer recordConsumer) {
+        try ( var scope = envOverrides.isEmpty() ? null : FcliExecutionContextHolder.current().addEnvOverrides(envOverrides) ) {
+            var envCustomizationDefault = ctx.getConfig().getAction().getConfig().getRunFcliEnvCustomizationDefault();
+            var cmd = new ActionFcliCommandResolver(ctx).resolve(entry.getCmd(), entry.getKey(), Boolean.TRUE.equals(envCustomizationDefault));
+            ctx.getProgressWriter().writeProgress("Executing fcli %s", asSingleLineString(cmd.displayCmd()));
+            return new PreparedFcliCommand(cmd, createCmdExecutor(entry, cmd, envOverrides, recordConsumer));
+        } catch ( Exception e ) {
+            onFcliException(entry, e);
+            return null;
         }
     }
 
-    /**
-     * Resolve the command for the given entry; resolution errors, like invalid
-     * EXTRA_OPTS, are handled like any other fcli command failure.
-     */
-    private ResolvedFcliCommand resolveCmdOrHandleException(ActionStepRunFcliEntry entry) {
+    /** Evaluate the env overrides for the given entry; errors are handled like any other fcli command failure. */
+    private Map<String, String> resolveEnvOverridesOrHandleException(ActionStepRunFcliEntry entry) {
         try {
-            var envCustomizationDefault = ctx.getConfig().getAction().getConfig().getRunFcliEnvCustomizationDefault();
-            return new ActionFcliCommandResolver(ctx).resolve(entry.getCmd(), entry.getKey(), Boolean.TRUE.equals(envCustomizationDefault));
+            return evaluateEnvOverrides(entry.getEnv());
         } catch ( Exception e ) {
             onFcliException(entry, e);
             return null;
@@ -105,27 +124,23 @@ public class ActionStepProcessorRunFcli extends AbstractActionStepProcessorMapEn
     }
 
     private FcliCommandExecutor createCmdExecutor(
-            ActionStepRunFcliEntry entry, ResolvedFcliCommand cmd, FcliRecordConsumer recordConsumer) {
+            ActionStepRunFcliEntry entry, ResolvedFcliCommand cmd, Map<String, String> envOverrides, FcliRecordConsumer recordConsumer) {
         var stdoutOutputType = getOutputTypeOrDefault(entry.getStdoutOutputType(), recordConsumer==null ? OutputType.show : OutputType.suppress );
         var stderrOutputType = getOutputTypeOrDefault(entry.getStderrOutputType(), OutputType.show );
         var metadataHolder = new AtomicReference<ObjectNode>();
-        try {
-            return cmd.configure(FcliCommandExecutorFactory.builder())
-                    .progressOptionValueIfNotPresent(ctx.getConfig().getProgressWriter().type())
-                    .defaultOptionsIfNotPresent(ctx.getConfig().getDefaultFcliRunOptions())
-                    .stdoutOutputType(stdoutOutputType)
-                    .stderrOutputType(stderrOutputType)
-                    .onResult(r->onFcliResult(entry, recordConsumer, metadataHolder, r))
-                    .onSuccess(r->onFcliSuccess(entry))
-                    .onException(e->onFcliException(entry, e))
-                    .onFail(r->onFcliFail(entry, cmd, recordConsumer, r))
-                    .recordConsumer(recordConsumer)
-                    .metadataConsumer(metadataHolder::set)
-                    .build().create();
-        } catch ( Exception e ) {
-            onFcliException(entry, e);
-            return null;
-        }
+        return cmd.configure(FcliCommandExecutorFactory.builder())
+                .progressOptionValueIfNotPresent(ctx.getConfig().getProgressWriter().type())
+                .defaultOptionsIfNotPresent(ctx.getConfig().getDefaultFcliRunOptions())
+                .envOverrides(envOverrides)
+                .stdoutOutputType(stdoutOutputType)
+                .stderrOutputType(stderrOutputType)
+                .onResult(r->onFcliResult(entry, recordConsumer, metadataHolder, r))
+                .onSuccess(r->onFcliSuccess(entry))
+                .onException(e->onFcliException(entry, e))
+                .onFail(r->onFcliFail(entry, cmd, recordConsumer, r))
+                .recordConsumer(recordConsumer)
+                .metadataConsumer(metadataHolder::set)
+                .build().create();
     }
 
     private final boolean isSkipped(ActionStepRunFcliEntry entry) {
@@ -276,6 +291,11 @@ public class ActionStepProcessorRunFcli extends AbstractActionStepProcessorMapEn
         return outputType!=null ? outputType : _default;
     }
 
+    private static Map<String, String> currentEnvOverrides() {
+        var execCtx = FcliExecutionContextHolder.tryCurrentContext();
+        return execCtx==null ? Map.of() : execCtx.getEnvOverrides();
+    }
+
     private final FcliRecordConsumer createFcliRecordConsumer(ActionStepRunFcliEntry fcli) {
         var forEachRecord = fcli.getForEachRecord();
         var collectRecords = fcli.isCollectRecords();
@@ -288,6 +308,8 @@ public class ActionStepProcessorRunFcli extends AbstractActionStepProcessorMapEn
     private class FcliRecordConsumer implements Consumer<ObjectNode> {
         private final ActionStepFcliForEachDescriptor fcliForEach;
         private final boolean collectRecords;
+        // Env overrides of the action step, to be restored while running records.for-each steps
+        private final Map<String, String> stepEnvOverrides = currentEnvOverrides();
         @Getter(lazy=true) private final ArrayNode records = JsonHelper.getObjectMapper().createArrayNode();
         private boolean continueDoSteps = true;
         
@@ -302,7 +324,9 @@ public class ActionStepProcessorRunFcli extends AbstractActionStepProcessorMapEn
                 // to the fcli command itself, and not to any processing done for each record. As this
                 // method is called from within the context of FcliCommandExecutor, we need to temporarily
                 // restore stdout/stderr in order to allow any processing steps to write to stdout/stderr.
-                try (var x = new TempRestoreOutput()) {
+                // Similarly, run.fcli::env overrides should only apply to the fcli command itself.
+                var execCtx = FcliExecutionContextHolder.tryCurrentContext();
+                try (var x = new TempRestoreOutput(); var y = execCtx==null ? null : execCtx.setEnvOverrides(stepEnvOverrides)) {
                     continueDoSteps = processForEachStepNode(fcliForEach, record);
                 }
             }

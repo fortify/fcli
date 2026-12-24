@@ -34,7 +34,7 @@ Before implementing common operations, check if a utility exists:
 
 | Operation | Check class | Key methods |
 |-----------|-------------|-------------|
-| Environment variables | `EnvHelper` | `env()`, `envOrDefault()`, `requiredEnv()` — use instead of `System.getenv()` |
+| Environment variables | `EnvHelper` | `env()`, `envOrDefault()`, `requiredEnv()` — use instead of `System.getenv()`; `scopedEnv()`/`scopedEnvOrDefault()` for opt-in lookups that honor scoped overrides |
 | Fcli data dirs/files | `FcliDataHelper` | `getFcliHomePath()`, `saveFile()`, `saveSecuredFile()` |
 | Build metadata | `FcliBuildProperties` | `INSTANCE.getFcliVersion()`, `getFcliActionSchemaVersion()` |
 | Semantic versions | `SemVer` | `compareTo()`, `isCompatibleWith()` |
@@ -59,3 +59,5 @@ Also check `com.fortify.cli.common.cli.util` for execution context classes:
 - `FcliExecutionContext` / `FcliExecutionContextHolder` — per-invocation context
 - `FcliIsolationScope` — auth/session boundary isolation
 - `FcliActionState` — mutable `global.*` action variables
+- `FcliShutdownHooks` — register shutdown actions (never call `Runtime.addShutdownHook` directly); actions run once, in reverse registration order, with the registering execution context and env overrides
+- `EnvHelper` (in `common.util`) — use instead of `System.getenv`. `env(name)` ignores scoped env overrides from `run.fcli::env`/`with::env`; use it for process-wide settings (data/state dirs, trust store, proxy, CI detection). Use `scopedEnv(name)` only for command/action lookups that should honor scoped overrides (option defaults, action env functions/customization)

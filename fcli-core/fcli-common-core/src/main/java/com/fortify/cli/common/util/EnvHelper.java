@@ -12,15 +12,20 @@
  */
 package com.fortify.cli.common.util;
 
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.Supplier;
 
 import org.apache.commons.lang3.StringUtils;
 
+import com.fortify.cli.common.cli.util.FcliExecutionContextHolder;
 import com.fortify.cli.common.exception.FcliBugException;
 import com.fortify.cli.common.exception.FcliSimpleException;
 
 public final class EnvHelper {
     private static final String PFX = "FCLI";
+    // Windows environment variable names are case-insensitive
+    private static final boolean CASE_INSENSITIVE_PROCESS_ENV = PlatformHelper.isWindows();
     private EnvHelper() {}
     
     public static final String getUserHome() {
@@ -84,10 +89,84 @@ public final class EnvHelper {
      * This method allows environment variables to be overridden through
      * system properties named 'fcli.env.VAR_NAME', which is mainly 
      * useful for unit/functional testing, but may also be useful for
-     * other purposes.
+     * other purposes. This method intentionally ignores the scoped
+     * environment variable overrides of the current execution context;
+     * see {@link #scopedEnv(String)}.
      */
     public static final String env(String name) {
         return System.getProperty(envSystemPropertyName(name), System.getenv(name));
+    }
+
+    /**
+     * Get the value of the environment variable with the given name, taking into account the
+     * scoped environment variable overrides of the current execution context, as defined through
+     * {@code run.fcli::env} or {@code with::env}, before falling back to {@link #env(String)}.
+     * This method should only be used for configuring the fcli commands, actions and tools being
+     * run, like option default values, action {@code #env(...)} expressions, and action env
+     * customization like {@code <envPrefix>_EXTRA_OPTS}. Process-wide fcli configuration and state
+     * (like data directories, trust store or proxy settings) must use {@link #env(String)}, as
+     * such settings may be cached for the remainder of the fcli invocation.
+     */
+    public static final String scopedEnv(String name) {
+        var overrides = currentEnvOverrides();
+        if ( overrides.containsKey(name) ) { return overrides.get(name); }
+        return env(name);
+    }
+
+    /**
+     * Like {@link #scopedEnv(String)}, but falling back to the process environment only, ignoring
+     * {@code fcli.env.*} system properties. Used where fcli has always read the process environment
+     * directly, like {@code env:} option value sources.
+     */
+    public static final String scopedProcessEnv(String name) {
+        var overrides = currentEnvOverrides();
+        if ( overrides.containsKey(name) ) { return overrides.get(name); }
+        return System.getenv(name);
+    }
+
+    /** Like {@link #envOrDefault(String, String)}, but using {@link #scopedEnv(String)}. */
+    public static final String scopedEnvOrDefault(String name, String defaultValue) {
+        var value = scopedEnv(name);
+        return StringUtils.isNotBlank(value) ? value : defaultValue;
+    }
+
+    /**
+     * Apply the environment variable overrides of the current execution context to the given
+     * subprocess environment, removing any environment variables that have been overridden
+     * with a {@code null} value.
+     */
+    public static final void applyEnvOverrides(Map<String, String> processEnv) {
+        applyEnvOverrides(processEnv, currentEnvOverrides(), CASE_INSENSITIVE_PROCESS_ENV);
+    }
+
+    static final void applyEnvOverrides(Map<String, String> processEnv, Map<String, String> overrides, boolean caseInsensitive) {
+        overrides.forEach((name, value)->{
+            // Windows matches env var names case-insensitively, but the subprocess environment map
+            // is case-sensitive, so remove all case variants, like 'Path' when overriding 'PATH'.
+            // Other platforms are case-sensitive, so for example 'http_proxy' and 'HTTP_PROXY'
+            // are distinct variables, and we use the exact name as specified in the override.
+            if ( caseInsensitive ) {
+                processEnv.keySet().removeIf(name::equalsIgnoreCase);
+            } else {
+                processEnv.remove(name);
+            }
+            if ( value!=null ) { processEnv.put(name, value); }
+        });
+    }
+
+    /**
+     * Create a new, empty map for holding environment variable overrides. As fcli only uses
+     * upper-case environment variable names, override names are matched case-insensitively
+     * on all platforms; the original case is preserved when applying overrides to subprocess
+     * environments.
+     */
+    public static final Map<String, String> newEnvVarMap() {
+        return new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    }
+
+    private static final Map<String, String> currentEnvOverrides() {
+        var ctx = FcliExecutionContextHolder.tryCurrentContext();
+        return ctx==null ? Map.of() : ctx.getEnvOverrides();
     }
 
     /** 

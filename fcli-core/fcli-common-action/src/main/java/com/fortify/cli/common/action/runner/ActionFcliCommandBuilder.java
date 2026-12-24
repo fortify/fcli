@@ -243,7 +243,7 @@ public record ActionFcliCommandBuilder(
                 if ( parts.length!=2 || StringUtils.isBlank(parts[1]) ) {
                     throw new FcliSimpleException(String.format("Invalid %s(...) entry, expected --option=ENV_NAME: %s", methodName, elt));
                 }
-                result = result.withOption(type, methodName, parts[0], EnvHelper.env(parts[1]), false);
+                result = result.withOption(type, methodName, parts[0], EnvHelper.scopedEnv(parts[1]), false);
             }
         }
         return result;

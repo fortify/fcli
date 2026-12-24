@@ -15,6 +15,8 @@ package com.fortify.cli.common.cli.util;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.Collections;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -22,8 +24,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import com.fortify.cli.common.crypto.helper.EncryptionHelper;
 import com.fortify.cli.common.log.LogMaskContext;
 import com.fortify.cli.common.rest.unirest.UnirestContext;
+import com.fortify.cli.common.util.EnvHelper;
 
+import lombok.AccessLevel;
 import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Per-invocation execution frame holding the three components of execution state:
@@ -59,6 +64,11 @@ import lombok.Getter;
  *       auth/session boundary. See {@link FcliIsolationScope} for details.
  * </ul>
  *
+ * <p>The context also holds environment variable overrides that apply to the command that is
+ * currently being executed within this frame, like overrides defined through {@code run.fcli::env}.
+ * These overrides are consulted by {@link com.fortify.cli.common.util.EnvHelper#scopedEnv(String)} and
+ * passed to tool subprocesses, and are copied to child frames created through {@link #createChild()}.</p>
+ *
  * <p>The preferred way to manage context lifetime is through
  * {@link FcliExecutionContextHolder#push} / {@link FcliExecutionContextHolder#pushNew},
  * which return a {@link FcliExecutionContextHolder.ContextFrame} that can be used with
@@ -70,10 +80,10 @@ public final class FcliExecutionContext implements AutoCloseable {
     @Getter private final FcliActionState actionState;
     @Getter private final LogMaskContext logMaskContext;
     @Getter private final UnirestContext unirestContext = new UnirestContext();
-    // Encryption helper used for encrypt/decrypt in this execution. Default to global DEFAULT.
-    private volatile EncryptionHelper encryptionHelper = EncryptionHelper.DEFAULT;
-    // Set of absolute file paths that were saved using ephemeral encryption during this execution
-    private final Set<Path> ephemeralEncryptedFiles = ConcurrentHashMap.newKeySet();
+    // Ephemeral encryption state; shared with children created through createCleanupChild()
+    private final EncryptionState encryptionState;
+    // Environment variable overrides; a null value indicates that the environment variable is removed
+    private volatile Map<String, String> envOverrides = Map.of();
 
     public FcliExecutionContext() {
         this(new FcliIsolationScope(), new FcliActionState(), new LogMaskContext());
@@ -84,9 +94,14 @@ public final class FcliExecutionContext implements AutoCloseable {
     }
 
     public FcliExecutionContext(FcliIsolationScope isolationScope, FcliActionState actionState, LogMaskContext logMaskContext) {
+        this(isolationScope, actionState, logMaskContext, new EncryptionState());
+    }
+
+    private FcliExecutionContext(FcliIsolationScope isolationScope, FcliActionState actionState, LogMaskContext logMaskContext, EncryptionState encryptionState) {
         this.isolationScope = Objects.requireNonNull(isolationScope, "isolationScope");
         this.actionState = Objects.requireNonNull(actionState, "actionState");
         this.logMaskContext = Objects.requireNonNull(logMaskContext, "logMaskContext");
+        this.encryptionState = encryptionState;
     }
 
     /**
@@ -96,9 +111,83 @@ public final class FcliExecutionContext implements AutoCloseable {
      * <p>Used when the child must share the same auth/session boundary as its parent
      * (e.g. worker threads in {@code MCPJobManager} and {@code AsyncJobManager}) but
      * must not see or mutate the parent's {@code global.*} action variables.</p>
+     *
+     * <p>The child copies the env overrides that are active when this method is called.
+     * Callers that create the child later on another thread should capture
+     * {@link #getEnvOverrides()} when submitting the work, and apply them to the child
+     * through {@link #setEnvOverrides(Map)}.</p>
      */
     public FcliExecutionContext createChild() {
-        return new FcliExecutionContext(isolationScope, new FcliActionState(), logMaskContext);
+        return createChild(new EncryptionState());
+    }
+
+    /**
+     * Like {@link #createChild()}, but the child also shares this context's {@link FcliActionState}
+     * and ephemeral encryption state, so cleanup sees the same {@code global.*} action variables
+     * as normal processing, and can read and update data (like session descriptors) that was saved
+     * using ephemeral encryption within this context. The child still has its own
+     * {@link UnirestContext}. Used for cleanup on behalf of this context, like session logout from
+     * shutdown hooks.
+     */
+    public FcliExecutionContext createCleanupChild() {
+        return createChild(actionState, encryptionState);
+    }
+
+    private FcliExecutionContext createChild(EncryptionState childEncryptionState) {
+        return createChild(new FcliActionState(), childEncryptionState);
+    }
+
+    private FcliExecutionContext createChild(FcliActionState childActionState, EncryptionState childEncryptionState) {
+        var child = new FcliExecutionContext(isolationScope, childActionState, logMaskContext, childEncryptionState);
+        child.envOverrides = envOverrides;
+        return child;
+    }
+
+    /**
+     * Return the current environment variable overrides. Keys are environment variable names; a
+     * {@code null} value indicates that the environment variable should be treated as not set.
+     */
+    public Map<String, String> getEnvOverrides() {
+        return envOverrides;
+    }
+
+    /**
+     * Add the given environment variable overrides on top of the current overrides, until the
+     * returned scope is closed. A {@code null} value indicates that the environment variable
+     * should be treated as not set. Scopes must be closed in reverse order of creation.
+     */
+    public EnvOverridesScope addEnvOverrides(Map<String, String> overrides) {
+        if ( overrides==null || overrides.isEmpty() ) { return setEnvOverrides(envOverrides); }
+        var merged = EnvHelper.newEnvVarMap();
+        merged.putAll(envOverrides);
+        // Remove before putting, as the case-insensitive map would otherwise retain the outer
+        // override's name spelling, which is the name applied to subprocess environments
+        overrides.forEach((name, value)->{ merged.remove(name); merged.put(name, value); });
+        return setEnvOverrides(merged);
+    }
+
+    /**
+     * Replace the current environment variable overrides with the given overrides, until the
+     * returned scope is closed. Scopes must be closed in reverse order of creation.
+     */
+    public EnvOverridesScope setEnvOverrides(Map<String, String> overrides) {
+        var scope = new EnvOverridesScope(this, envOverrides);
+        if ( overrides==null || overrides.isEmpty() ) {
+            envOverrides = Map.of();
+        } else {
+            var copy = EnvHelper.newEnvVarMap();
+            copy.putAll(overrides);
+            envOverrides = Collections.unmodifiableMap(copy);
+        }
+        return scope;
+    }
+
+    /** Restores the previous environment variable overrides when closed. */
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
+    public static final class EnvOverridesScope implements AutoCloseable {
+        private final FcliExecutionContext context;
+        private final Map<String, String> previous;
+        @Override public void close() { context.envOverrides = previous; }
     }
 
     /**
@@ -131,22 +220,23 @@ public final class FcliExecutionContext implements AutoCloseable {
      * @return true if ephemeral encryption is enabled (either already or newly)
      */
     public boolean enableEphemeralEncryption() {
-        if ( encryptionHelper!=EncryptionHelper.DEFAULT ) { return true; }
-        synchronized(this) {
-            if ( encryptionHelper!=EncryptionHelper.DEFAULT ) { return true; }
+        var state = encryptionState;
+        if ( state.helper!=EncryptionHelper.DEFAULT ) { return true; }
+        synchronized(state) {
+            if ( state.helper!=EncryptionHelper.DEFAULT ) { return true; }
             var rnd = new byte[32];
             new SecureRandom().nextBytes(rnd);
             String pwd = Base64.getUrlEncoder().withoutPadding().encodeToString(rnd);
-            encryptionHelper = new EncryptionHelper(pwd);
+            state.helper = new EncryptionHelper(pwd);
         }
         return true;
     }
 
-    public boolean isEphemeralEncryptionEnabled() { return encryptionHelper!=EncryptionHelper.DEFAULT; }
-    public EncryptionHelper getEncryptionHelper() { return encryptionHelper; }
+    public boolean isEphemeralEncryptionEnabled() { return encryptionState.helper!=EncryptionHelper.DEFAULT; }
+    public EncryptionHelper getEncryptionHelper() { return encryptionState.helper; }
 
-    public void registerEphemeralEncryptedFile(Path absolutePath) { if ( absolutePath!=null ) { ephemeralEncryptedFiles.add(absolutePath); } }
-    public boolean isEphemeralEncryptedFile(Path absolutePath) { return absolutePath!=null && ephemeralEncryptedFiles.contains(absolutePath); }
+    public void registerEphemeralEncryptedFile(Path absolutePath) { if ( absolutePath!=null ) { encryptionState.files.add(absolutePath); } }
+    public boolean isEphemeralEncryptedFile(Path absolutePath) { return absolutePath!=null && encryptionState.files.contains(absolutePath); }
 
     /**
      * Save encrypted contents to the given absolute path using the appropriate EncryptionHelper for this context.
@@ -154,7 +244,7 @@ public final class FcliExecutionContext implements AutoCloseable {
      */
     public void saveEncrypted(Path absolutePath, String plainContents) {
         // Use the context's configured helper (either DEFAULT or ephemeral instance)
-        encryptionHelper.save(plainContents, absolutePath);
+        getEncryptionHelper().save(plainContents, absolutePath);
         if ( isEphemeralEncryptionEnabled() ) { registerEphemeralEncryptedFile(absolutePath); }
     }
 
@@ -165,5 +255,13 @@ public final class FcliExecutionContext implements AutoCloseable {
         if ( absolutePath==null ) { return null; }
         var helper = isEphemeralEncryptedFile(absolutePath) ? getEncryptionHelper() : EncryptionHelper.DEFAULT;
         return helper.read(absolutePath);
+    }
+
+    /** Ephemeral encryption helper and the files that were saved using it. */
+    private static final class EncryptionState {
+        // Encryption helper used for encrypt/decrypt in this execution. Default to global DEFAULT.
+        private volatile EncryptionHelper helper = EncryptionHelper.DEFAULT;
+        // Set of absolute file paths that were saved using ephemeral encryption during this execution
+        private final Set<Path> files = ConcurrentHashMap.newKeySet();
     }
 }

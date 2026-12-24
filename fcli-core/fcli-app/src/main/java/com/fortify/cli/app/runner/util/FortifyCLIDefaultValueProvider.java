@@ -49,7 +49,7 @@ public final class FortifyCLIDefaultValueProvider implements IDefaultValueProvid
     private String resolve(CommandSpec command, String suffix) {
         if ( command!=null && suffix!=null ) {
             var envVarName = getEnvVarName(command, suffix);
-            String value = EnvHelper.env(envVarName);
+            String value = EnvHelper.scopedEnv(envVarName);
             if ( StringUtils.isNotBlank(value) ) { return value; }
             return resolve(command.parent(), suffix);
         }
