@@ -38,11 +38,12 @@ import org.slf4j.LoggerFactory;
 
 import com.fortify.cli.common.log.LogMaskHelper;
 import com.fortify.cli.common.log.LogMaskLevel;
-import com.fortify.cli.common.log.LogMessageType;
 import com.fortify.cli.common.log.LogSensitivityLevel;
+import com.fortify.cli.common.log.MaskingLogMessageConverter;
 import com.fortify.cli.common.util.EnvHelper;
 
 import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.PatternLayout;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.AppenderBase;
 
@@ -298,21 +299,27 @@ public class FcliShutdownHooksTest {
         var secret = "shutdownFailureSecret97531";
         var logOutput = Collections.synchronizedList(new ArrayList<String>());
         var consoleOutput = Collections.synchronizedList(new ArrayList<String>());
-        // Like the fcli log file and console appenders, apply masking while appending
+        var logger = (ch.qos.logback.classic.Logger)LoggerFactory.getLogger(FcliShutdownHooks.class);
+        // Same pattern as the fcli log file appender (FortifyCLIDynamicInitializer), which appends throwables unmasked
+        var fileLayout = new PatternLayout();
+        fileLayout.setContext(logger.getLoggerContext());
+        fileLayout.getInstanceConverterMap().put(MaskingLogMessageConverter.conversionWord, MaskingLogMessageConverter::new);
+        fileLayout.setPattern("%-5level %logger{36} - %"+MaskingLogMessageConverter.conversionWord+"%n");
+        fileLayout.start();
+        // Like the fcli console appender, apply stdio masking to the formatted message
         var appender = new AppenderBase<ILoggingEvent>() {
             @Override protected void append(ILoggingEvent e) {
-                logOutput.add(LogMaskHelper.INSTANCE.mask(LogMessageType.getType(e), e.getFormattedMessage()));
+                logOutput.add(fileLayout.doLayout(e));
                 consoleOutput.add(LogMaskHelper.INSTANCE.maskStdio(e.getFormattedMessage()));
             }
         };
-        var logger = (ch.qos.logback.classic.Logger)LoggerFactory.getLogger(FcliShutdownHooks.class);
         var previousLevel = logger.getLevel();
         var maskLevelField = LogMaskHelper.class.getDeclaredField("logMaskLevel");
         maskLevelField.setAccessible(true);
         var previousMaskLevel = (LogMaskLevel)maskLevelField.get(LogMaskHelper.INSTANCE);
         try {
             LogMaskHelper.INSTANCE.setLogMaskLevel(LogMaskLevel.high);
-            logger.setLevel(Level.WARN);
+            logger.setLevel(Level.DEBUG);
             appender.start();
             logger.addAppender(appender);
             try ( var frame = FcliExecutionContextHolder.pushNew() ) {
@@ -331,6 +338,7 @@ public class FcliShutdownHooksTest {
             assertTrue(output.stream().anyMatch(m->m.contains("Logout failed for <REDACTED SECRET>")), output.toString());
             assertTrue(output.stream().noneMatch(m->m.contains(secret)), output.toString());
         }
+        assertTrue(logOutput.stream().anyMatch(m->m.contains("Shutdown action failure details")), logOutput.toString());
     }
 
     private static Runnable recorder(String name, List<String> events, List<FcliExecutionContext> contexts) {

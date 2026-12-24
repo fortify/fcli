@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -326,7 +327,10 @@ public final class FcliShutdownHooks {
                 runIfNotExpired(deadlineNanos);
             } catch ( Exception | LinkageError e ) {
                 LOG.warn("Failed to run shutdown action {}: {}", description, e.getMessage());
-                LOG.debug("Shutdown action failure details", e);
+                if ( LOG.isDebugEnabled() ) {
+                    // Render the stack trace as message text, as log masking doesn't apply to appended throwables
+                    LOG.debug("Shutdown action failure details:\n{}", ExceptionUtils.getStackTrace(e));
+                }
             }
         }
 

@@ -26,7 +26,6 @@ import java.util.zip.ZipFile;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.fortify.cli.common.cli.util.FcliShutdownHooks;
 import com.fortify.cli.common.exception.FcliBugException;
 import com.fortify.cli.common.exception.FcliTechnicalException;
 
@@ -34,17 +33,12 @@ public class FprExtractor implements Closeable, AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(FprExtractor.class);
     private final Path zipFilePath;
     private final Path extractedPath;
-    private FcliShutdownHooks.Registration shutdownRegistration;
+    private Thread shutdownHook;
 
     public FprExtractor(Path zipFilePath) throws IOException {
         this.zipFilePath = zipFilePath;
         this.extractedPath = Files.createTempDirectory(new File(System.getProperty("java.io.tmpdir")).toPath(), "fpr-extraction-");
-        try {
-            this.shutdownRegistration = FcliShutdownHooks.register("Delete extracted FPR contents", this::deleteExtractedPath);
-        } catch ( IllegalStateException e ) {
-            deleteExtractedPath();
-            throw e;
-        }
+        this.shutdownHook = registerShutdownHook(this);
         extract();
     }
 
@@ -54,15 +48,35 @@ public class FprExtractor implements Closeable, AutoCloseable {
 
     @Override
     public void close() {
-        if (shutdownRegistration!=null) {
-            shutdownRegistration.runAndUnregister(this::deleteExtractedPath);
+        if (shutdownHook!=null) {
+            FileUtil.deleteDirectoryRecursive(extractedPath.toFile());
+            unregisterShutdownHook(shutdownHook);
+            this.shutdownHook = null;
         }
-        this.shutdownRegistration = null;
     }
-
-    private void deleteExtractedPath() {
-        FileUtil.deleteDirectoryRecursive(extractedPath.toFile());
+    
+    private static final Thread registerShutdownHook(Closeable closeable) {
+        var shutdownHook = new Thread(() -> {
+            try {
+                closeable.close();
+            } catch (Exception e) {
+                LOG.warn("Failed to invoke close() method on shutdown: {}", e.getMessage());
+            }
+        });
+        Runtime.getRuntime().addShutdownHook(shutdownHook);
+        return shutdownHook;
     }
+    
+    private static final void unregisterShutdownHook(Thread shutdownHook) {
+        if (shutdownHook != null) {
+            try {
+                Runtime.getRuntime().removeShutdownHook(shutdownHook);
+            } catch (IllegalStateException ignored) {
+                // JVM is already shutting down
+            }
+        }
+    }
+    
 
     private void extract() throws IOException {
         LOG.debug("Starting extraction of zip file: {}", zipFilePath);
