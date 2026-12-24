@@ -1,0 +1,84 @@
+package com.fortify.cli.ftest.core
+
+import com.fortify.cli.ftest._common.Fcli
+import com.fortify.cli.ftest._common.spec.FcliBaseSpec
+import com.fortify.cli.ftest._common.spec.Prefix
+import com.fortify.cli.ftest._common.spec.TestResource
+
+import spock.lang.Shared
+
+@Prefix("core.action.run-fcli")
+class ActionRunFcliSpec extends FcliBaseSpec {
+    @Shared @TestResource("runtime/actions/run-fcli-shared-state-parent.yaml") String runFcliSharedStateParentActionPath
+    @Shared @TestResource("runtime/actions/run-fcli-shared-state-child.yaml") String runFcliSharedStateChildActionPath
+    @Shared @TestResource("runtime/actions/run-fcli-builder-cmd.yaml") String runFcliBuilderCmdActionPath
+    @Shared @TestResource("runtime/actions/run-fcli-legacy-cmd.yaml") String runFcliLegacyCmdActionPath
+    @Shared @TestResource("runtime/actions/run-fcli-on-fail.yaml") String runFcliOnFailActionPath
+    @Shared @TestResource("runtime/actions/run-fcli-on-fail-throw.yaml") String runFcliOnFailThrowActionPath
+
+    def "run.fcli reuses parent action state"() {
+        when:
+            def result = Fcli.run([
+                "action", "run", runFcliSharedStateParentActionPath,
+                "--progress=none",
+                "--on-unsigned=ignore",
+                "--on-invalid-version=ignore",
+                "--child-action-path", runFcliSharedStateChildActionPath
+            ])
+        then:
+            verifyAll(result.stdout) {
+                it.any { it.contains("before=red") }
+                it.any { it.contains("after=blue") }
+            }
+    }
+
+    def "run.fcli command builder passes option values as single unparsed argument"() {
+        given:
+            def value = "x\" --output=json --to-file=injected.txt \"y"
+        when:
+            def result = Fcli.run([
+                "action", "run", runFcliBuilderCmdActionPath,
+                "--progress=none",
+                "--on-unsigned=ignore",
+                "--on-invalid-version=ignore",
+                "--value", value
+            ])
+        then:
+            verifyAll(result.stdout) {
+                it.any { it.contains("exitCode=2") }
+                it.any { it.contains("cannot convert '"+value+"'") }
+            }
+            !new File("injected.txt").exists()
+    }
+
+    def "run.fcli still supports legacy command strings"() {
+        given:
+            def argsFile = File.createTempFile("ftest-legacy-cmd", ".txt")
+            argsFile.deleteOnExit()
+        when:
+            def result = Fcli.run("action run ${runFcliLegacyCmdActionPath} --progress=none --on-unsigned=ignore --on-invalid-version=ignore --args-file ${argsFile.absolutePath}", [
+                LEGACY_LIST_EXTRA_OPTS: "--output=expr=list={id}\\n"
+            ])
+        then:
+            result.stdout.containsAll(["var=2", "list=0", "list=1", "list=3", "file=1"])
+            !result.stdout.contains("list=2")
+    }
+
+    def "run.fcli runs throwing on.fail handler only once on argument parse errors"() {
+        when:
+            def result = Fcli.run("action run ${runFcliOnFailThrowActionPath} --progress=none --on-unsigned=ignore --on-invalid-version=ignore",
+                {it.expectSuccess(false)})
+        then:
+            result.stdout.findAll { it.contains("onFail=") }.size() == 1
+    }
+
+    def "run.fcli runs on.fail steps if command can't be resolved"() {
+        when:
+            def result = Fcli.run("action run ${runFcliOnFailActionPath} --progress=none --on-unsigned=ignore --on-invalid-version=ignore")
+        then:
+            verifyAll(result.stdout) {
+                it.any { it.contains("onFail=FAILED, true") }
+                it.any { it.contains("after=true") }
+            }
+    }
+}
