@@ -256,7 +256,7 @@ steps:
                 ${#fcli.action('ssc', global.ci.ssc_aviatorRemediationsAction)
                   .option('--source-dir', global.ci.sourceDir)
                   .option('--artifact-id', aviator.artifactId)
-                  .optionDefault('--progress', 'none')}
+                  .option('--progress', 'none')}
               skip.if-reason:
                 - ${#actionCmdSkipFromEnvReason('AVIATOR_REMEDIATIONS', true)} # Skip unless DO_AVIATOR_REMEDIATIONS==true or AVIATOR_REMEDIATIONS_ACTION/EXTRA_OPTS defined
                 - ${#actionCmdSkipNoActionReason('AVIATOR_REMEDIATIONS', 'ssc', global.ci.ssc_aviatorRemediationsAction)}
@@ -279,7 +279,7 @@ steps:
               cmd: >-
                 ${#fcli.action('ssc', 'check-policy')
                   .option('--av', global.ci.av)
-                  .optionDefault('--progress', 'none')}
+                  .option('--progress', 'none')}
               stdout: collect
               skip.if-reason:
                 - ${postScan.skipReason}                               # Skip if no scans were run
@@ -289,7 +289,7 @@ steps:
               cmd: >-
                 ${#fcli.action('ssc', 'appversion-summary')
                   .option('--av', global.ci.av)
-                  .optionDefault('--progress', 'none')}
+                  .option('--progress', 'none')}
               stdout: collect
               skip.if-reason:
                 - ${postScan.skipReason}                                      # Skip if no scans were run

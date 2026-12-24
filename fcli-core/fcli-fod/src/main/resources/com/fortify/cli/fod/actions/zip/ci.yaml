@@ -134,7 +134,7 @@ steps:
           ${#fcli.action('fod', global.ci.fod_aviatorRemediationsAction)
             .option('--rel', global.ci.rel)
             .option('--source-dir', global.ci.sourceDir)
-            .optionDefault('--progress', 'none')}
+            .option('--progress', 'none')}
         skip.if-reason:
           - ${#actionCmdSkipFromEnvReason('AVIATOR_REMEDIATIONS', true)} # Skip unless DO_AVIATOR_REMEDIATIONS==true or AVIATOR_REMEDIATIONS_ACTION/EXTRA_OPTS defined
           - ${#actionCmdSkipNoActionReason('AVIATOR_REMEDIATIONS', 'fod', global.ci.fod_aviatorRemediationsAction)}
@@ -146,7 +146,7 @@ steps:
         cmd: >-
           ${#fcli.action('fod', 'check-policy')
             .option('--rel', global.ci.rel)
-            .optionDefault('--progress', 'none')}
+            .option('--progress', 'none')}
         stdout: collect
         skip.if-reason:
           - ${#actionCmdSkipFromEnvReason('CHECK_POLICY', true)} # Skip unless DO_CHECK_POLICY==true or CHECK_POLICY_ACTION/EXTRA_OPTS defined
@@ -156,7 +156,7 @@ steps:
         cmd: >-
           ${#fcli.action('fod', 'release-summary')
             .option('--rel', global.ci.rel)
-            .optionDefault('--progress', 'none')}
+            .option('--progress', 'none')}
         stdout: collect
         skip.if-reason:
           - ${#actionCmdSkipFromEnvReason('RELEASE_SUMMARY', false)} # Skip if DO_RELEASE_SUMMARY==false
