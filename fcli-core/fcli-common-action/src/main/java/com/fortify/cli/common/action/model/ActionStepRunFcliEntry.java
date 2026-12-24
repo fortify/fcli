@@ -167,9 +167,12 @@ public final class ActionStepRunFcliEntry extends AbstractActionStepElement impl
         variable is treated as not set, for example to prevent a nested action from using a \
         default value taken from that environment variable.
         
-        Overrides apply to the fcli command itself, any fcli commands run by that command (like \
-        commands run by a nested action), and any tools run by that command (like \
-        'fcli tool ... run'). They intentionally don't apply to the 'on.success', 'on.fail' or \
+        The map values are evaluated first, without the overrides applied. The overrides then apply \
+        while evaluating the 'cmd' expression, including environment customization like \
+        '<envPrefix>_EXTRA_OPTS' (allowing such options to be replaced or suppressed), to the fcli \
+        command itself, any fcli commands run by that command (like commands run by a nested action), \
+        and any tools run by that command (like 'fcli tool ... run'); overrides take precedence over \
+        environment variables set by fcli for a specific tool. They intentionally don't apply to the 'on.success', 'on.fail' or \
         'records.for-each' steps of this 'run.fcli' entry, nor to any subsequent steps, to avoid \
         overrides unexpectedly affecting fcli commands run from those steps. Use a 'with' step \
         with 'env' property to apply environment variable overrides to a broader set of steps.
