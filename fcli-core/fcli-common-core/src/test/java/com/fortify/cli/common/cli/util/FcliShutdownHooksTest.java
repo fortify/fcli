@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -29,6 +30,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.slf4j.LoggerFactory;
 
 import com.fortify.cli.common.log.LogMaskHelper;
@@ -72,6 +74,29 @@ public class FcliShutdownHooksTest {
         });
         assertFalse(inner.tryClaim());
         assertFalse(outer.tryClaim());
+    }
+
+    @Test
+    void sharesEphemeralEncryptionButNotHttpConnectionsWithRegistrationContext(@TempDir Path tempDir) throws Exception {
+        var file = tempDir.resolve("session.json").toAbsolutePath();
+        var results = Collections.synchronizedList(new ArrayList<Object>());
+        FcliExecutionContext registrationContext;
+        try (var frame = FcliExecutionContextHolder.pushNew()) {
+            registrationContext = frame.context();
+            registrationContext.enableEphemeralEncryption();
+            registrationContext.saveEncrypted(file, "ephemeralSessionData");
+            FcliShutdownHooks.register("logout", ()->{
+                var ctx = FcliExecutionContextHolder.current();
+                results.add(ctx.readEncrypted(file));
+                results.add(ctx.getUnirestContext());
+            });
+        }
+        var thread = new Thread(()->FcliShutdownHooks.runAll(Duration.ofSeconds(5)));
+        thread.start();
+        thread.join();
+
+        assertEquals("ephemeralSessionData", results.get(0));
+        assertNotSame(registrationContext.getUnirestContext(), results.get(1));
     }
 
     @Test

@@ -182,7 +182,10 @@ public final class ActionStepRunFcliEntry extends AbstractActionStepElement impl
         Overrides only apply to environment variables that fcli retrieves while running the \
         command, like option default values and action '#env(...)' expressions. Environment \
         variables that are read when fcli starts, or that are read directly from the process \
-        environment (like proxy settings), can't be overridden.
+        environment (like proxy settings), can't be overridden. \
+        Overriding environment variables that control fcli's own configuration or state (like \
+        'FCLI_HOME', 'FCLI_CONFIG_DIR', 'FCLI_STATE_DIR' or 'FCLI_TRUSTSTORE*') isn't supported, \
+        as fcli may cache the resulting settings for the remainder of the fcli invocation.
         """)
     // Excluded from toString(), as values may be sensitive and haven't been registered for masking yet
     @ToString.Exclude

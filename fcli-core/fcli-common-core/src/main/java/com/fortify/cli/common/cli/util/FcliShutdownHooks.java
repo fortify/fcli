@@ -240,7 +240,7 @@ public final class FcliShutdownHooks {
                 if ( context==null ) {
                     runAndLogFailure(deadlineNanos);
                 } else {
-                    var childContext = context.createChild();
+                    var childContext = context.createCleanupChild();
                     try ( var frame = FcliExecutionContextHolder.push(childContext);
                           var env = childContext.setEnvOverrides(envOverrides) ) {
                         runAndLogFailure(deadlineNanos);

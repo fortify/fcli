@@ -80,10 +80,8 @@ public final class FcliExecutionContext implements AutoCloseable {
     @Getter private final FcliActionState actionState;
     @Getter private final LogMaskContext logMaskContext;
     @Getter private final UnirestContext unirestContext = new UnirestContext();
-    // Encryption helper used for encrypt/decrypt in this execution. Default to global DEFAULT.
-    private volatile EncryptionHelper encryptionHelper = EncryptionHelper.DEFAULT;
-    // Set of absolute file paths that were saved using ephemeral encryption during this execution
-    private final Set<Path> ephemeralEncryptedFiles = ConcurrentHashMap.newKeySet();
+    // Ephemeral encryption state; shared with children created through createCleanupChild()
+    private final EncryptionState encryptionState;
     // Environment variable overrides; a null value indicates that the environment variable is removed
     private volatile Map<String, String> envOverrides = Map.of();
 
@@ -96,9 +94,14 @@ public final class FcliExecutionContext implements AutoCloseable {
     }
 
     public FcliExecutionContext(FcliIsolationScope isolationScope, FcliActionState actionState, LogMaskContext logMaskContext) {
+        this(isolationScope, actionState, logMaskContext, new EncryptionState());
+    }
+
+    private FcliExecutionContext(FcliIsolationScope isolationScope, FcliActionState actionState, LogMaskContext logMaskContext, EncryptionState encryptionState) {
         this.isolationScope = Objects.requireNonNull(isolationScope, "isolationScope");
         this.actionState = Objects.requireNonNull(actionState, "actionState");
         this.logMaskContext = Objects.requireNonNull(logMaskContext, "logMaskContext");
+        this.encryptionState = encryptionState;
     }
 
     /**
@@ -115,7 +118,21 @@ public final class FcliExecutionContext implements AutoCloseable {
      * through {@link #setEnvOverrides(Map)}.</p>
      */
     public FcliExecutionContext createChild() {
-        var child = new FcliExecutionContext(isolationScope, new FcliActionState(), logMaskContext);
+        return createChild(new EncryptionState());
+    }
+
+    /**
+     * Like {@link #createChild()}, but the child also shares this context's ephemeral encryption
+     * state, so it can read and update data (like session descriptors) that was saved using
+     * ephemeral encryption within this context. The child still has its own {@link UnirestContext}.
+     * Used for cleanup on behalf of this context, like session logout from shutdown hooks.
+     */
+    public FcliExecutionContext createCleanupChild() {
+        return createChild(encryptionState);
+    }
+
+    private FcliExecutionContext createChild(EncryptionState childEncryptionState) {
+        var child = new FcliExecutionContext(isolationScope, new FcliActionState(), logMaskContext, childEncryptionState);
         child.envOverrides = envOverrides;
         return child;
     }
@@ -197,22 +214,23 @@ public final class FcliExecutionContext implements AutoCloseable {
      * @return true if ephemeral encryption is enabled (either already or newly)
      */
     public boolean enableEphemeralEncryption() {
-        if ( encryptionHelper!=EncryptionHelper.DEFAULT ) { return true; }
-        synchronized(this) {
-            if ( encryptionHelper!=EncryptionHelper.DEFAULT ) { return true; }
+        var state = encryptionState;
+        if ( state.helper!=EncryptionHelper.DEFAULT ) { return true; }
+        synchronized(state) {
+            if ( state.helper!=EncryptionHelper.DEFAULT ) { return true; }
             var rnd = new byte[32];
             new SecureRandom().nextBytes(rnd);
             String pwd = Base64.getUrlEncoder().withoutPadding().encodeToString(rnd);
-            encryptionHelper = new EncryptionHelper(pwd);
+            state.helper = new EncryptionHelper(pwd);
         }
         return true;
     }
 
-    public boolean isEphemeralEncryptionEnabled() { return encryptionHelper!=EncryptionHelper.DEFAULT; }
-    public EncryptionHelper getEncryptionHelper() { return encryptionHelper; }
+    public boolean isEphemeralEncryptionEnabled() { return encryptionState.helper!=EncryptionHelper.DEFAULT; }
+    public EncryptionHelper getEncryptionHelper() { return encryptionState.helper; }
 
-    public void registerEphemeralEncryptedFile(Path absolutePath) { if ( absolutePath!=null ) { ephemeralEncryptedFiles.add(absolutePath); } }
-    public boolean isEphemeralEncryptedFile(Path absolutePath) { return absolutePath!=null && ephemeralEncryptedFiles.contains(absolutePath); }
+    public void registerEphemeralEncryptedFile(Path absolutePath) { if ( absolutePath!=null ) { encryptionState.files.add(absolutePath); } }
+    public boolean isEphemeralEncryptedFile(Path absolutePath) { return absolutePath!=null && encryptionState.files.contains(absolutePath); }
 
     /**
      * Save encrypted contents to the given absolute path using the appropriate EncryptionHelper for this context.
@@ -220,7 +238,7 @@ public final class FcliExecutionContext implements AutoCloseable {
      */
     public void saveEncrypted(Path absolutePath, String plainContents) {
         // Use the context's configured helper (either DEFAULT or ephemeral instance)
-        encryptionHelper.save(plainContents, absolutePath);
+        getEncryptionHelper().save(plainContents, absolutePath);
         if ( isEphemeralEncryptionEnabled() ) { registerEphemeralEncryptedFile(absolutePath); }
     }
 
@@ -231,5 +249,13 @@ public final class FcliExecutionContext implements AutoCloseable {
         if ( absolutePath==null ) { return null; }
         var helper = isEphemeralEncryptedFile(absolutePath) ? getEncryptionHelper() : EncryptionHelper.DEFAULT;
         return helper.read(absolutePath);
+    }
+
+    /** Ephemeral encryption helper and the files that were saved using it. */
+    private static final class EncryptionState {
+        // Encryption helper used for encrypt/decrypt in this execution. Default to global DEFAULT.
+        private volatile EncryptionHelper helper = EncryptionHelper.DEFAULT;
+        // Set of absolute file paths that were saved using ephemeral encryption during this execution
+        private final Set<Path> files = ConcurrentHashMap.newKeySet();
     }
 }
