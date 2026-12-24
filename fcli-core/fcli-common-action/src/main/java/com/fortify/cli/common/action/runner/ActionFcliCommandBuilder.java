@@ -49,11 +49,13 @@ public record ActionFcliCommandBuilder(
     private static final Pattern OPTION_NAME_PATTERN = Pattern.compile("^--?[^\\s=-][^\\s=]*$");
     private static final Pattern CMD_TEXT_PATTERN = Pattern.compile("^(fcli\\s+)?[a-z0-9][a-z0-9-]*(\\s+[a-z0-9][a-z0-9-]*)*$");
     private static final Pattern VAR_NAME_PATTERN = Pattern.compile("^[a-zA-Z0-9_]+$");
+    // Same as the reference syntax accepted by FcliVariableHelper, without option prefix
+    private static final Pattern VAR_REF_PATTERN = Pattern.compile("^::[a-zA-Z0-9_]+::.*$");
 
     public static enum CmdType { cmd, action }
     public static enum ArgType { option, flag, optionDefault, optionsFromGroup, param, paramVar, paramsFromText }
 
-    /** Single builder argument; value is the group name for {@link ArgType#optionsFromGroup}, or the variable name for {@link ArgType#paramVar} */
+    /** Single builder argument; value is the group name for {@link ArgType#optionsFromGroup}, or the `::name::[propertyPath]` variable reference for {@link ArgType#paramVar} */
     @Reflectable
     public static record Arg(ArgType type, String name, String value) {}
 
@@ -244,23 +246,30 @@ public record ActionFcliCommandBuilder(
     }
 
     @SpelFunction(cat=fcli, desc="""
-            Adds a positional parameter holding the value of the given fcli variable, like a `::name::` \
-            reference in a legacy command string: the value of the variable's default property, as \
-            stored through the `--store` option of an earlier fcli command. For example, \
+            Adds a positional parameter holding the value of the given fcli variable, using the same \
+            syntax as fcli variable references on the command line, with or without the surrounding \
+            `::`: `name` or `::name::` resolve to the value of the variable's default property, as \
+            stored through the `--store` option of an earlier fcli command, while `::name::propertyPath` \
+            resolves to the given property path, like `::av::application.name`. For example, \
             `#fcli.cmd('ssc artifact wait-for').paramVar('myArtifact')` waits for the artifact stored \
             through `--store=myArtifact`. Like `.param(...)`, the resolved value is passed as a single, \
-            literal argument after a `--` delimiter. The step fails if the variable name is invalid, \
-            or if the variable doesn't exist or has no default property value.
+            literal argument after a `--` delimiter. The step fails if the reference is invalid, if the \
+            variable doesn't exist, or if the (default) property value is `null`.
             """,
             returns="New command builder with the given variable parameter added")
     public ActionFcliCommandBuilder paramVar(
-            @SpelFunctionParam(name="name", desc="fcli variable name, like `myArtifact`") String name)
+            @SpelFunctionParam(name="ref", desc="fcli variable name or reference, like `myArtifact`, `::myArtifact::` or `::av::application.name`") String ref)
     {
-        if ( StringUtils.isBlank(name) ) { throw missingValue("paramVar", null); }
-        if ( !VAR_NAME_PATTERN.matcher(name).matches() ) {
-            throw new FcliSimpleException(String.format("%s: invalid paramVar(...) variable name: %s", this, name));
+        if ( StringUtils.isBlank(ref) ) { throw missingValue("paramVar", null); }
+        String normalized;
+        if ( VAR_NAME_PATTERN.matcher(ref).matches() ) {
+            normalized = "::"+ref+"::";
+        } else if ( VAR_REF_PATTERN.matcher(ref).matches() ) {
+            normalized = ref;
+        } else {
+            throw new FcliSimpleException(String.format("%s: invalid paramVar(...) variable reference: %s", this, ref));
         }
-        return withArg(new Arg(ArgType.paramVar, null, name));
+        return withArg(new Arg(ArgType.paramVar, null, normalized));
     }
 
     @SpelFunction(cat=fcli, desc="""

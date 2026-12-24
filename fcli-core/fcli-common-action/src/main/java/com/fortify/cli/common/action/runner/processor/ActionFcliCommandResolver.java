@@ -192,7 +192,7 @@ final class ActionFcliCommandResolver {
         case optionsFromGroup -> addGroupOptions(arg.value(), options);
         case param -> params.add(FcliCommandExecutorFactory.escapeAtFileReference(arg.value()));
         case paramVar -> params.add(FcliCommandExecutorFactory.escapeAtFileReference(
-                FcliVariableHelper.resolveVariable("::"+arg.value()+"::")));
+                FcliVariableHelper.resolveVariable(arg.value())));
         case paramsFromText -> params.addAll(splitTrusted(arg.value()));
         }
     }

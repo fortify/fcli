@@ -241,21 +241,33 @@ class ActionFcliCommandResolverTest {
     }
 
     @Test
+    void paramVarRejectsMultiLineReference() {
+        // FcliVariableHelper wouldn't recognize such references, and pass them on literally
+        assertThrows(FcliSimpleException.class, () -> ActionFcliCommandBuilder.forCmd("x").paramVar("::a::b\nc"));
+    }
+
+    @Test
     void paramVarResolvesStoredVariable(@TempDir Path tempDir) {
         List.of("FCLI_DATA_DIR", "FCLI_STATE_DIR", "FCLI_CONFIG_DIR").forEach(name->env(name, tempDir.resolve(name).toString()));
-        FcliVariableHelper.save("ftest_artifact", "id", JsonHelper.getObjectMapper().createObjectNode().put("id", "@123"), true, false);
+        var contents = JsonHelper.getObjectMapper().createObjectNode().put("id", "@123");
+        contents.putObject("application").put("name", "my app");
+        FcliVariableHelper.save("ftest_artifact", "id", contents, true, false);
         env("WAIT_EXTRA_OPTS", "--timeout=1h");
         var expr = SpelHelper.parseTemplateExpression("${#fcli.cmd('ssc artifact wait-for').paramVar('ftest_artifact').param('x')}");
         assertEquals(List.of("ssc", "artifact", "wait-for", "--timeout=1h", "--", "@@123", "x"), List.of(resolver.resolve(expr, "WAIT", true).args()));
+        expr = SpelHelper.parseTemplateExpression("${#fcli.cmd('x').paramVar('::ftest_artifact::').paramVar('::ftest_artifact::application.name')}");
+        assertEquals(List.of("x", "--", "@@123", "my app"), List.of(resolver.resolve(expr, null, false).args()));
         assertThrows(FcliSimpleException.class, () -> resolve("${#fcli.cmd('x').paramVar('ftest_missing')}"));
+        assertThrows(FcliSimpleException.class, () -> resolve("${#fcli.cmd('x').paramVar('::ftest_artifact::missing')}"));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {
         "${#fcli.cmd('x').paramVar(null)}", "${#fcli.cmd('x').paramVar(' ')}",
         "${#fcli.cmd('x').paramVar('a::b')}", "${#fcli.cmd('x').paramVar('../a')}",
+        "${#fcli.cmd('x').paramVar('::a')}", "${#fcli.cmd('x').paramVar('--av=::a::')}",
     })
-    void invalidParamVarNamesAreRejected(String expr) {
+    void invalidParamVarReferencesAreRejected(String expr) {
         var e = assertThrows(Exception.class, () -> resolve(expr));
         assertTrue(ExceptionUtils.getThrowableList(e).stream().anyMatch(t->t instanceof FcliSimpleException),
                 () -> "Unexpected exception: "+e);
