@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=https://fortify.github.io/fcli/schemas/action/fcli-action-schema-dev-2.x.json
+
+author: ftest
+usage:
+  header: Ftest run.fcli env overrides
+  description: |
+    Verifies that run.fcli::env overrides apply to the fcli command, including nested actions,
+    but not to on.success or records.for-each steps, or to subsequent steps.
+
+cli.options:
+  childActionPath:
+    names: --child-action-path
+    description: Absolute path to the child action file
+    required: true
+
+steps:
+  - run.fcli:
+      CHILD:
+        cmd: action run "${cli.childActionPath}" --progress none --on-unsigned ignore --on-invalid-version ignore
+        env:
+          FTEST_RUN_FCLI_ENV_SET: overridden
+          FTEST_RUN_FCLI_ENV_REMOVE: ""
+        on.success:
+          - out.write:
+              stdout: "onSuccess=${#env('FTEST_RUN_FCLI_ENV_SET')}\n"
+      RECORDS:
+        cmd: util sample-data list --query "id<1"
+        env:
+          FTEST_RUN_FCLI_ENV_SET: overridden
+        records.for-each:
+          record.var-name: r
+          do:
+            - out.write:
+                stdout: "forEach=${#env('FTEST_RUN_FCLI_ENV_SET')}\n"
+  - out.write:
+      stdout: "after=${#env('FTEST_RUN_FCLI_ENV_SET')},${#env('FTEST_RUN_FCLI_ENV_REMOVE')}\n"

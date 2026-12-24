@@ -20,11 +20,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Date;
+import java.util.HashMap;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
 import com.fortify.cli.common.exception.FcliBugException;
 import com.fortify.cli.common.session.helper.ISessionDescriptor;
+import com.fortify.cli.common.util.EnvHelper;
 
 class FcliExecutionContextTest {
     @Test
@@ -138,6 +141,44 @@ class FcliExecutionContextTest {
                 FcliExecutionContextHolder.pop();
                 FcliExecutionContextHolder.pop();
             }
+        }
+    }
+
+    @Test
+    void envOverridesApplyWithinScopeAndAreInheritedByChildren() {
+        var setName = "FCLI_FTEST_ENV_OVERRIDE_SET";
+        var removeName = "FCLI_FTEST_ENV_OVERRIDE_REMOVE";
+        System.setProperty(EnvHelper.envSystemPropertyName(setName), "base");
+        System.setProperty(EnvHelper.envSystemPropertyName(removeName), "base");
+        var overrides = new HashMap<String, String>();
+        overrides.put(setName, "outer");
+        overrides.put(removeName, null);
+        try (var frame = FcliExecutionContextHolder.pushNew()) {
+            var context = frame.context();
+            try (var outer = context.addEnvOverrides(overrides)) {
+                assertEquals("outer", EnvHelper.env(setName));
+                assertNull(EnvHelper.env(removeName));
+                try (var inner = context.addEnvOverrides(Map.of(setName, "inner"))) {
+                    assertEquals("inner", EnvHelper.env(setName));
+                    assertNull(EnvHelper.env(removeName));
+                    try (var restored = context.setEnvOverrides(Map.of())) {
+                        assertEquals("base", EnvHelper.env(setName));
+                    }
+                    assertEquals("inner", EnvHelper.env(setName));
+                }
+                assertEquals("outer", EnvHelper.env(setName));
+                try (var child = context.createChild()) {
+                    assertEquals(context.getEnvOverrides(), child.getEnvOverrides());
+                }
+                var processEnv = new HashMap<String, String>(Map.of(setName, "process", removeName, "process"));
+                EnvHelper.applyEnvOverrides(processEnv);
+                assertEquals(Map.of(setName, "outer"), processEnv);
+            }
+            assertEquals("base", EnvHelper.env(setName));
+            assertEquals("base", EnvHelper.env(removeName));
+        } finally {
+            System.clearProperty(EnvHelper.envSystemPropertyName(setName));
+            System.clearProperty(EnvHelper.envSystemPropertyName(removeName));
         }
     }
 

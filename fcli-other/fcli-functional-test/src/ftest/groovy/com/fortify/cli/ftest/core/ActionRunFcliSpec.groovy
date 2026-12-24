@@ -15,6 +15,8 @@ class ActionRunFcliSpec extends FcliBaseSpec {
     @Shared @TestResource("runtime/actions/run-fcli-legacy-cmd.yaml") String runFcliLegacyCmdActionPath
     @Shared @TestResource("runtime/actions/run-fcli-on-fail.yaml") String runFcliOnFailActionPath
     @Shared @TestResource("runtime/actions/run-fcli-on-fail-throw.yaml") String runFcliOnFailThrowActionPath
+    @Shared @TestResource("runtime/actions/run-fcli-env-parent.yaml") String runFcliEnvParentActionPath
+    @Shared @TestResource("runtime/actions/run-fcli-env-child.yaml") String runFcliEnvChildActionPath
 
     def "run.fcli reuses parent action state"() {
         when:
@@ -70,6 +72,21 @@ class ActionRunFcliSpec extends FcliBaseSpec {
                 {it.expectSuccess(false)})
         then:
             result.stdout.findAll { it.contains("onFail=") }.size() == 1
+    }
+
+    def "run.fcli env overrides only apply to the fcli command"() {
+        when:
+            def result = Fcli.run("action run ${runFcliEnvParentActionPath} --progress=none --on-unsigned=ignore --on-invalid-version=ignore --child-action-path ${runFcliEnvChildActionPath}", [
+                FTEST_RUN_FCLI_ENV_SET: "fromProcess",
+                FTEST_RUN_FCLI_ENV_REMOVE: "fromProcess"
+            ])
+        then:
+            result.stdout.containsAll([
+                "child=overridden,unset",
+                "onSuccess=fromProcess",
+                "forEach=fromProcess",
+                "after=fromProcess,fromProcess"
+            ])
     }
 
     def "run.fcli runs on.fail steps if command can't be resolved"() {

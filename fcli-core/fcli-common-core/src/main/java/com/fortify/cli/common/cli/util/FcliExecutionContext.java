@@ -15,6 +15,9 @@ package com.fortify.cli.common.cli.util;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,7 +26,9 @@ import com.fortify.cli.common.crypto.helper.EncryptionHelper;
 import com.fortify.cli.common.log.LogMaskContext;
 import com.fortify.cli.common.rest.unirest.UnirestContext;
 
+import lombok.AccessLevel;
 import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Per-invocation execution frame holding the three components of execution state:
@@ -59,6 +64,11 @@ import lombok.Getter;
  *       auth/session boundary. See {@link FcliIsolationScope} for details.
  * </ul>
  *
+ * <p>The context also holds environment variable overrides that apply to the command that is
+ * currently being executed within this frame, like overrides defined through {@code run.fcli::env}.
+ * These overrides are consulted by {@link com.fortify.cli.common.util.EnvHelper#env(String)} and
+ * passed to tool subprocesses, and are copied to child frames created through {@link #createChild()}.</p>
+ *
  * <p>The preferred way to manage context lifetime is through
  * {@link FcliExecutionContextHolder#push} / {@link FcliExecutionContextHolder#pushNew},
  * which return a {@link FcliExecutionContextHolder.ContextFrame} that can be used with
@@ -74,6 +84,8 @@ public final class FcliExecutionContext implements AutoCloseable {
     private volatile EncryptionHelper encryptionHelper = EncryptionHelper.DEFAULT;
     // Set of absolute file paths that were saved using ephemeral encryption during this execution
     private final Set<Path> ephemeralEncryptedFiles = ConcurrentHashMap.newKeySet();
+    // Environment variable overrides; a null value indicates that the environment variable is removed
+    private volatile Map<String, String> envOverrides = Map.of();
 
     public FcliExecutionContext() {
         this(new FcliIsolationScope(), new FcliActionState(), new LogMaskContext());
@@ -98,7 +110,49 @@ public final class FcliExecutionContext implements AutoCloseable {
      * must not see or mutate the parent's {@code global.*} action variables.</p>
      */
     public FcliExecutionContext createChild() {
-        return new FcliExecutionContext(isolationScope, new FcliActionState(), logMaskContext);
+        var child = new FcliExecutionContext(isolationScope, new FcliActionState(), logMaskContext);
+        child.envOverrides = envOverrides;
+        return child;
+    }
+
+    /**
+     * Return the current environment variable overrides. Keys are environment variable names; a
+     * {@code null} value indicates that the environment variable should be treated as not set.
+     */
+    public Map<String, String> getEnvOverrides() {
+        return envOverrides;
+    }
+
+    /**
+     * Add the given environment variable overrides on top of the current overrides, until the
+     * returned scope is closed. A {@code null} value indicates that the environment variable
+     * should be treated as not set. Scopes must be closed in reverse order of creation.
+     */
+    public EnvOverridesScope addEnvOverrides(Map<String, String> overrides) {
+        if ( overrides==null || overrides.isEmpty() ) { return setEnvOverrides(envOverrides); }
+        var merged = new LinkedHashMap<>(envOverrides);
+        merged.putAll(overrides);
+        return setEnvOverrides(merged);
+    }
+
+    /**
+     * Replace the current environment variable overrides with the given overrides, until the
+     * returned scope is closed. Scopes must be closed in reverse order of creation.
+     */
+    public EnvOverridesScope setEnvOverrides(Map<String, String> overrides) {
+        var scope = new EnvOverridesScope(this, envOverrides);
+        envOverrides = overrides==null || overrides.isEmpty()
+                ? Map.of()
+                : Collections.unmodifiableMap(new LinkedHashMap<>(overrides));
+        return scope;
+    }
+
+    /** Restores the previous environment variable overrides when closed. */
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
+    public static final class EnvOverridesScope implements AutoCloseable {
+        private final FcliExecutionContext context;
+        private final Map<String, String> previous;
+        @Override public void close() { context.envOverrides = previous; }
     }
 
     /**

@@ -61,6 +61,7 @@ In `on.fail` blocks: `lastException.type`, `lastException.message`, `lastExcepti
 - Builders are immutable; every method returns a new builder, so a builder stored in an action variable can be safely extended.
 - Env customization (`<PREFIX>_EXTRA_OPTS`, `<PREFIX>_ACTION` for `#fcli.action`) is enabled per action through `config: run.fcli.env-customization.default: true` (prefix = `run.fcli` entry name), or per command through `.envPrefix('PREFIX')`/`.envCustomization(false)`. A fixed `.option`/`.flag` that's also present under the same name in `<PREFIX>_EXTRA_OPTS` fails (aliases or `@file` entries may also fail for regular fcli commands; for actions, the fixed value wins); use `.optionDefault` for overridable options.
 - Legacy string-returning functions (`#fcliCmd`, `#actionCmd`, `#opt`, `#optsFromEnv`, `#action.copyParametersFromGroup`) remain for backward compatibility only; don't use them in new `run.fcli` commands.
+- Use `run.fcli::env` (map of env var name to SpEL template expression) to override environment variables for a single command, including nested actions and tool subprocesses; a null/blank value makes the variable unset (for example `USE_PACKAGE: ""` to stop a nested `package` action from reusing an existing package). Overrides don't apply to `on.success`, `on.fail` or `records.for-each` steps, nor to env vars read at fcli startup or directly from the process environment (like proxy settings).
 
 ## Validation
 

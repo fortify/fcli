@@ -13,6 +13,8 @@
 package com.fortify.cli.common.action.model;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.annotation.JsonClassDescription;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -81,9 +83,18 @@ import lombok.NoArgsConstructor;
                     .optionDefault('--notes', global.ci.notes)}
               CHECK_POLICY: # Runs CHECK_POLICY_ACTION if defined, adds CHECK_POLICY_EXTRA_OPTS
                 cmd: ${#fcli.action('fod', 'check-policy').option('--rel', global.ci.rel)}
+        ""","""
+        steps:
+          - run.fcli:
+              PACKAGE: # Ignore USE_PACKAGE, and pass the given PACKAGE_EXTRA_OPTS to the package action
+                cmd: ${#fcli.action('fod', 'package').option('--source-dir', cli.sourceDir)}
+                env:
+                  USE_PACKAGE: ""
+                  PACKAGE_EXTRA_OPTS: ${cli.packageExtraOpts}
         """,
         ActionStepRunFcliEntry.SAMPLE_SNIPPET_FOR_EACH})
 public final class ActionStepRunFcliEntry extends AbstractActionStepElement implements IMapKeyAware<String> {
+    private static final Pattern ENV_NAME_PATTERN = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]*$");
     @JsonIgnore private String key;
     
     public static final String SAMPLE_SNIPPET_FOR_EACH = """
@@ -150,6 +161,25 @@ public final class ActionStepRunFcliEntry extends AbstractActionStepElement impl
         literal arguments.
         """)
     @JsonProperty(value = "cmd", required = true) private TemplateExpression cmd;
+    
+    @JsonPropertyDescription("""
+        Optional map of SpEL template expressions: Environment variables to override while running \
+        this fcli command. Map keys specify environment variable names; map values specify the \
+        corresponding values. If a value evaluates to null or a blank string, the environment \
+        variable is treated as not set, for example to prevent a nested action from using a \
+        default value taken from that environment variable.
+        
+        Overrides apply to the fcli command itself, any fcli commands run by that command (like \
+        commands run by a nested action), and any tools run by that command (like \
+        'fcli tool ... run'). They don't apply to the 'on.success', 'on.fail' or \
+        'records.for-each' steps of this 'run.fcli' entry.
+        
+        Overrides only apply to environment variables that fcli retrieves while running the \
+        command, like option default values and action '#env(...)' expressions. Environment \
+        variables that are read when fcli starts, or that are read directly from the process \
+        environment (like proxy settings), can't be overridden.
+        """)
+    @JsonProperty(value = "env", required = false) private LinkedHashMap<String, TemplateExpression> env;
     
     @JsonPropertyDescription("""
         Optional enum value: Specify how to handle output written to stdout by this fcli command:
@@ -228,6 +258,10 @@ public final class ActionStepRunFcliEntry extends AbstractActionStepElement impl
      */
     public final void postLoad(Action action) {
         Action.checkNotNull("fcli cmd", cmd, this);
+        if ( env!=null ) {
+            env.keySet().forEach(name->Action.throwIf(name==null || !ENV_NAME_PATTERN.matcher(name).matches(), this,
+                    ()->String.format("Invalid environment variable name in run.fcli::env: %s", name)));
+        }
     }
     
     /**

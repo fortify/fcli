@@ -12,6 +12,7 @@
  */
 package com.fortify.cli.common.action.runner.processor;
 import java.io.PrintStream;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -35,6 +36,7 @@ import com.fortify.cli.common.action.runner.FcliActionStepException;
 import com.fortify.cli.common.action.runner.processor.ActionFcliCommandResolver.ResolvedFcliCommand;
 import com.fortify.cli.common.cli.util.FcliCommandExecutorFactory;
 import com.fortify.cli.common.cli.util.FcliCommandExecutorFactory.FcliCommandExecutor;
+import com.fortify.cli.common.cli.util.FcliExecutionContextHolder;
 import com.fortify.cli.common.cli.util.StdioHelper;
 import com.fortify.cli.common.json.JsonHelper;
 import com.fortify.cli.common.util.OutputHelper.OutputType;
@@ -79,9 +81,11 @@ public class ActionStepProcessorRunFcli extends AbstractActionStepProcessorMapEn
         logStatus(entry, "START");
         var cmd = resolveCmdOrHandleException(entry);
         if ( cmd==null ) { return; }
+        var envOverrides = resolveEnvOverridesOrHandleException(entry);
+        if ( envOverrides==null ) { return; }
         ctx.getProgressWriter().writeProgress("Executing fcli %s", asSingleLineString(cmd.displayCmd()));
         var recordConsumer = createFcliRecordConsumer(entry);
-        var cmdExecutor = createCmdExecutor(entry, cmd, recordConsumer);
+        var cmdExecutor = createCmdExecutor(entry, cmd, envOverrides, recordConsumer);
         if ( cmdExecutor!=null ) {
             if ( recordConsumer!=null && !cmdExecutor.hasParseError() && !cmdExecutor.canCollectRecords() ) {
                 throw new FcliActionValidationException("Can't use records.for-each on fcli command: "+cmd.displayCmd());
@@ -104,8 +108,29 @@ public class ActionStepProcessorRunFcli extends AbstractActionStepProcessorMapEn
         }
     }
 
+    /**
+     * Evaluate the env overrides for the given entry, mapping blank values to null to indicate
+     * that the corresponding environment variable should be treated as not set. Evaluation
+     * errors are handled like any other fcli command failure.
+     */
+    private Map<String, String> resolveEnvOverridesOrHandleException(ActionStepRunFcliEntry entry) {
+        var env = entry.getEnv();
+        if ( env==null || env.isEmpty() ) { return Map.of(); }
+        try {
+            var result = new LinkedHashMap<String, String>();
+            env.forEach((name, expr)->{
+                var value = expr==null ? null : getVars().eval(expr, String.class);
+                result.put(name, StringUtils.isBlank(value) ? null : value);
+            });
+            return Collections.unmodifiableMap(result);
+        } catch ( Exception e ) {
+            onFcliException(entry, e);
+            return null;
+        }
+    }
+
     private FcliCommandExecutor createCmdExecutor(
-            ActionStepRunFcliEntry entry, ResolvedFcliCommand cmd, FcliRecordConsumer recordConsumer) {
+            ActionStepRunFcliEntry entry, ResolvedFcliCommand cmd, Map<String, String> envOverrides, FcliRecordConsumer recordConsumer) {
         var stdoutOutputType = getOutputTypeOrDefault(entry.getStdoutOutputType(), recordConsumer==null ? OutputType.show : OutputType.suppress );
         var stderrOutputType = getOutputTypeOrDefault(entry.getStderrOutputType(), OutputType.show );
         var metadataHolder = new AtomicReference<ObjectNode>();
@@ -113,6 +138,7 @@ public class ActionStepProcessorRunFcli extends AbstractActionStepProcessorMapEn
             return cmd.configure(FcliCommandExecutorFactory.builder())
                     .progressOptionValueIfNotPresent(ctx.getConfig().getProgressWriter().type())
                     .defaultOptionsIfNotPresent(ctx.getConfig().getDefaultFcliRunOptions())
+                    .envOverrides(envOverrides)
                     .stdoutOutputType(stdoutOutputType)
                     .stderrOutputType(stderrOutputType)
                     .onResult(r->onFcliResult(entry, recordConsumer, metadataHolder, r))
@@ -276,6 +302,11 @@ public class ActionStepProcessorRunFcli extends AbstractActionStepProcessorMapEn
         return outputType!=null ? outputType : _default;
     }
 
+    private static Map<String, String> currentEnvOverrides() {
+        var execCtx = FcliExecutionContextHolder.tryCurrentContext();
+        return execCtx==null ? Map.of() : execCtx.getEnvOverrides();
+    }
+
     private final FcliRecordConsumer createFcliRecordConsumer(ActionStepRunFcliEntry fcli) {
         var forEachRecord = fcli.getForEachRecord();
         var collectRecords = fcli.isCollectRecords();
@@ -288,6 +319,8 @@ public class ActionStepProcessorRunFcli extends AbstractActionStepProcessorMapEn
     private class FcliRecordConsumer implements Consumer<ObjectNode> {
         private final ActionStepFcliForEachDescriptor fcliForEach;
         private final boolean collectRecords;
+        // Env overrides of the action step, to be restored while running records.for-each steps
+        private final Map<String, String> stepEnvOverrides = currentEnvOverrides();
         @Getter(lazy=true) private final ArrayNode records = JsonHelper.getObjectMapper().createArrayNode();
         private boolean continueDoSteps = true;
         
@@ -302,7 +335,9 @@ public class ActionStepProcessorRunFcli extends AbstractActionStepProcessorMapEn
                 // to the fcli command itself, and not to any processing done for each record. As this
                 // method is called from within the context of FcliCommandExecutor, we need to temporarily
                 // restore stdout/stderr in order to allow any processing steps to write to stdout/stderr.
-                try (var x = new TempRestoreOutput()) {
+                // Similarly, run.fcli::env overrides should only apply to the fcli command itself.
+                var execCtx = FcliExecutionContextHolder.tryCurrentContext();
+                try (var x = new TempRestoreOutput(); var y = execCtx==null ? null : execCtx.setEnvOverrides(stepEnvOverrides)) {
                     continueDoSteps = processForEachStepNode(fcliForEach, record);
                 }
             }

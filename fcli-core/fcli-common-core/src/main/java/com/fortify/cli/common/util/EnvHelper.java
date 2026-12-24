@@ -12,10 +12,12 @@
  */
 package com.fortify.cli.common.util;
 
+import java.util.Map;
 import java.util.function.Supplier;
 
 import org.apache.commons.lang3.StringUtils;
 
+import com.fortify.cli.common.cli.util.FcliExecutionContextHolder;
 import com.fortify.cli.common.exception.FcliBugException;
 import com.fortify.cli.common.exception.FcliSimpleException;
 
@@ -82,12 +84,32 @@ public final class EnvHelper {
     /**
      * Get the value of the environment variable with the given name.
      * This method allows environment variables to be overridden through
+     * the environment variable overrides of the current execution context,
+     * for example as defined through {@code run.fcli::env}, and through
      * system properties named 'fcli.env.VAR_NAME', which is mainly 
      * useful for unit/functional testing, but may also be useful for
      * other purposes.
      */
     public static final String env(String name) {
+        var overrides = currentEnvOverrides();
+        if ( overrides.containsKey(name) ) { return overrides.get(name); }
         return System.getProperty(envSystemPropertyName(name), System.getenv(name));
+    }
+
+    /**
+     * Apply the environment variable overrides of the current execution context to the given
+     * subprocess environment, removing any environment variables that have been overridden
+     * with a {@code null} value.
+     */
+    public static final void applyEnvOverrides(Map<String, String> processEnv) {
+        currentEnvOverrides().forEach((name, value)->{
+            if ( value==null ) { processEnv.remove(name); } else { processEnv.put(name, value); }
+        });
+    }
+
+    private static final Map<String, String> currentEnvOverrides() {
+        var ctx = FcliExecutionContextHolder.tryCurrentContext();
+        return ctx==null ? Map.of() : ctx.getEnvOverrides();
     }
 
     /** 
