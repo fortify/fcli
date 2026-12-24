@@ -23,10 +23,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.POJONode;
@@ -110,9 +113,34 @@ class ActionFcliCommandResolverTest {
     }
 
     @Test
-    void nullAndBlankValuesAreOmitted() {
-        var cmd = resolve("${#fcli.cmd('x').option('--a', null).option('--b', cli.blank).option('--c', cli.missing).param(null).flag('--d', false)}");
-        assertEquals(List.of("x"), List.of(cmd.args()));
+    void optionalValuesAreOmittedIfNotSet() {
+        var cmd = resolve("${#fcli.cmd('x').optionIfSet('--a', null).optionIfSet('--b', cli.blank).optionIfSet('--c', cli.missing).optionIfSet('--d', cli.label).flag('--e', false)}");
+        assertEquals(List.of("x", "--d="+ctx.getParameterValues().get("label").asText()), List.of(cmd.args()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "${#fcli.cmd('x').option('--a', null)}",
+        "${#fcli.cmd('x').option('--a', cli.blank)}",
+        "${#fcli.cmd('x').option('--a', cli.missing)}",
+        "${#fcli.cmd('x').optionDefault('--a', cli.blank)}",
+        "${#fcli.cmd('x').param(null)}",
+        "${#fcli.cmd('x').param('')}",
+        "${#fcli.cmd('x').params(null)}",
+        "${#fcli.cmd('x').params({'a', ' '})}",
+        "${#fcli.cmd('x').flag('--a', null)}",
+    })
+    void missingRequiredValuesAreRejected(String expr) {
+        var e = assertThrows(Exception.class, () -> resolve(expr));
+        assertTrue(ExceptionUtils.getThrowableList(e).stream().anyMatch(t->t instanceof FcliSimpleException),
+                () -> "Unexpected exception: "+e);
+    }
+
+    @Test
+    void missingOptionValueErrorSuggestsOptionIfSet() {
+        var e = assertThrows(Exception.class, () -> resolve("${#fcli.cmd('fod rel ls').option('--rel', null)}"));
+        var msg = ExceptionUtils.getThrowableList(e).stream().filter(t->t instanceof FcliSimpleException).findFirst().orElseThrow().getMessage();
+        assertTrue(msg.contains("fod rel ls") && msg.contains("--rel") && msg.contains("optionIfSet"), msg);
     }
 
     @Test

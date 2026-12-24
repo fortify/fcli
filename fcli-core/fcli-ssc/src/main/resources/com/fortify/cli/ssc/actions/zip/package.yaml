@@ -72,7 +72,7 @@ steps:
       - if: "${(#ifBlank(cli.scClientVersion,'auto')=='auto')}"
         run.fcli:
           DETECT_SC_CLIENT_VERSION:
-            cmd: ${#fcli.cmd('sc-sast sensor list --latest-only=true').option('--av', cli.appversion)}
+            cmd: ${#fcli.cmd('sc-sast sensor list --latest-only=true').optionIfSet('--av', cli.appversion)}
             records.for-each:
               record.var-name: versionRecord
               do:
@@ -94,7 +94,7 @@ steps:
             cmd: >-
               ${#fcli.cmd('tool env init')
                 .option('--tools', 'sc-client:'+effectiveScClientVersion)
-                .option('--tool-definitions', cli.toolDefinitions)}
+                .optionIfSet('--tool-definitions', cli.toolDefinitions)}
           RUN_SC_CLIENT:
             cmd: >-
               ${#fcli.cmd('tool sc-client run --logdir=.')

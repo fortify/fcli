@@ -129,13 +129,13 @@ functions:
               ${#fcli.cmd('aviator ssc audit-sast --log-level=INFO')
                 .option('--av', args.projectId)
                 .option('--app', args.aviatorAppName)
-                .option('--tag-mapping', args.tagMapping)
+                .optionIfSet('--tag-mapping', args.tagMapping)
                 .option('--refresh', args.refresh)
                 .option('--refresh-timeout', args.refreshTimeout)
                 .flag('--test-exceeding-quota', args.testExceedingQuota)
                 .flag('--default-quota-fallback', args.defaultQuotaFallback)
                 .flag('--skip-if-exceeding-quota', args.skipIfExceedingQuota)
-                .option('--folder-priority-order', args.folderPriorityOrder)}
+                .optionIfSet('--folder-priority-order', args.folderPriorityOrder)}
             status.check: false
             records.collect: true
             stdout: show

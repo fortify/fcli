@@ -105,7 +105,7 @@ functions:
               ${#fcli.cmd('aviator ssc audit-dast --log-level=INFO')
                 .option('--av', args.appVersion)
                 .option('--app', args.aviatorAppName)
-                .option('--tag-mapping', args.tagMapping)
+                .optionIfSet('--tag-mapping', args.tagMapping)
                 .option('--refresh', args.refresh)
                 .option('--refresh-timeout', args.refreshTimeout)}
             status.check: false

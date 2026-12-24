@@ -75,7 +75,8 @@ steps:
   # continue to run on failures due to config:run.fcli.status.check.default being set to false.
   #
   # Commands are built using #fcli.action(module, action) and #fcli.cmd(cmd), passing values
-  # through .option(name, value) as single, literal arguments. As environment customization is
+  # through .option(name, value) as single, literal arguments. These fail on null/blank values;
+  # .optionIfSet(name, value) omits the option instead. As environment customization is
   # enabled through config:run.fcli.env-customization.default, for each step:
   # - <envPrefix>_EXTRA_OPTS is added to the command, with <envPrefix> defaulting to the step name.
   #   Options added through .option(...) may not be specified in <envPrefix>_EXTRA_OPTS, whereas

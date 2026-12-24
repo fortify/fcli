@@ -94,7 +94,7 @@ steps:
             cmd: >-
               ${#fcli.cmd('tool env init')
                 .option('--tools', 'sc-client:'+cli.scClientVersion)
-                .option('--tool-definitions', cli.toolDefinitions)}
+                .optionIfSet('--tool-definitions', cli.toolDefinitions)}
           RUN_SC_CLIENT:
             cmd: >-
               ${#fcli.cmd('tool sc-client run --logdir=.')

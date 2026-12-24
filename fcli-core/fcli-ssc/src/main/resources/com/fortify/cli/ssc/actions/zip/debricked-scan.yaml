@@ -97,7 +97,7 @@ steps:
         cmd: >-
           ${#fcli.cmd('tool env init')
             .option('--tools', 'debricked-cli:'+cli.dcliVersion)
-            .option('--tool-definitions', cli.toolDefinitions)}
+            .optionIfSet('--tool-definitions', cli.toolDefinitions)}
       RUN_DEBRICKED_CLI: 
         # Parameters are passed to the Debricked CLI after '--', so evaluated values can't inject fcli options
         cmd: >-

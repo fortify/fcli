@@ -79,29 +79,44 @@ public record ActionFcliCommandBuilder(
             The option name must be written by the action author, like `--rel`. The value may be any \
             expression result, like a variable, environment variable or value from external data; \
             `::var::` references, `@file` references, quotes and whitespace in the value are passed \
-            as-is. Arrays and lists are passed as a single comma-separated value. If the value is \
-            `null` or blank, the option is omitted.
+            as-is. Arrays and lists are passed as a single comma-separated value. The step fails if \
+            the value is `null` or blank; use `.optionIfSet(...)` for optional values.
             """,
             returns="New command builder with the given option added")
     public ActionFcliCommandBuilder option(
             @SpelFunctionParam(name="name", desc="option name, like `--rel`") String name,
+            @SpelFunctionParam(name="value", desc="option value; may not be `null` or blank") Object value)
+    {
+        return withOption(ArgType.option, "option", name, value, true);
+    }
+
+    @SpelFunction(cat=fcli, desc="""
+            Like `.option(...)`, but omits the option if the value is `null` or blank, rather than \
+            failing the step. Use this for optional values, like an action option that the user \
+            may or may not have specified.
+            """,
+            returns="New command builder with the given option added if the value is set")
+    public ActionFcliCommandBuilder optionIfSet(
+            @SpelFunctionParam(name="name", desc="option name, like `--rel`") String name,
             @SpelFunctionParam(name="value", desc="option value; option is omitted if `null` or blank") Object value)
     {
-        return withOption(ArgType.option, name, value);
+        return withOption(ArgType.option, "optionIfSet", name, value, false);
     }
 
     @SpelFunction(cat=fcli, desc="""
             Adds the given flag option, like `--skip-if-exists`, if `enabled` is `true`. Use this for \
             options that don't take a value; like options added through `.option(...)`, the flag \
             may not be specified in `<envPrefix>_EXTRA_OPTS`. The flag name must be written by the \
-            action author; the `enabled` value may be any expression result.
+            action author; the `enabled` value may be any boolean expression result. The step fails \
+            if `enabled` is `null`.
             """,
             returns="New command builder with the given flag added if enabled")
     public ActionFcliCommandBuilder flag(
             @SpelFunctionParam(name="name", desc="option name, like `--skip-if-exists`") String name,
-            @SpelFunctionParam(name="enabled", desc="whether to add the flag") boolean enabled)
+            @SpelFunctionParam(name="enabled", desc="whether to add the flag; may not be `null`") Boolean enabled)
     {
         checkOptionName(name);
+        if ( enabled==null ) { throw missingValue("flag", name); }
         return enabled ? withArg(new Arg(ArgType.flag, name, null)) : this;
     }
 
@@ -111,14 +126,16 @@ public record ActionFcliCommandBuilder(
             example, specifying `--release` in `<envPrefix>_EXTRA_OPTS` overrides `.optionDefault('--rel', ...)`. \
             The step fails if the command or action doesn't support the given option.
 
-            Allowed inputs are the same as for `.option(...)`.
+            Allowed inputs are the same as for `.option(...)`; the step fails if the value is `null` \
+            or blank. Use `.optionDefaultsFromEnv(...)` for defaults taken from environment variables \
+            that may not be set.
             """,
             returns="New command builder with the given option default added")
     public ActionFcliCommandBuilder optionDefault(
             @SpelFunctionParam(name="name", desc="option name, like `--rel`") String name,
-            @SpelFunctionParam(name="value", desc="option value; option is omitted if `null` or blank") Object value)
+            @SpelFunctionParam(name="value", desc="option value; may not be `null` or blank") Object value)
     {
-        return withOption(ArgType.optionDefault, name, value);
+        return withOption(ArgType.optionDefault, "optionDefault", name, value, true);
     }
 
     @SpelFunction(cat=fcli, desc="""
@@ -174,7 +191,7 @@ public record ActionFcliCommandBuilder(
                 if ( parts.length!=2 || StringUtils.isBlank(parts[1]) ) {
                     throw new FcliSimpleException(String.format("Invalid %s(...) entry, expected --option=ENV_NAME: %s", methodName, elt));
                 }
-                result = result.withOption(type, parts[0], EnvHelper.env(parts[1]));
+                result = result.withOption(type, methodName, parts[0], EnvHelper.env(parts[1]), false);
             }
         }
         return result;
@@ -185,30 +202,34 @@ public record ActionFcliCommandBuilder(
             are passed after a `--` delimiter, so values starting with `-` can't be interpreted as \
             options; for `fcli tool * run` commands, positional parameters are passed to the tool. The \
             value may be any expression result; `::var::` and `@file` references in the value aren't \
-            resolved. If the value is `null`, the parameter is omitted; unlike option values, an \
-            empty string is passed as an empty argument. Lists are rejected; use `.params(...)` instead.
+            resolved. The step fails if the value is `null` or blank. Lists are rejected; use \
+            `.params(...)` instead.
             """,
             returns="New command builder with the given parameter added")
     public ActionFcliCommandBuilder param(
-            @SpelFunctionParam(name="value", desc="parameter value; omitted if `null`") Object value)
+            @SpelFunctionParam(name="value", desc="parameter value; may not be `null` or blank") Object value)
     {
         if ( isList(value) ) { throw new FcliSimpleException("param(...) doesn't accept lists; use params(...) instead"); }
         var text = toText(value);
-        return text==null ? this : withArg(new Arg(ArgType.param, null, text));
+        if ( StringUtils.isBlank(text) ) { throw missingValue("param", null); }
+        return withArg(new Arg(ArgType.param, null, text));
     }
 
     @SpelFunction(cat=fcli, desc="""
             Adds each element of the given list or array as a separate positional parameter. Allowed \
-            inputs and processing are the same as for `.param(...)`; `null` elements are omitted.
+            inputs and processing are the same as for `.param(...)`; the step fails if the list or any \
+            of its elements is `null` or blank.
             """,
             returns="New command builder with the given parameters added")
     public ActionFcliCommandBuilder params(
             @SpelFunctionParam(name="values", desc="list or array of parameter values") Object values)
     {
-        if ( values==null ) { return this; }
-        if ( !isList(values) ) { throw new FcliSimpleException("params(...) requires a list or array"); }
+        if ( !isList(values) ) { throw new FcliSimpleException(String.format("%s: params(...) requires a list or array", this)); }
         var result = this;
-        for ( var value : asList(values) ) { result = result.param(value); }
+        for ( var value : asList(values) ) {
+            if ( !isList(value) && StringUtils.isBlank(toText(value)) ) { throw missingValue("params", null); }
+            result = result.param(value);
+        }
         return result;
     }
 
@@ -265,13 +286,21 @@ public record ActionFcliCommandBuilder(
                 : cmdText;
     }
 
-    private ActionFcliCommandBuilder withOption(ArgType type, String name, Object value) {
+    private ActionFcliCommandBuilder withOption(ArgType type, String methodName, String name, Object value, boolean required) {
         checkOptionName(name);
         if ( value instanceof JsonNode node && node.isObject() ) {
             throw new FcliSimpleException("Option "+name+" doesn't accept an object value");
         }
         var text = toText(value);
-        return StringUtils.isBlank(text) ? this : withArg(new Arg(type, name, text));
+        if ( StringUtils.isNotBlank(text) ) { return withArg(new Arg(type, name, text)); }
+        if ( required ) { throw missingValue(methodName, name); }
+        return this;
+    }
+
+    private FcliSimpleException missingValue(String methodName, String name) {
+        var hint = "option".equals(methodName) ? "; use .optionIfSet(...) if this option is optional" : "";
+        return new FcliSimpleException(String.format("%s: %s(%s) value may not be null or blank%s",
+                this, methodName, name==null ? "" : "'"+name+"', ...", hint));
     }
 
     private static void checkOptionName(String name) {
