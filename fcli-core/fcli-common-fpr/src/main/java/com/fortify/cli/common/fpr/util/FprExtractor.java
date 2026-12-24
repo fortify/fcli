@@ -39,7 +39,12 @@ public class FprExtractor implements Closeable, AutoCloseable {
     public FprExtractor(Path zipFilePath) throws IOException {
         this.zipFilePath = zipFilePath;
         this.extractedPath = Files.createTempDirectory(new File(System.getProperty("java.io.tmpdir")).toPath(), "fpr-extraction-");
-        this.shutdownRegistration = FcliShutdownHooks.register("Delete extracted FPR contents", this::deleteExtractedPath);
+        try {
+            this.shutdownRegistration = FcliShutdownHooks.register("Delete extracted FPR contents", this::deleteExtractedPath);
+        } catch ( IllegalStateException e ) {
+            deleteExtractedPath();
+            throw e;
+        }
         extract();
     }
 

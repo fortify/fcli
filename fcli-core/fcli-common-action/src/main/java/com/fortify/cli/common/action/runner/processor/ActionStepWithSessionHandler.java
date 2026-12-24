@@ -54,6 +54,11 @@ public class ActionStepWithSessionHandler implements IActionStepWithHandler {
         return true;
     }
     
+    @Override
+    public final String getAfterDescription() {
+        return "action with-step session logout";
+    }
+    
     private final void processFcliSessionCmd(TemplateExpression cmd) {
         // Environment customization is only enabled if explicitly configured on a command builder
         new ActionFcliCommandResolver(ctx).resolve(cmd, null, false)

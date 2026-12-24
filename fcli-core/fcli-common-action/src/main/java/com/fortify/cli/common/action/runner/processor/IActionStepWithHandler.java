@@ -24,4 +24,7 @@ public interface IActionStepWithHandler {
 
     boolean isAddShutdownHandler();
 
+    /** Description of the {@link #doAfter()} action, as shown if shutdown cleanup doesn't complete. */
+    String getAfterDescription();
+
 }

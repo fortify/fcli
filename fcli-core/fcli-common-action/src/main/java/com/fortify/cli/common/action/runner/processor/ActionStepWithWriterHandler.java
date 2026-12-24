@@ -56,4 +56,9 @@ public class ActionStepWithWriterHandler implements IActionStepWithHandler {
     public final boolean isAddShutdownHandler() {
         return true;
     }
+    
+    @Override
+    public final String getAfterDescription() {
+        return "action with-step writer close: "+id;
+    }
 }

@@ -39,11 +39,16 @@ import org.slf4j.LoggerFactory;
  *       processing should use {@link Registration#runAndUnregister(Runnable)} or
  *       {@link Registration#tryClaim()}/{@link Registration#release()}. The registration remains
  *       visible to the shutdown hook until the cleanup has completed, such that the shutdown hook
- *       waits for the cleanup to finish if JVM shutdown is initiated while the cleanup is running.</li>
+ *       waits for the cleanup to finish if JVM shutdown is initiated while the cleanup is running.
+ *       Conversely, if the shutdown hook has already claimed the action, these methods wait (within
+ *       the shutdown time budget) for the shutdown hook to complete the action, such that callers
+ *       don't continue with cleanup of outer scopes while cleanup of inner scopes is still running.</li>
  *   <li>Share a total time budget of {@link #TIMEOUT}, such that hanging cleanup (like an
  *       unresponsive server during logout) cannot block JVM exit indefinitely. If the budget is
  *       exhausted, a warning listing incomplete and skipped actions is printed to stderr, and
  *       JVM shutdown continues.</li>
+ *   <li>Are rejected with an {@link IllegalStateException} once the shutdown hook has run (or
+ *       can no longer be installed), as they would never be run.</li>
  * </ul>
  */
 public final class FcliShutdownHooks {
@@ -51,7 +56,13 @@ public final class FcliShutdownHooks {
     static final Duration TIMEOUT = Duration.ofSeconds(30);
     private static final Duration REPORT_GRACE = Duration.ofSeconds(1);
     private static final ConcurrentLinkedDeque<Registration> REGISTRATIONS = new ConcurrentLinkedDeque<>();
-    private static volatile boolean hookInstalled;
+    private static final Object LOCK = new Object();
+    // Guarded by LOCK
+    private static boolean hookInstalled;
+    private static boolean accepting = true;
+    // Deadline of the currently running shutdown, if any
+    private static volatile boolean shutdownStarted;
+    private static volatile long shutdownDeadlineNanos;
 
     private FcliShutdownHooks() {}
 
@@ -59,55 +70,63 @@ public final class FcliShutdownHooks {
      * Register the given action to be run on JVM shutdown. The returned {@link Registration}
      * should be closed or run through {@link Registration#runAndUnregister(Runnable)} once the
      * action is no longer needed.
+     * @throws IllegalStateException if JVM shutdown has progressed too far for the action to be run
      */
     public static Registration register(String description, Runnable action) {
         var registration = new Registration(description, Objects.requireNonNull(action),
                 FcliExecutionContextHolder.tryCurrentContext());
-        installHookIfNecessary();
-        REGISTRATIONS.push(registration);
+        // Hook installation and publishing the registration must be atomic with the shutdown hook
+        // checking for remaining registrations, to avoid registrations that are never run
+        synchronized (LOCK) {
+            if ( accepting && !hookInstalled ) { installHook(); }
+            if ( !accepting ) {
+                throw new IllegalStateException("JVM is shutting down; can't register shutdown action: "+description);
+            }
+            REGISTRATIONS.push(registration);
+        }
         return registration;
     }
 
-    private static void installHookIfNecessary() {
-        if ( !hookInstalled ) {
-            synchronized (FcliShutdownHooks.class) {
-                if ( !hookInstalled ) {
-                    try {
-                        Runtime.getRuntime().addShutdownHook(new Thread(FcliShutdownHooks::runAll, "fcli-shutdown-hook"));
-                    } catch ( IllegalStateException e ) {
-                        LOG.debug("JVM is already shutting down; shutdown actions will not be run");
-                    }
-                    hookInstalled = true;
-                }
-            }
+    private static void installHook() {
+        try {
+            Runtime.getRuntime().addShutdownHook(new Thread(FcliShutdownHooks::runAll, "fcli-shutdown-hook"));
+            hookInstalled = true;
+        } catch ( IllegalStateException e ) {
+            accepting = false;
         }
     }
 
-    private static void runAll() { runAll(TIMEOUT); }
+    private static void runAll() { runAll(TIMEOUT, true); }
+
+    /** Run all registered actions without rejecting later registrations; package-private for testing. */
+    static void runAll(Duration timeout) { runAll(timeout, false); }
 
     /**
      * Run all registered actions in reverse registration order, within the given total time
      * budget; package-private for testing. Interrupts are deferred until all actions have
-     * completed or the budget has been exhausted.
+     * completed or the budget has been exhausted. If {@code close} is true, registrations are
+     * rejected once no registrations are left to be run.
      */
-    static void runAll(Duration timeout) {
+    static void runAll(Duration timeout, boolean close) {
         var deadline = System.nanoTime()+timeout.toNanos();
+        shutdownDeadlineNanos = deadline;
+        shutdownStarted = true;
         var interrupted = false;
         Registration registration;
         try {
-            while ( (registration = REGISTRATIONS.poll())!=null ) {
+            while ( (registration = nextRegistration(close))!=null ) {
                 // Check the deadline before claiming or starting the next action, to avoid
                 // starting cleanup that would be cut off immediately
                 if ( System.nanoTime()-deadline>=0 ) {
-                    warnTimeout(timeout, null, registration);
+                    warnTimeout(timeout, null, registration, close);
                     return;
                 }
                 var result = registration.runOnShutdown(deadline);
                 interrupted |= result.interrupted();
                 switch ( result.outcome() ) {
                 case COMPLETED: break;
-                case SKIPPED: warnTimeout(timeout, null, registration); return;
-                default: warnTimeout(timeout, registration, null); return;
+                case SKIPPED: warnTimeout(timeout, null, registration, close); return;
+                default: warnTimeout(timeout, registration, null, close); return;
                 }
             }
         } finally {
@@ -115,11 +134,27 @@ public final class FcliShutdownHooks {
         }
     }
 
-    private static void warnTimeout(Duration timeout, Registration incomplete, Registration firstSkipped) {
+    private static Registration nextRegistration(boolean close) {
+        synchronized (LOCK) {
+            var result = REGISTRATIONS.poll();
+            if ( result==null && close ) { accepting = false; }
+            return result;
+        }
+    }
+
+    /** Accept registrations and reset shutdown state again after {@code runAll(timeout, true)}; for testing only. */
+    static void resetForTesting() {
+        synchronized (LOCK) {
+            accepting = true;
+            shutdownStarted = false;
+        }
+    }
+
+    private static void warnTimeout(Duration timeout, Registration incomplete, Registration firstSkipped, boolean close) {
         var skipped = new ArrayList<String>();
         if ( firstSkipped!=null ) { skipped.add(firstSkipped.description); }
         Registration r;
-        while ( (r = REGISTRATIONS.poll())!=null ) { skipped.add(r.description); }
+        while ( (r = nextRegistration(close))!=null ) { skipped.add(r.description); }
         var msg = new StringBuilder("WARN: fcli shutdown actions did not complete within ")
                 .append(timeout.toSeconds()).append(" seconds; exiting anyway.");
         if ( incomplete!=null ) {
@@ -184,6 +219,22 @@ public final class FcliShutdownHooks {
             return claimed.compareAndSet(false, true);
         }
 
+        /**
+         * Like {@link #tryClaim()}, but if the shutdown hook has already claimed this registration,
+         * wait until the shutdown hook has completed the action or the shutdown time budget has
+         * been exhausted. This allows callers to skip their own cleanup without continuing with
+         * cleanup of outer scopes while the shutdown hook is still running this action.
+         */
+        public boolean tryClaimOrAwait() {
+            if ( tryClaim() ) { return true; }
+            if ( shutdownStarted ) {
+                if ( awaitCompletion(shutdownDeadlineNanos).interrupted() ) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            return false;
+        }
+
         /** Unregister this action after the claiming caller has completed its cleanup. */
         public void release() {
             REGISTRATIONS.remove(this);
@@ -192,10 +243,11 @@ public final class FcliShutdownHooks {
 
         /**
          * Run the given cleanup on the current thread and unregister this action, unless the
-         * shutdown hook has already claimed this registration.
+         * shutdown hook has already claimed this registration, in which case this method waits
+         * for the shutdown hook to complete the action as described in {@link #tryClaimOrAwait()}.
          */
         public void runAndUnregister(Runnable cleanup) {
-            if ( tryClaim() ) {
+            if ( tryClaimOrAwait() ) {
                 try {
                     cleanup.run();
                 } finally {

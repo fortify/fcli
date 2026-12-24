@@ -13,7 +13,10 @@
 package com.fortify.cli.common.action.runner.processor;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.formkiq.graalvm.annotations.Reflectable;
 import com.fortify.cli.common.action.model.ActionStepWith;
@@ -45,30 +48,63 @@ public class ActionStepProcessorWith extends AbstractActionStepProcessor {
         handlers.addAll(ActionStepWithCleanupHandler.createHandlers(this, childCtx, withStep));
         handlers.addAll(ActionStepWithSessionHandler.createHandlers(this, childCtx, withStep));
         handlers.addAll(ActionStepWithWriterHandler.createHandlers(this, childCtx, withStep));
-        var shutdownRegistration = registerShutdownHandlers(handlers);
+        var shutdownRegistrations = registerShutdownHandlers(handlers);
         try {
             handlers.forEach(IActionStepWithHandler::doBefore);
             new ActionStepProcessorSteps(childCtx, withStep.get_do()).process();
         } finally {
-            // If the shutdown hook has already claimed the shutdown handlers, we skip them here.
-            // Otherwise, the registration remains visible until the handlers have completed, such
-            // that the shutdown hook waits for completion if JVM shutdown is initiated in the meantime.
-            var runShutdownHandlers = shutdownRegistration==null || shutdownRegistration.tryClaim();
-            try {
-                handlers.stream()
-                    .filter(h->runShutdownHandlers || !h.isAddShutdownHandler())
-                    .forEach(IActionStepWithHandler::doAfter);
-            } finally {
-                if ( runShutdownHandlers && shutdownRegistration!=null ) { shutdownRegistration.release(); }
-            }
+            runAfterHandlers(handlers, shutdownRegistrations);
         }
     }
 
-    private FcliShutdownHooks.Registration registerShutdownHandlers(List<IActionStepWithHandler> handlers) {
-        var shutdownHandlers = handlers.stream().filter(IActionStepWithHandler::isAddShutdownHandler).toList();
-        return shutdownHandlers.isEmpty() ? null : FcliShutdownHooks.register("action with-step cleanup", ()->{
-            System.out.println("\n");
-            shutdownHandlers.forEach(IActionStepWithHandler::doAfter);
-        });
+    /**
+     * Run the doAfter actions of all handlers. For handlers with a shutdown registration, the
+     * shutdown hook may already have claimed the action, in which case we wait for the shutdown
+     * hook to complete it rather than running it again. Otherwise, the registration remains
+     * visible until the action has completed, such that the shutdown hook waits for completion
+     * if JVM shutdown is initiated in the meantime. If a doAfter action fails, remaining
+     * registrations are removed without running them, consistent with the remaining doAfter
+     * actions not being run.
+     */
+    private void runAfterHandlers(List<IActionStepWithHandler> handlers, Map<IActionStepWithHandler, FcliShutdownHooks.Registration> shutdownRegistrations) {
+        try {
+            for ( var handler : handlers ) {
+                var registration = shutdownRegistrations.get(handler);
+                if ( registration==null ) {
+                    handler.doAfter();
+                } else {
+                    registration.runAndUnregister(handler::doAfter);
+                }
+            }
+        } finally {
+            shutdownRegistrations.values().forEach(FcliShutdownHooks.Registration::close);
+        }
+    }
+
+    /**
+     * Register each shutdown handler separately, such that the shutdown hook checks the shutdown
+     * time budget before each of them, and reports each handler that wasn't run. Handlers are
+     * registered in reverse order, as the shutdown hook runs registrations in reverse order, such
+     * that the shutdown hook runs them in the same order as normal processing.
+     */
+    private Map<IActionStepWithHandler, FcliShutdownHooks.Registration> registerShutdownHandlers(List<IActionStepWithHandler> handlers) {
+        var result = new IdentityHashMap<IActionStepWithHandler, FcliShutdownHooks.Registration>();
+        var newLinePrinted = new AtomicBoolean();
+        try {
+            for ( var i = handlers.size()-1; i>=0; i-- ) {
+                var handler = handlers.get(i);
+                if ( handler.isAddShutdownHandler() ) {
+                    result.put(handler, FcliShutdownHooks.register(handler.getAfterDescription(), ()->{
+                        // Print a new line after the '^C' echoed by the terminal, but only once
+                        if ( newLinePrinted.compareAndSet(false, true) ) { System.out.println("\n"); }
+                        handler.doAfter();
+                    }));
+                }
+            }
+        } catch ( RuntimeException e ) {
+            result.values().forEach(FcliShutdownHooks.Registration::close);
+            throw e;
+        }
+        return result;
     }
 }
