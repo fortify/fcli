@@ -142,6 +142,10 @@ public final class FcliShutdownHooks {
         }
     }
 
+    private static boolean isShutdownDeadlineExpired() {
+        return shutdownStarted && System.nanoTime()-shutdownDeadlineNanos>=0;
+    }
+
     /** Accept registrations and reset shutdown state again after {@code runAll(timeout, true)}; for testing only. */
     static void resetForTesting() {
         synchronized (LOCK) {
@@ -212,10 +216,17 @@ public final class FcliShutdownHooks {
          * Claim this registration for running cleanup on the current thread. If this method returns
          * true, the caller must call {@link #release()} once cleanup has completed; until then, the
          * shutdown hook will wait for the cleanup to complete rather than running the action.
+         * Once the shutdown time budget has been exhausted, this method doesn't claim the
+         * registration, consistent with the shutdown hook not starting any further cleanup.
          * @return true if the caller now owns the cleanup, false if the shutdown hook or another
-         *         caller has already claimed this registration
+         *         caller has already claimed this registration, or if the shutdown time budget
+         *         has been exhausted
          */
         public boolean tryClaim() {
+            return !isShutdownDeadlineExpired() && claim();
+        }
+
+        private boolean claim() {
             return claimed.compareAndSet(false, true);
         }
 
@@ -268,7 +279,8 @@ public final class FcliShutdownHooks {
          * package-private for testing.
          */
         RunResult runOnShutdown(long deadlineNanos) {
-            if ( !tryClaim() ) {
+            // The deadline has already been checked by the caller
+            if ( !claim() ) {
                 // Log asynchronously, as a blocked log appender would otherwise block JVM exit
                 runBestEffort("fcli-shutdown-report", ()->LOG.debug("Waiting for cleanup to complete: {}", description));
                 var result = awaitCompletion(deadlineNanos);

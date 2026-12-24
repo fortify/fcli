@@ -31,6 +31,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.slf4j.LoggerFactory;
@@ -47,6 +48,11 @@ import ch.qos.logback.core.AppenderBase;
 
 public class FcliShutdownHooksTest {
     private static final String ENV_NAME = "FCLI_FTEST_SHUTDOWN_HOOK_ENV";
+
+    @AfterEach
+    void resetShutdownState() {
+        FcliShutdownHooks.resetForTesting();
+    }
 
     @Test
     void runsActionsOnceInReverseOrderWithRegistrationContextAndEnv() throws Exception {
@@ -165,6 +171,36 @@ public class FcliShutdownHooksTest {
     }
 
     @Test
+    void ownerDoesNotStartOuterCleanupAfterDeadline() throws Exception {
+        var events = Collections.synchronizedList(new ArrayList<String>());
+        var started = new CountDownLatch(1);
+        var blocker = new CountDownLatch(1);
+        var outer = FcliShutdownHooks.register("outer", ()->events.add("outerHook"));
+        var inner = FcliShutdownHooks.register("inner", ()->{
+            started.countDown();
+            try { blocker.await(); } catch ( InterruptedException e ) { Thread.currentThread().interrupt(); }
+        });
+        try {
+            var hookThread = new Thread(()->FcliShutdownHooks.runAll(Duration.ofMillis(300)));
+            hookThread.start();
+            assertTrue(started.await(5, TimeUnit.SECONDS));
+            var ownerThread = new Thread(()->{
+                inner.runAndUnregister(()->events.add("innerOwner"));
+                outer.runAndUnregister(()->events.add("outerOwner"));
+                events.add("ownerDone");
+            });
+            ownerThread.start();
+            ownerThread.join(5000);
+            hookThread.join(5000);
+            assertFalse(ownerThread.isAlive());
+            assertFalse(hookThread.isAlive());
+            assertEquals(List.of("ownerDone"), events);
+        } finally {
+            blocker.countDown();
+        }
+    }
+
+    @Test
     void rejectsRegistrationsAfterShutdownHookHasRun() throws Exception {
         var events = Collections.synchronizedList(new ArrayList<String>());
         FcliShutdownHooks.register("beforeShutdown", ()->events.add("beforeShutdown"));
@@ -194,9 +230,8 @@ public class FcliShutdownHooksTest {
             assertFalse(hookThread.isAlive());
             assertTrue(Duration.ofNanos(System.nanoTime()-start).toMillis()<5000);
             assertEquals(List.of(), events);
-            // Skipped actions have been unregistered without being claimed
-            assertTrue(owned.tryClaim());
-            owned.release();
+            // Skipped actions can't be claimed by their owner after the deadline either
+            assertFalse(owned.tryClaim());
         } finally {
             blocker.countDown();
         }
@@ -212,11 +247,9 @@ public class FcliShutdownHooksTest {
         hookThread.join(5000);
         assertFalse(hookThread.isAlive());
         assertEquals(List.of(), events);
-        // Skipped actions have been unregistered without being claimed
-        assertTrue(first.tryClaim());
-        assertTrue(second.tryClaim());
-        first.release();
-        second.release();
+        // Skipped actions can't be claimed by their owner after the deadline either
+        assertFalse(first.tryClaim());
+        assertFalse(second.tryClaim());
     }
 
     @Test
