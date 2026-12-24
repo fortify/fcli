@@ -86,7 +86,7 @@ class AsyncJobManagerIsolationScopeTest {
             try (var env = frame.context().addEnvOverrides(Map.of(envName, "submitted"))) {
                 manager.startBackground(AsyncJobManager.TaskDescriptor.builder()
                         .task(recordConsumer -> {
-                            queuedJobValue.set(EnvHelper.env(envName));
+                            queuedJobValue.set(EnvHelper.scopedEnv(envName));
                             queuedJobDone.countDown();
                             return new Result(0, "", "");
                         })

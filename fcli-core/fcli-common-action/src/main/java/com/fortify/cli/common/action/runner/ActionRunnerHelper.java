@@ -55,12 +55,12 @@ public final class ActionRunnerHelper {
 
     /** @return Value of {@code <envPrefix>_ACTION} if not blank, otherwise the given default value */
     public static final String actionOrDefault(String envPrefix, String defaultValue) {
-        return EnvHelper.envOrDefault(actionEnvName(envPrefix), defaultValue);
+        return EnvHelper.scopedEnvOrDefault(actionEnvName(envPrefix), defaultValue);
     }
 
     /** @return Value of {@code <envPrefix>_EXTRA_OPTS} if not blank, otherwise an empty string */
     public static final String extraOpts(String envPrefix) {
-        return EnvHelper.envOrDefault(extraOptsEnvName(envPrefix), "");
+        return EnvHelper.scopedEnvOrDefault(extraOptsEnvName(envPrefix), "");
     }
 
     private static final String envName(String prefix, String suffix) {

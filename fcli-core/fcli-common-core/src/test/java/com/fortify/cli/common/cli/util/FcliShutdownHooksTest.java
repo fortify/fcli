@@ -333,7 +333,7 @@ public class FcliShutdownHooksTest {
         return ()->{
             var ctx = FcliExecutionContextHolder.tryCurrentContext();
             if ( ctx!=null ) { contexts.add(ctx); }
-            events.add(name+"="+EnvHelper.env(ENV_NAME));
+            events.add(name+"="+EnvHelper.scopedEnv(ENV_NAME));
         };
     }
 }

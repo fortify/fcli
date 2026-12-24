@@ -35,7 +35,6 @@ import com.fortify.cli.common.cli.util.FcliActionState;
 import com.fortify.cli.common.cli.util.FcliExecutionContext;
 import com.fortify.cli.common.cli.util.FcliExecutionContextHolder;
 import com.fortify.cli.common.cli.util.FcliIsolationScope;
-import com.fortify.cli.common.cli.util.FcliShutdownHooks;
 import com.fortify.cli.common.cli.util.IFcliExecutionContextManager;
 import com.fortify.cli.common.cli.util.StdioHelper;
 import com.fortify.cli.common.concurrent.job.AsyncJobManager;
@@ -179,13 +178,13 @@ public class AiAssistMCPStartHttpCommand extends AbstractRunnableCommand impleme
             ScheduledExecutorService scopeCleanupScheduler,
             MCPServerHttpSessionDescriptorResolver sessionDescriptorResolver) throws InterruptedException {
         var latch = new CountDownLatch(1);
-        FcliShutdownHooks.register("Stop MCP HTTP server", () -> {
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             transport.close();
             asyncJobManager.shutdown();
             scopeCleanupScheduler.shutdown();
             sessionDescriptorResolver.shutdown();
             latch.countDown();
-        });
+        }, "mcp-http-shutdown-hook"));
         latch.await();
     }
 

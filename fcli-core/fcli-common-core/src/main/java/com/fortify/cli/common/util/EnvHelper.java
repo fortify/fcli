@@ -87,16 +87,36 @@ public final class EnvHelper {
     /**
      * Get the value of the environment variable with the given name.
      * This method allows environment variables to be overridden through
-     * the environment variable overrides of the current execution context,
-     * for example as defined through {@code run.fcli::env}, and through
      * system properties named 'fcli.env.VAR_NAME', which is mainly 
      * useful for unit/functional testing, but may also be useful for
-     * other purposes.
+     * other purposes. This method intentionally ignores the scoped
+     * environment variable overrides of the current execution context;
+     * see {@link #scopedEnv(String)}.
      */
     public static final String env(String name) {
+        return System.getProperty(envSystemPropertyName(name), System.getenv(name));
+    }
+
+    /**
+     * Get the value of the environment variable with the given name, taking into account the
+     * scoped environment variable overrides of the current execution context, as defined through
+     * {@code run.fcli::env} or {@code with::env}, before falling back to {@link #env(String)}.
+     * This method should only be used for configuring the fcli commands, actions and tools being
+     * run, like option default values, action {@code #env(...)} expressions, and action env
+     * customization like {@code <envPrefix>_EXTRA_OPTS}. Process-wide fcli configuration and state
+     * (like data directories, trust store or proxy settings) must use {@link #env(String)}, as
+     * such settings may be cached for the remainder of the fcli invocation.
+     */
+    public static final String scopedEnv(String name) {
         var overrides = currentEnvOverrides();
         if ( overrides.containsKey(name) ) { return overrides.get(name); }
-        return System.getProperty(envSystemPropertyName(name), System.getenv(name));
+        return env(name);
+    }
+
+    /** Like {@link #envOrDefault(String, String)}, but using {@link #scopedEnv(String)}. */
+    public static final String scopedEnvOrDefault(String name, String defaultValue) {
+        var value = scopedEnv(name);
+        return StringUtils.isNotBlank(value) ? value : defaultValue;
     }
 
     /**

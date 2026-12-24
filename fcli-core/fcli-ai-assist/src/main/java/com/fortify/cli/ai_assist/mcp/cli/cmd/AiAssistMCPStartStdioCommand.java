@@ -55,7 +55,6 @@ import com.fortify.cli.common.cli.util.FcliCommandSpecHelper;
 import com.fortify.cli.common.cli.util.FcliExecutionContext;
 import com.fortify.cli.common.cli.util.FcliExecutionContextHolder;
 import com.fortify.cli.common.cli.util.FcliIsolationScope;
-import com.fortify.cli.common.cli.util.FcliShutdownHooks;
 import com.fortify.cli.common.cli.util.IFcliExecutionContextManager;
 import com.fortify.cli.common.cli.util.StdioHelper;
 import com.fortify.cli.common.concurrent.job.AsyncJobManager;
@@ -177,7 +176,7 @@ public class AiAssistMCPStartStdioCommand extends AbstractRunnableCommand implem
         // against those threads not yet being visible in the JVM thread list, causing premature
         // process exit (System.exit is called after call() returns) before the initialization
         // handshake could complete. The latch approach eliminates that race entirely.
-        FcliShutdownHooks.register("Stop MCP stdio server", latch::countDown);
+        Runtime.getRuntime().addShutdownHook(new Thread(latch::countDown, "mcp-shutdown-hook"));
         latch.await();
         return 0;
     }

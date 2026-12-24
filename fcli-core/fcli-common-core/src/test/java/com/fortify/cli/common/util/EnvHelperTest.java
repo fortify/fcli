@@ -41,7 +41,20 @@ public class EnvHelperTest {
     void envMatchesOverrideNamesCaseInsensitively() {
         try ( var frame = FcliExecutionContextHolder.pushNew();
               var env = frame.context().addEnvOverrides(Map.of("Fcli_Ftest_Mixed_Case", "value")) ) {
-            assertEquals("value", EnvHelper.env("FCLI_FTEST_MIXED_CASE"));
+            assertEquals("value", EnvHelper.scopedEnv("FCLI_FTEST_MIXED_CASE"));
+        }
+    }
+
+    @Test
+    void envIgnoresScopedOverrides() {
+        var name = "FCLI_FTEST_UNSCOPED";
+        System.setProperty(EnvHelper.envSystemPropertyName(name), "process");
+        try ( var frame = FcliExecutionContextHolder.pushNew();
+              var env = frame.context().addEnvOverrides(Map.of(name, "scoped")) ) {
+            assertEquals("process", EnvHelper.env(name));
+            assertEquals("scoped", EnvHelper.scopedEnv(name));
+        } finally {
+            System.clearProperty(EnvHelper.envSystemPropertyName(name));
         }
     }
 
@@ -55,7 +68,7 @@ public class EnvHelperTest {
         try ( var frame = FcliExecutionContextHolder.pushNew();
               var outer = frame.context().addEnvOverrides(Map.of("Fcli_Ftest_Nested", "outer"));
               var inner = frame.context().addEnvOverrides(Collections.singletonMap("FCLI_FTEST_NESTED", null)) ) {
-            assertEquals(null, EnvHelper.env("FCLI_FTEST_NESTED"));
+            assertEquals(null, EnvHelper.scopedEnv("FCLI_FTEST_NESTED"));
             EnvHelper.applyEnvOverrides(pb.environment());
         }
         var process = pb.start();

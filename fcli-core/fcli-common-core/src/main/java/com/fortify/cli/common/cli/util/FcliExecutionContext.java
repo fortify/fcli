@@ -66,7 +66,7 @@ import lombok.RequiredArgsConstructor;
  *
  * <p>The context also holds environment variable overrides that apply to the command that is
  * currently being executed within this frame, like overrides defined through {@code run.fcli::env}.
- * These overrides are consulted by {@link com.fortify.cli.common.util.EnvHelper#env(String)} and
+ * These overrides are consulted by {@link com.fortify.cli.common.util.EnvHelper#scopedEnv(String)} and
  * passed to tool subprocesses, and are copied to child frames created through {@link #createChild()}.</p>
  *
  * <p>The preferred way to manage context lifetime is through

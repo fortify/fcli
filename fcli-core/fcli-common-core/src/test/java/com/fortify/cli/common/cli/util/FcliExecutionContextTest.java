@@ -156,17 +156,17 @@ class FcliExecutionContextTest {
         try (var frame = FcliExecutionContextHolder.pushNew()) {
             var context = frame.context();
             try (var outer = context.addEnvOverrides(overrides)) {
-                assertEquals("outer", EnvHelper.env(setName));
-                assertNull(EnvHelper.env(removeName));
+                assertEquals("outer", EnvHelper.scopedEnv(setName));
+                assertNull(EnvHelper.scopedEnv(removeName));
                 try (var inner = context.addEnvOverrides(Map.of(setName, "inner"))) {
-                    assertEquals("inner", EnvHelper.env(setName));
-                    assertNull(EnvHelper.env(removeName));
+                    assertEquals("inner", EnvHelper.scopedEnv(setName));
+                    assertNull(EnvHelper.scopedEnv(removeName));
                     try (var restored = context.setEnvOverrides(Map.of())) {
-                        assertEquals("base", EnvHelper.env(setName));
+                        assertEquals("base", EnvHelper.scopedEnv(setName));
                     }
-                    assertEquals("inner", EnvHelper.env(setName));
+                    assertEquals("inner", EnvHelper.scopedEnv(setName));
                 }
-                assertEquals("outer", EnvHelper.env(setName));
+                assertEquals("outer", EnvHelper.scopedEnv(setName));
                 try (var child = context.createChild()) {
                     assertEquals(context.getEnvOverrides(), child.getEnvOverrides());
                 }
@@ -174,8 +174,8 @@ class FcliExecutionContextTest {
                 EnvHelper.applyEnvOverrides(processEnv);
                 assertEquals(Map.of(setName, "outer"), processEnv);
             }
-            assertEquals("base", EnvHelper.env(setName));
-            assertEquals("base", EnvHelper.env(removeName));
+            assertEquals("base", EnvHelper.scopedEnv(setName));
+            assertEquals("base", EnvHelper.scopedEnv(removeName));
         } finally {
             System.clearProperty(EnvHelper.envSystemPropertyName(setName));
             System.clearProperty(EnvHelper.envSystemPropertyName(removeName));

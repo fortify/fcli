@@ -40,7 +40,7 @@ public final class ActionEnvVarMaskHelper {
         var envVarMasks = config==null ? null : config.getEnvVarMasks();
         if ( envVarMasks!=null ) {
             envVarMasks.forEach((envVar, maskConfig)->{
-                var effectiveValue = EnvHelper.env(envVar);
+                var effectiveValue = EnvHelper.scopedEnv(envVar);
                 var inheritedValue = System.getenv(envVar);
                 registerEnvVarMask(envVar, effectiveValue, maskConfig);
                 if ( !Objects.equals(effectiveValue, inheritedValue) ) {
