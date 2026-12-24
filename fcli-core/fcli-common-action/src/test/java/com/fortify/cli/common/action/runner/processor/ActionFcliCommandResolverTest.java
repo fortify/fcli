@@ -118,6 +118,13 @@ class ActionFcliCommandResolverTest {
         assertEquals(List.of("x", "--d="+ctx.getParameterValues().get("label").asText()), List.of(cmd.args()));
     }
 
+    @Test
+    void flagListsAddEachFlag() {
+        assertEquals(List.of("x", "--a", "--b"), List.of(resolve("${#fcli.cmd('x').flags({'--a', '--b'})}").args()));
+        assertEquals(List.of("x"), List.of(resolve("${#fcli.cmd('x').flags(true ? {} : {'--a'})}").args()));
+        assertThrows(Exception.class, () -> resolve("${#fcli.cmd('x').flags({'--a=1'})}"));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
         "${#fcli.cmd('x').option('--a', null)}",
@@ -129,6 +136,8 @@ class ActionFcliCommandResolverTest {
         "${#fcli.cmd('x').params(null)}",
         "${#fcli.cmd('x').params({'a', ' '})}",
         "${#fcli.cmd('x').flag('--a', null)}",
+        "${#fcli.cmd('x').flags(null)}",
+        "${#fcli.cmd('x').flags({'--a', ' '})}",
     })
     void missingRequiredValuesAreRejected(String expr) {
         var e = assertThrows(Exception.class, () -> resolve(expr));

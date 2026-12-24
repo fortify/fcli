@@ -117,9 +117,7 @@ functions:
       tagMapping: { required: true }
       refresh: { required: true, type: boolean }
       refreshTimeout: { required: true }
-      skipIfExceedingQuota: { required: true, type: boolean }
-      testExceedingQuota: { required: true, type: boolean }
-      defaultQuotaFallback: { required: true, type: boolean }
+      quotaFlags: { required: true, type: array }
       folderPriorityOrder: { required: true }
     return: ${run_audit}
     steps:
@@ -132,9 +130,7 @@ functions:
                 .optionIfSet('--tag-mapping', args.tagMapping)
                 .option('--refresh', args.refresh)
                 .option('--refresh-timeout', args.refreshTimeout)
-                .flag('--test-exceeding-quota', args.testExceedingQuota)
-                .flag('--default-quota-fallback', args.defaultQuotaFallback)
-                .flag('--skip-if-exceeding-quota', args.skipIfExceedingQuota)
+                .flags(args.quotaFlags)
                 .optionIfSet('--folder-priority-order', args.folderPriorityOrder)}
             status.check: false
             records.collect: true
@@ -364,7 +360,7 @@ steps:
                         run_audit: >-
                           ${#fn.call('runSastAudit', project.id, project.aviator_app_name,
                           #ifBlank(cli['tag-mapping'], ''), cli.refresh, cli['refresh-timeout'],
-                          false, true, !app_known_in_aviator,
+                          app_known_in_aviator ? {'--test-exceeding-quota'} : {'--test-exceeding-quota', '--default-quota-fallback'},
                           #ifBlank(cli['folder-priority-order'], ''))}
 
                     - if: ${run_audit.exitCode == 0 && run_audit.records != null && run_audit.records.size() > 0 && run_audit.records[0].__action__ != null && run_audit.records[0].__action__ == 'QUOTA_EXCEEDED'}
@@ -391,7 +387,7 @@ steps:
                         quota_precheck: >-
                           ${#fn.call('runSastAudit', project.id, project.aviator_app_name,
                           #ifBlank(cli['tag-mapping'], ''), cli.refresh, cli['refresh-timeout'],
-                          false, true, true,
+                          {'--test-exceeding-quota', '--default-quota-fallback'},
                           #ifBlank(cli['folder-priority-order'], ''))}
 
                     # If pre-check shows quota exceeded, skip this version entirely
@@ -467,7 +463,7 @@ steps:
                             run_audit: >-
                               ${#fn.call('runSastAudit', project.id, project.aviator_app_name,
                               #ifBlank(cli['tag-mapping'], ''), cli.refresh, cli['refresh-timeout'],
-                              cli['skip-if-exceeding-quota'], false, false,
+                              cli['skip-if-exceeding-quota'] ? {'--skip-if-exceeding-quota'} : {},
                               #ifBlank(cli['folder-priority-order'], ''))}
 
                         # Track quota-skipped results

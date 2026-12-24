@@ -121,6 +121,25 @@ public record ActionFcliCommandBuilder(
     }
 
     @SpelFunction(cat=fcli, desc="""
+            Adds each of the given flag options, like `.flag(name, true)` for each element. For example, \
+            `.flags({'--test-exceeding-quota', '--default-quota-fallback'})`; an empty list adds no \
+            flags. Elements must be option names without a value; the step fails if the list or any \
+            of its elements is `null` or blank. The flag names must be written by the action author.
+            """,
+            returns="New command builder with the given flags added")
+    public ActionFcliCommandBuilder flags(
+            @SpelFunctionParam(name="names", desc="list or array of option names, like `{'--skip-if-exists'}`") Object names)
+    {
+        if ( !isList(names) ) { throw new FcliSimpleException(String.format("%s: flags(...) requires a list or array", this)); }
+        var result = this;
+        for ( var name : asList(names) ) {
+            if ( isList(name) || StringUtils.isBlank(toText(name)) ) { throw missingValue("flags", null); }
+            result = result.flag(toText(name), true);
+        }
+        return result;
+    }
+
+    @SpelFunction(cat=fcli, desc="""
             Adds the given option if it hasn't been specified by any other means, like `<envPrefix>_EXTRA_OPTS` \
             or `.optionsFromGroup(...)`. Option aliases are taken into account; for \
             example, specifying `--release` in `<envPrefix>_EXTRA_OPTS` overrides `.optionDefault('--rel', ...)`. \
