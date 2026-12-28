@@ -168,7 +168,7 @@ public final class ActionStepRunFcliEntry extends AbstractActionStepElement impl
         variable is treated as not set, for example to prevent a nested action from using a \
         default value taken from that environment variable. Names are matched case-insensitively within fcli, so names may not differ only in case; \
         subprocesses receive the name as specified.
-        
+
         The map values are evaluated first, without the overrides applied. The overrides then apply \
         while evaluating the 'cmd' expression, including environment customization like \
         '<envPrefix>_EXTRA_OPTS' (allowing such options to be replaced or suppressed), to the fcli \
@@ -177,11 +177,11 @@ public final class ActionStepRunFcliEntry extends AbstractActionStepElement impl
         environment variables set by fcli for a specific tool. They intentionally don't apply to the 'on.success', 'on.fail' or \
         'records.for-each' steps of this 'run.fcli' entry, nor to any subsequent steps, to avoid \
         overrides unexpectedly affecting fcli commands run from those steps.
-        
+
         To run a command multiple times with the same (or similar) overrides, define an action \
         function that runs the command, passing any varying values as function arguments, and \
         call that function using '#fn.call(...)'. For example:
-        
+
         functions:
           runMyTool:
             export: false
@@ -194,7 +194,7 @@ public final class ActionStepRunFcliEntry extends AbstractActionStepElement impl
                     env:
                       MY_TOOL_TOKEN: ${args.token}
                       MY_TOOL_DEFAULTS: ""
-        
+
         Overrides only affect '#env(...)' expressions (in any SpEL expression evaluated while the \
         overrides are active, including action option defaults and expressions passed to the fcli \
         command itself, like '--query' or '--output expr=...'), other action functions that read \
@@ -208,7 +208,7 @@ public final class ActionStepRunFcliEntry extends AbstractActionStepElement impl
     // Excluded from toString(), as values may be sensitive and haven't been registered for masking yet
     @ToString.Exclude
     @JsonProperty(value = "env", required = false) private LinkedHashMap<String, TemplateExpression> env;
-    
+
     @JsonPropertyDescription("""
         Optional enum value: Specify how to handle output written to stdout by this fcli command:
             

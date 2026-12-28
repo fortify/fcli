@@ -245,7 +245,7 @@ public class Action implements IActionElement {
     }
     
     private static final Pattern ENV_VAR_NAME_PATTERN = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]*$");
-    
+
     /**
      * Utility method for checking whether all keys in the given environment variable
      * map are valid environment variable names, throwing an exception otherwise.
@@ -267,7 +267,7 @@ public class Action implements IActionElement {
             });
         }
     }
-    
+
     /**
      * Initialize the {@link #allActionElements} collection using the reflective 
      * visit methods. We use reflection as manually navigating the action element 
