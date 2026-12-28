@@ -32,7 +32,6 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import com.fasterxml.jackson.dataformat.yaml.YAMLGenerator;
 import com.fortify.cli.common.action.model.ActionConfig;
 import com.fortify.cli.common.action.model.ActionStepRunFcliEntry;
-import com.fortify.cli.common.action.model.ActionStepWith;
 import com.fortify.cli.common.spel.wrapper.TemplateExpressionKeySerializer;
 
 /**
@@ -61,7 +60,7 @@ public final class ActionStepDiagnosticsHelper {
             @Override @SuppressWarnings("unchecked")
             public List<BeanPropertyWriter> changeProperties(SerializationConfig config, BeanDescription beanDesc, List<BeanPropertyWriter> beanProperties) {
                 var beanClass = beanDesc.getBeanClass();
-                if ( ActionStepWith.class.isAssignableFrom(beanClass) || ActionStepRunFcliEntry.class.isAssignableFrom(beanClass) ) {
+                if ( ActionStepRunFcliEntry.class.isAssignableFrom(beanClass) ) {
                     beanProperties.stream().filter(p->"env".equals(p.getName()))
                         .forEach(p->p.assignSerializer((JsonSerializer<Object>)(JsonSerializer<?>)new EnvSerializer()));
                 }

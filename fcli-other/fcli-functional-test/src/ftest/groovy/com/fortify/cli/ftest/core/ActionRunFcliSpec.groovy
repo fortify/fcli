@@ -76,7 +76,7 @@ class ActionRunFcliSpec extends FcliBaseSpec {
             result.stdout.findAll { it.contains("onFail=") }.size() == 1
     }
 
-    def "run.fcli and with env overrides apply to the expected steps"() {
+    def "run.fcli env overrides apply to the expected steps"() {
         when:
             def result = Fcli.run("action run ${runFcliEnvParentActionPath} --progress=none --on-unsigned=ignore --on-invalid-version=ignore --child-action-path ${runFcliEnvChildActionPath}", [
                 FTEST_RUN_FCLI_ENV_SET: "fromProcess",
@@ -87,9 +87,8 @@ class ActionRunFcliSpec extends FcliBaseSpec {
                 "child=overridden,unset",
                 "onSuccess=fromProcess",
                 "forEach=fromProcess",
-                "withStep=fromWith,unset",
-                "child=fromWith,unset",
-                "withOnSuccess=fromWith",
+                "child=fromFunction1,unset",
+                "child=fromFunction2,unset",
                 "after=fromProcess,fromProcess"
             ])
     }
@@ -103,9 +102,8 @@ class ActionRunFcliSpec extends FcliBaseSpec {
         then:
             verifyAll(result) {
                 stdout.any { it.contains("start=<REDACTED MASKED ENV (ENV_VAR)>") }
-                stdout.any { it.contains("with=<REDACTED MASKED ENV (ENV_VAR)>") }
                 stdout.any { it.contains("child=<REDACTED MASKED ENV (ENV_VAR)>,fromProcess") }
-                !(stdout + stderr).any { it.contains("FromProcess123") || it.contains("WithOverride456") || it.contains("RunFcliOverride789") }
+                !(stdout + stderr).any { it.contains("FromProcess123") || it.contains("RunFcliOverride789") }
             }
     }
 
@@ -121,7 +119,6 @@ class ActionRunFcliSpec extends FcliBaseSpec {
         then:
             log.contains("FTEST_RUN_FCLI_ENV_SET: <REDACTED>")
             !log.contains("FromProcess123")
-            !log.contains("WithOverride456")
             !log.contains("RunFcliOverride789")
         cleanup:
             java.nio.file.Files.deleteIfExists(logFile)

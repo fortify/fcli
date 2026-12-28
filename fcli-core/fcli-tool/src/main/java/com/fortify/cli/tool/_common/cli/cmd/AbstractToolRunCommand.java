@@ -190,7 +190,7 @@ public abstract class AbstractToolRunCommand extends AbstractRunnableCommand {
 
     /**
      * Apply tool-specific process setup, followed by any scoped environment variable overrides
-     * (like those from action {@code run.fcli::env} or {@code with::env}), such that explicit
+     * (like those from action {@code run.fcli::env}), such that explicit
      * overrides and unsets take precedence over environment variables set by the tool setup.
      */
     final void configureProcessEnvironment(ProcessBuilder pb) {

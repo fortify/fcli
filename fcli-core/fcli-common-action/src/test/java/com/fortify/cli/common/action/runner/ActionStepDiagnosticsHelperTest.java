@@ -30,12 +30,15 @@ public class ActionStepDiagnosticsHelperTest {
     @Test
     void redactsMaskedEnvValuesIncludingNestedSteps() throws Exception {
         var with = TemplateExpressionKeyDeserializer.registerOn(new ObjectMapper(new YAMLFactory())).readValue("""
-                env:
-                  TOKEN: outerLiteralSecret1357
-                  OTHER: visibleValue
                 do:
                   - run.fcli:
                       nested:
+                        cmd: fcli util sample
+                        env:
+                          TOKEN: outerLiteralSecret1357
+                          OTHER: visibleValue
+                  - run.fcli:
+                      nested2:
                         cmd: fcli util sample
                         env:
                           token: nestedLiteralSecret2468

@@ -100,7 +100,7 @@ public final class EnvHelper {
     /**
      * Get the value of the environment variable with the given name, taking into account the
      * scoped environment variable overrides of the current execution context, as defined through
-     * {@code run.fcli::env} or {@code with::env}, before falling back to {@link #env(String)}.
+     * {@code run.fcli::env}, before falling back to {@link #env(String)}.
      * Scoped overrides intentionally only apply to:
      * <ul>
      *   <li>environment variables read by actions, like {@code #env(...)} and other action

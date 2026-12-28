@@ -176,8 +176,24 @@ public final class ActionStepRunFcliEntry extends AbstractActionStepElement impl
         and any tools run by that command (like 'fcli tool ... run'); overrides take precedence over \
         environment variables set by fcli for a specific tool. They intentionally don't apply to the 'on.success', 'on.fail' or \
         'records.for-each' steps of this 'run.fcli' entry, nor to any subsequent steps, to avoid \
-        overrides unexpectedly affecting fcli commands run from those steps. Use a 'with' step \
-        with 'env' property to apply environment variable overrides to a broader set of steps.
+        overrides unexpectedly affecting fcli commands run from those steps.
+        
+        To run a command multiple times with the same (or similar) overrides, define an action \
+        function that runs the command, passing any varying values as function arguments, and \
+        call that function using '#fn.call(...)'. For example:
+        
+        functions:
+          runMyTool:
+            export: false
+            args:
+              token: { required: true }
+            steps:
+              - run.fcli:
+                  tool:
+                    cmd: ${#fcli.cmd('tool my-tool run').params(...)}
+                    env:
+                      MY_TOOL_TOKEN: ${args.token}
+                      MY_TOOL_DEFAULTS: ""
         
         Overrides only affect environment variables read by actions (like '#env(...)' expressions, \
         including those used for action option defaults, other action functions that read environment \

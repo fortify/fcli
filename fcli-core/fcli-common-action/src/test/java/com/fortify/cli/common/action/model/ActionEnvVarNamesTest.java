@@ -26,7 +26,7 @@ public class ActionEnvVarNamesTest {
         var env = new LinkedHashMap<String, String>();
         env.put("http_proxy", "a");
         env.put("HTTP_PROXY", "b");
-        var e = assertThrows(RuntimeException.class, ()->Action.checkEnvVarNames("with::env", env, new ActionStepWith()));
+        var e = assertThrows(RuntimeException.class, ()->Action.checkEnvVarNames("run.fcli::env", env, new ActionStepRunFcliEntry()));
         assertTrue(e.getMessage().contains("http_proxy, HTTP_PROXY"), e.getMessage());
     }
 
@@ -35,6 +35,6 @@ public class ActionEnvVarNamesTest {
         var env = new LinkedHashMap<String, String>();
         env.put("HTTP_PROXY", "a");
         env.put("HTTPS_PROXY", "b");
-        assertDoesNotThrow(()->Action.checkEnvVarNames("with::env", env, new ActionStepWith()));
+        assertDoesNotThrow(()->Action.checkEnvVarNames("run.fcli::env", env, new ActionStepRunFcliEntry()));
     }
 }

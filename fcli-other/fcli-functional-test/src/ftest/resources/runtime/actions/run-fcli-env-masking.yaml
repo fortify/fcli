@@ -4,7 +4,7 @@ author: ftest
 usage:
   header: Ftest env override masking
   description: |
-    Verifies that values of with::env and run.fcli::env overrides are masked if the corresponding
+    Verifies that values of run.fcli::env overrides are masked if the corresponding
     environment variable is listed in config::mask.env-vars.
 
 config:
@@ -21,11 +21,6 @@ cli.options:
 
 steps:
   - log.info: "start=${#env('FTEST_RUN_FCLI_ENV_SET')}"
-  - with:
-      env:
-        FTEST_RUN_FCLI_ENV_SET: WithOverride456
-      do:
-        - log.info: "with=${#env('FTEST_RUN_FCLI_ENV_SET')}"
   - run.fcli:
       CHILD:
         cmd: action run "${cli.childActionPath}" --progress none --on-unsigned ignore --on-invalid-version ignore
