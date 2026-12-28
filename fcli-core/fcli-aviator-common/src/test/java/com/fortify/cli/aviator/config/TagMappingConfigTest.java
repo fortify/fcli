@@ -14,6 +14,7 @@ package com.fortify.cli.aviator.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -177,6 +178,64 @@ class TagMappingConfigTest {
         assertEquals("dast-tag", dastConfig.getTag_id());
         assertEquals(Set.of("DAST FP", "DAST TP"), dastConfig.getMappedValues());
         assertFalse(dastConfig.hasSuppressionExclusions());
+    }
+
+    @Test
+    void testSastNoneTagIdDisablesOnlySastOutputTag() throws Exception {
+        Path yamlFile = tempDir.resolve("sast-none-tag-mapping.yaml");
+        Files.writeString(yamlFile, """
+                tag_id: "shared-tag"
+                mapping:
+                  tier_1:
+                    fp: { value: "Shared FP", suppress: true }
+                    tp: { value: "Shared TP", suppress: false }
+                    unsure: { suppress: false }
+                  tier_2:
+                    fp: { value: "Shared FP", suppress: false }
+                    tp: { value: "Shared TP", suppress: false }
+                    unsure: { suppress: false }
+                sast:
+                  tag_id: "none"
+                """);
+
+        TagMappingConfig config = ResourceUtil.loadYamlFile(yamlFile.toFile(), TagMappingConfig.class);
+        TagMappingConfig sastConfig = config.resolveForSast();
+        TagMappingConfig dastConfig = config.resolveForDast();
+
+        assertFalse(sastConfig.hasOutputTag());
+        assertNull(sastConfig.getOutputTagId());
+        assertEquals(Set.of(), sastConfig.getMappedValues());
+        assertNull(sastConfig.getOutputTagValue(sastConfig.getResult(true, TagMappingConfig.ResultType.FP)));
+        assertTrue(sastConfig.getResult(true, TagMappingConfig.ResultType.FP).getSuppress());
+        assertEquals("shared-tag", dastConfig.getOutputTagId());
+        assertEquals(Set.of("Shared FP", "Shared TP"), dastConfig.getMappedValues());
+    }
+
+    @Test
+    void testNoneTagIdVariantsAndOverridePrecedence() {
+        TagMappingConfig config = createValidConfig();
+        config.setTag_id(" NONE ");
+        assertFalse(config.resolveForSast().hasOutputTag());
+        assertFalse(config.resolveForDast().hasOutputTag());
+
+        TagMappingConfig.ProductMapping sast = new TagMappingConfig.ProductMapping();
+        sast.setTag_id("sast-tag");
+        config.setSast(sast);
+        assertEquals("sast-tag", config.resolveForSast().getOutputTagId());
+        assertEquals("sast-tag", config.getSastOutputTagId());
+        assertNull(config.resolveForDast().getOutputTagId());
+
+        sast.setTag_id(" none ");
+        config.setTag_id("root-tag");
+        assertNull(config.getSastOutputTagId());
+        sast.setTag_id(null);
+        assertEquals("root-tag", config.getSastOutputTagId());
+
+        config.setSast(null);
+        config.setTag_id(" ");
+        assertThrows(AviatorSimpleException.class, config::resolveForSast);
+        config.setTag_id(null);
+        assertThrows(AviatorSimpleException.class, config::resolveForSast);
     }
 
     @Test

@@ -24,6 +24,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 import com.fortify.cli.aviator.config.IAviatorLogger;
+import com.fortify.cli.aviator.config.TagMappingConfig;
 import com.fortify.cli.aviator.ssc.helper.AviatorSSCTagDefs.TagDefinition;
 import com.fortify.cli.common.json.JsonHelper;
 import com.fortify.cli.ssc._common.rest.ssc.SSCUrls;
@@ -88,6 +89,14 @@ public final class AviatorSSCTagValidator {
         } catch (RuntimeException e) {
             throw new AviatorSimpleException("Cannot determine the current SSC application version primary tag; "
                     + "no audit performed. SSC must expose primaryTag or masterAttrGuid metadata", e);
+        }
+    }
+
+    /** Skips output tag checks when the resolved mapping writes no user-editable tag. */
+    public static void requireValidSastOutput(UnirestInstance unirest, String versionId,
+            TagMappingConfig mapping, ArrayNode tags) {
+        if (mapping.hasOutputTag()) {
+            requireValidSastOutput(unirest, versionId, mapping.getTag_id(), mapping.getMappedValues(), tags);
         }
     }
 

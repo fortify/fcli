@@ -1,5 +1,8 @@
 # Set the SSC tag to use to store Aviator results. Optional.
 # If not set, defaults to "87f2364f-dcd4-49e6-861d-f8d3f351686b"
+# Set to "none" to leave user-editable tags unchanged. Aviator then writes only
+# its own tags, comments and remediations; "value" entries are ignored, but
+# "suppress" and suppression_exclusions still apply.
 tag_id: "87f2364f-dcd4-49e6-861d-f8d3f351686b"
 # Map Aviator results to SSC tag values. “tier_1” are high-confidence cases
 # that by default are suppressed automatically. “tier_2” are the remaining issues.

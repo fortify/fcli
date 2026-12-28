@@ -158,6 +158,45 @@ class DastAuditFPRTest {
     }
 
     @Test
+    void noneTagMappingSuppressesWithoutWritingUserTag() throws Exception {
+        Path fpr = createFpr();
+        Path tagMapping = tempDir.resolve("dast-none-tag-mapping.yaml");
+        Files.writeString(tagMapping, """
+            tag_id: none
+            mapping:
+              tier_1:
+                fp: { value: "Confirmed FP", suppress: false }
+                tp: { value: "Confirmed TP", suppress: false }
+                unsure: { suppress: false }
+              tier_2:
+                fp: { value: "Review FP", suppress: true }
+                tp: { value: "Review TP", suppress: false }
+                unsure: { suppress: false }
+            """);
+        var config = streamConfig();
+
+        DastAuditFprResult result;
+        try (FprHandle handle = new FprHandle(fpr)) {
+            result = DastAuditFPR.audit(handle, config,
+                ResourceUtil.loadYamlFile(tagMapping.toFile(), TagMappingConfig.class),
+                (ignoredConfig, items, total) ->
+                CompletableFuture.completedFuture(DastAuditStreamResult.builder()
+                    .results(List.of(successResult(false, "MEDIUM", AuditTier.SILVER)))
+                    .reservedQuota(1)
+                    .build()));
+        }
+
+        assertEquals(1, result.falsePositivesSuppressed());
+        try (FileSystem zip = FileSystems.newFileSystem(fpr)) {
+            String auditXml = Files.readString(zip.getPath("/audit.xml"));
+            assertTrue(auditXml.contains("suppressed=\"true\""));
+            assertTrue(auditXml.contains("PROCESSED_BY_AVIATOR"));
+            assertFalse(auditXml.contains("id=\"none\""));
+            assertFalse(auditXml.contains(">Review FP<"));
+        }
+    }
+
+    @Test
     void writesOnlyIssuesUpdatedByCurrentAudit() throws Exception {
         Path fpr = createFpr();
         try (FileSystem zip = FileSystems.newFileSystem(fpr)) {

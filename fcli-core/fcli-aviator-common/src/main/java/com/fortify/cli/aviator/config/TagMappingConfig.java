@@ -31,6 +31,8 @@ import lombok.Data;
 @Data @Reflectable
 public class TagMappingConfig {
     public static final String SUPPRESSION_SELECTOR_CATEGORIES = "categories";
+    /** {@code tag_id} value that disables writes to a user-editable output tag. */
+    public static final String NO_OUTPUT_TAG = "none";
 
     private String tag_id = "87f2364f-dcd4-49e6-861d-f8d3f351686b";
     private List<SuppressionExclusion> suppression_exclusions = new ArrayList<>();
@@ -75,6 +77,9 @@ public class TagMappingConfig {
     public TagMappingConfig resolveForSast() {
         TagMappingConfig resolved = resolve(sast);
         resolved.validate();
+        if (!resolved.hasOutputTag()) {
+            return resolved;
+        }
         if (resolved.tag_id == null || resolved.tag_id.isBlank()
                 || Constants.AVIATOR_STATUS_TAG_ID.equalsIgnoreCase(resolved.tag_id)
                 || Constants.AVIATOR_PREDICTION_TAG_ID.equalsIgnoreCase(resolved.tag_id)) {
@@ -142,8 +147,34 @@ public class TagMappingConfig {
         };
     }
 
+    /**
+     * Returns false when {@code tag_id} is {@value #NO_OUTPUT_TAG}. Mapped values are then
+     * ignored; Aviator tags, comments and suppression are still applied.
+     */
+    public boolean hasOutputTag() {
+        return !NO_OUTPUT_TAG.equalsIgnoreCase(tag_id == null ? null : tag_id.trim());
+    }
+
+    /** Returns the output tag GUID, or null when user-editable tag output is disabled. */
+    public String getOutputTagId() {
+        return hasOutputTag() ? tag_id : null;
+    }
+
+    /** Returns the SAST output tag GUID after product overrides, without validation; null for {@value #NO_OUTPUT_TAG}. */
+    public String getSastOutputTagId() {
+        return resolve(sast).getOutputTagId();
+    }
+
+    /** Returns the value to write to the output tag, or null when nothing must be written. */
+    public String getOutputTagValue(Result result) {
+        if (!hasOutputTag() || result == null || result.getValue() == null || result.getValue().isBlank()) {
+            return null;
+        }
+        return result.getValue();
+    }
+
     public Set<String> getMappedValues() {
-        if (mapping == null) {
+        if (mapping == null || !hasOutputTag()) {
             return Collections.emptySet();
         }
         LinkedHashSet<String> values = new LinkedHashSet<>();

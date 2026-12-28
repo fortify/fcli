@@ -14,6 +14,7 @@ package com.fortify.cli.aviator.audit;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -73,6 +74,19 @@ class AuditFPRPrimaryTagTest {
         assertDoesNotThrow(() -> AuditFPR.validateSastTags(template, PRIMARY_GUID, mapping));
         template.getTagDefinitions().add(definition(PRIMARY_GUID, "Duplicate", List.of("Human decision")));
         assertThrows(AviatorSimpleException.class, () -> AuditFPR.validateSastTags(template, PRIMARY_GUID, mapping));
+    }
+
+    @Test
+    void noneOutputTagSkipsOutputValidationButStillChecksPrimary() {
+        FilterTemplate template = template();
+        TagMappingConfig.Mapping tiers = mapping(Constants.EXPLOITABLE).getMapping();
+        TagMappingConfig raw = new TagMappingConfig();
+        raw.setTag_id("none");
+        raw.setMapping(tiers);
+        TagMappingConfig mapping = raw.resolveForSast();
+        assertTrue(mapping.getMappedValues().isEmpty());
+        assertDoesNotThrow(() -> AuditFPR.validateSastTags(template, PRIMARY_GUID, mapping));
+        assertThrows(AviatorSimpleException.class, () -> AuditFPR.validateSastTags(template, Constants.ANALYSIS_TAG_ID, mapping));
     }
 
     private static FilterTemplate template() {

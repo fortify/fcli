@@ -217,7 +217,7 @@ public class AviatorSSCDastAuditCommand extends AbstractSSCJsonNodeOutputCommand
             SSCAppVersionDescriptor appVersion, IAviatorLogger logger,
             TagMappingConfig tagMappingConfig) {
         List<String> warnings = AviatorSSCTagValidator.validatePreUpload(
-            unirest, appVersion.getVersionId(), tagMappingConfig.getTag_id(),
+            unirest, appVersion.getVersionId(), tagMappingConfig.getOutputTagId(),
             tagMappingConfig.getMappedValues(), logger);
         LOG.info("DAST tag validation complete. {} warning(s) found.", warnings.size());
     }
