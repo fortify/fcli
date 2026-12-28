@@ -22,7 +22,8 @@ class ActionExitCodeSpec extends FcliBaseSpec {
             // Do not validate success/failed here; test asserts expected exit code explicitly
             def result = Fcli.run(args, { res -> /* no-op: let test assert exit code */ })
         then:
-           assert result.exitCode == expectedExit
+            assert result.exitCode == expectedExit
+            assert !runFailCmd || result.stderr.any { it.contains("Unmatched argument at index 0: 'nonexistent-command'") }
 
         where:
             exitCode | failCheck | runFailCmd || expectedExit
@@ -30,9 +31,9 @@ class ActionExitCodeSpec extends FcliBaseSpec {
             0        | false     | false      || 0
             0        | true      | false      || 100
             1        | true      | false      || 101
-            null     | false     | true       || 1
-             0       | false     | true       || 1
-             0       | true      | true       || 1
-             1       | true      | true       || 1
+            null     | false     | true       || 2
+            0        | false     | true       || 2
+            0        | true      | true       || 2
+            1        | true      | true       || 2
     }
 }

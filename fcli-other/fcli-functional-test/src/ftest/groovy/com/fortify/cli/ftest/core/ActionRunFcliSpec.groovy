@@ -34,21 +34,20 @@ class ActionRunFcliSpec extends FcliBaseSpec {
 
     def "run.fcli command builder passes option values as single unparsed argument"() {
         given:
-            def value = "x\" --output=json --to-file=injected.txt \"y"
+            // Keep quotes out of the Windows subprocess command line so this tests the nested command builder.
+            def value = 'sample "quoted value" --help'
         when:
             def result = Fcli.run([
                 "action", "run", runFcliBuilderCmdActionPath,
                 "--progress=none",
                 "--on-unsigned=ignore",
-                "--on-invalid-version=ignore",
-                "--value", value
-            ])
+                "--on-invalid-version=ignore"
+            ], [FTEST_BUILDER_QUERY: value])
         then:
             verifyAll(result.stdout) {
                 it.any { it.contains("exitCode=2") }
                 it.any { it.contains("cannot convert '"+value+"'") }
             }
-            !new File("injected.txt").exists()
     }
 
     def "run.fcli still supports legacy command strings"() {
