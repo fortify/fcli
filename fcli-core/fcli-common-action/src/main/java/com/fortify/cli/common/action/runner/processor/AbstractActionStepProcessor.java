@@ -12,6 +12,7 @@
  */
 package com.fortify.cli.common.action.runner.processor;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
@@ -21,23 +22,23 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.POJONode;
 import com.fasterxml.jackson.databind.node.TextNode;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
-import com.fasterxml.jackson.dataformat.yaml.YAMLGenerator;
 import com.formkiq.graalvm.annotations.Reflectable;
 import com.fortify.cli.common.action.model.AbstractActionStepElementForEachRecord;
 import com.fortify.cli.common.action.model.ActionStep;
 import com.fortify.cli.common.action.model.IActionStepElement;
 import com.fortify.cli.common.action.model.IMapKeyAware;
 import com.fortify.cli.common.action.model.MessageWithCause;
+import com.fortify.cli.common.action.runner.ActionEnvVarMaskHelper;
 import com.fortify.cli.common.action.runner.ActionRunnerContextLocal;
 import com.fortify.cli.common.action.runner.ActionRunnerVars;
+import com.fortify.cli.common.action.runner.ActionStepDiagnosticsHelper;
 import com.fortify.cli.common.json.JsonHelper;
 import com.fortify.cli.common.rest.unirest.UnexpectedHttpResponseException;
-import com.fortify.cli.common.spel.wrapper.TemplateExpressionKeySerializer;
+import com.fortify.cli.common.spel.wrapper.TemplateExpression;
+import com.fortify.cli.common.util.EnvHelper;
 import com.fortify.cli.common.util.StringHelper;
 
 import lombok.Data;
@@ -46,7 +47,6 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor @Data @Reflectable
 public abstract class AbstractActionStepProcessor implements IActionStepProcessor {
     protected final Logger LOG = LoggerFactory.getLogger(this.getClass());
-    private static final ObjectMapper yamlObjectMapper = createYamlObjectMapper();
     
     protected static final String asString(Object o) {
         if ( o==null ) {
@@ -105,25 +105,35 @@ public abstract class AbstractActionStepProcessor implements IActionStepProcesso
         return true;
     }
     
+    /**
+     * Evaluate the given environment variable overrides, mapping null or blank values to null
+     * to indicate that the corresponding environment variable should be treated as not set.
+     * Override values for environment variables listed in the action's 'config::mask.env-vars'
+     * property are registered for masking, before the caller installs the overrides.
+     */
+    protected final Map<String, String> evaluateEnvOverrides(Map<String, TemplateExpression> env) {
+        if ( env==null || env.isEmpty() ) { return Map.of(); }
+        var result = EnvHelper.newEnvVarMap();
+        env.forEach((name, expr)->{
+            var value = expr==null ? null : getVars().eval(expr, String.class);
+            result.put(name, StringUtils.isBlank(value) ? null : value);
+        });
+        ActionEnvVarMaskHelper.registerEnvVarMasks(getCtx().getConfig().getAction().getConfig(), result);
+        return Collections.unmodifiableMap(result);
+    }
+
     protected final String getEntryAsString(Object value) {
         if ( value==null ) { return null; }
         try {
             return StringHelper.indent(String.format("%s%s:\n%s", value.getClass().getSimpleName(),
                     value instanceof IMapKeyAware<?> ? String.format(" (%s)", ((IMapKeyAware<?>) value).getKey()) : "",
-                    yamlObjectMapper.writeValueAsString(value)), "    ");
+                    ActionStepDiagnosticsHelper.toYaml(value, getCtx().getConfig().getAction().getConfig())), "    ");
         } catch ( Exception e ) {
             return StringHelper.indent(String.format("(Fallback to unformatted: %s: %s)\n%s", e.getClass().getSimpleName(), e.getMessage(),
                     value.toString()), "  ");
         }
     }
     
-    private static final ObjectMapper createYamlObjectMapper() {
-        return TemplateExpressionKeySerializer.registerOn(new ObjectMapper(
-                new YAMLFactory()
-                    .enable(YAMLGenerator.Feature.MINIMIZE_QUOTES)
-                    .enable(YAMLGenerator.Feature.INDENT_ARRAYS_WITH_INDICATOR)
-                    .disable(YAMLGenerator.Feature.SPLIT_LINES)));
-    }
     
     /**
      * Wraps element execution with generic error handling. Sets lastException* variables,

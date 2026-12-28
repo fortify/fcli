@@ -75,6 +75,12 @@ public final class FcliCommandExecutorFactory {
      * to be expanded as a Picocli argument file reference.
      */
     private final boolean literalArguments;
+    /**
+     * Environment variable overrides to apply while the command is being executed; a {@code null}
+     * value indicates that the environment variable should be treated as not set. These overrides
+     * don't apply to any of the callbacks invoked after command execution, like {@link #onResult}.
+     */
+    private final Map<String, String> envOverrides;
     
     private static final CommandLine getRootCommandLine() {
         return FcliCommandSpecHelper.getRootCommandLine();
@@ -292,7 +298,13 @@ public final class FcliCommandExecutorFactory {
                     LOG.debug("Executing '{}'", String.join(" ", args));
                 }
             }
-            return createCommandLine().execute(args);
+            if ( envOverrides==null || envOverrides.isEmpty() ) {
+                return createCommandLine().execute(args);
+            }
+            LOG.debug("Applying environment variable overrides: {}", envOverrides.keySet());
+            try ( var scope = FcliExecutionContextHolder.current().addEnvOverrides(envOverrides) ) {
+                return createCommandLine().execute(args);
+            }
         }
 
         private void configureParser(CommandSpec spec, boolean lenient, Map<ParserSpec, ParserSpec> originalSettings) {

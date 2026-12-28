@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://fortify.github.io/fcli/schemas/action/fcli-action-schema-dev-2.x.json
+
+author: ftest
+usage:
+  header: Ftest run.fcli env overrides child action
+  description: Child action for verifying run.fcli::env overrides
+
+cli.options:
+  removed:
+    names: --removed
+    description: Defaults to FTEST_RUN_FCLI_ENV_REMOVE
+    required: false
+    default: ${#env('FTEST_RUN_FCLI_ENV_REMOVE')}
+
+steps:
+  - out.write:
+      stdout: "child=${#env('FTEST_RUN_FCLI_ENV_SET')},${#ifBlank(cli.removed, 'unset')}\n"

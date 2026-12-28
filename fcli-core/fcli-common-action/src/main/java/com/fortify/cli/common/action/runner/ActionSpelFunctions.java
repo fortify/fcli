@@ -300,7 +300,7 @@ public class ActionSpelFunctions {
             @SpelFunctionParam(name="moduleName", desc="the name of the module to check for built-in actions") String moduleName,
             @SpelFunctionParam(name="actionName", desc="the name of the action to check for availability") String actionName)
     {
-        var actionEnvValue = EnvHelper.env(ActionRunnerHelper.actionEnvName(envPrefix));
+        var actionEnvValue = EnvHelper.scopedEnv(ActionRunnerHelper.actionEnvName(envPrefix));
         if (StringUtils.isBlank(actionEnvValue)) {
             if (StringUtils.isBlank(actionName)) {
                 return "No built-in action available";
@@ -324,7 +324,7 @@ public class ActionSpelFunctions {
             @SpelFunctionParam(name="skipByDefault", desc="flag indicating whether to skip by default when no relevant environment variables are set") boolean skipByDefault)
     {
         var doEnvName = String.format("DO_%s", envPrefix);
-        var doEnvValue = EnvHelper.env(doEnvName);
+        var doEnvValue = EnvHelper.scopedEnv(doEnvName);
         if (StringUtils.isNotBlank(doEnvValue)) {
             switch (doEnvValue.toLowerCase()) {
             case "true":
@@ -336,7 +336,7 @@ public class ActionSpelFunctions {
                         .format("%s must be either blank, true, or false; current value: %s", doEnvName, doEnvValue));
             }
         }
-        var actionEnvValue = EnvHelper.env(ActionRunnerHelper.actionEnvName(envPrefix));
+        var actionEnvValue = EnvHelper.scopedEnv(ActionRunnerHelper.actionEnvName(envPrefix));
         var extraOptsEnvValue = ActionRunnerHelper.extraOpts(envPrefix);
         if (StringUtils.isNotBlank(actionEnvValue) || StringUtils.isNotBlank(extraOptsEnvValue)) {
             return null;
@@ -356,7 +356,7 @@ public class ActionSpelFunctions {
             @SpelFunctionParam(name="skipByDefault", desc="flag indicating whether to skip by default when no relevant environment variables are set") boolean skipByDefault)
     {
         var doEnvName = String.format("DO_%s", envPrefix);
-        var doEnvValue = EnvHelper.env(doEnvName);
+        var doEnvValue = EnvHelper.scopedEnv(doEnvName);
         if (StringUtils.isNotBlank(doEnvValue)) {
             switch (doEnvValue.toLowerCase()) {
             case "true":
@@ -395,7 +395,7 @@ public class ActionSpelFunctions {
     public static final String skipBlankEnvReason(
             @SpelFunctionParam(name="", desc="the name of the environment variable to check") String envName)
     {
-        return StringUtils.isNotBlank(EnvHelper.env(envName)) ? null : String.format("%s not set", envName);
+        return StringUtils.isNotBlank(EnvHelper.scopedEnv(envName)) ? null : String.format("%s not set", envName);
     }
 
     @SpelFunction(cat=workflow,
@@ -426,7 +426,7 @@ public class ActionSpelFunctions {
         var elts = opts.split(" ");
         for (var elt : elts) {
             var names = elt.split("=");
-            var envValue = EnvHelper.env(names[1]);
+            var envValue = EnvHelper.scopedEnv(names[1]);
             var opt = opt(names[0], envValue);
             if (StringUtils.isNotBlank(opt)) {
                 output.add(opt);

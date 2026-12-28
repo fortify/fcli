@@ -20,6 +20,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.fortify.cli.common.exception.FcliSimpleException;
+import com.fortify.cli.common.util.EnvHelper;
 import com.fortify.cli.common.util.JreHelper;
 import com.fortify.cli.tool._common.helper.ToolInstallationDescriptor.JreSource;
 
@@ -113,11 +114,13 @@ public class ToolJreResolver {
         LOG.debug("Resolving JRE with environment variable fallback (stored path: {}, env var: {})", 
             config.descriptor.getJreHome(), config.descriptor.getJreEnvVar());
         
-        // First try environment variables (handles upgrades)
+        // First try environment variables (handles upgrades). As this selects the Java runtime
+        // for a tool run, honor scoped overrides like those from action run.fcli::env.
         var detectionResult = JreHelper.findJavaHomeWithFallbacks(
             config.envVarPrefixes,
             config.compatibleVersions,
-            config.includeGenericJavaHome
+            config.includeGenericJavaHome,
+            EnvHelper::scopedEnv
         );
         
         if (detectionResult != null) {
