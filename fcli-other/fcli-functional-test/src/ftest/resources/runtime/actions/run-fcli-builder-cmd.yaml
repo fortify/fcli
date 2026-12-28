@@ -8,7 +8,7 @@ usage:
 steps:
   - run.fcli:
       LIST:
-        cmd: ${#fcli.cmd('util all-commands list').option('--query', #env('FTEST_BUILDER_QUERY'))}
+        cmd: "${#fcli.cmd('util all-commands list').option('--query', #env('FTEST_BUILDER_QUERY'))}"
         status.check: false
         stderr: collect
   - out.write:
