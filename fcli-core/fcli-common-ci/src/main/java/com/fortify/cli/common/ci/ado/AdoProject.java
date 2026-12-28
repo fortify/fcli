@@ -16,9 +16,13 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Function;
 
+import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.formkiq.graalvm.annotations.Reflectable;
+import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.json.JsonHelper;
 import com.fortify.cli.common.rest.unirest.HttpHeader;
 import com.fortify.cli.common.util.Break;
@@ -37,8 +41,11 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class AdoProject {
     private final UnirestInstance unirest;
-    private final String organization;
     private final String project;
+
+    public AdoProject(UnirestInstance unirest, String organization, String project) {
+        this(unirest, project);
+    }
     
     /**
      * Publish test results to Azure DevOps (available on all tiers).
@@ -82,12 +89,15 @@ public class AdoProject {
      * @return Created thread object
      */
     public ObjectNode createPullRequestThread(String repositoryId, String pullRequestId, String comment) {
+        requirePathSegment("project", project);
+        requirePathSegment("repository ID or name", repositoryId);
+        requirePathSegment("pull request ID", pullRequestId);
         var body = JsonHelper.getObjectMapper().createObjectNode();
         var commentsArray = body.putArray("comments");
         commentsArray.addObject().put("content", comment);
-        
+
         return unirest
-            .post("/{project}/_apis/git/repositories/{repositoryId}/pullRequests/{pullRequestId}/threads")
+            .post(repositoryPath() + "/pullRequests/{pullRequestId}/threads")
             .routeParam("project", project)
             .routeParam("repositoryId", repositoryId)
             .routeParam("pullRequestId", pullRequestId)
@@ -95,6 +105,40 @@ public class AdoProject {
             .body(body)
             .asObject(ObjectNode.class)
             .getBody();
+    }
+
+    /**
+     * Create a pull request in the specified repository.
+     *
+     * @param repositoryId Repository ID or name
+     * @param body Azure DevOps pull request creation body
+     * @return Created pull request object
+     */
+    public ObjectNode createPullRequest(String repositoryId, ObjectNode body) {
+        requirePathSegment("project", project);
+        requirePathSegment("repository ID or name", repositoryId);
+        if (body == null) {
+            throw new FcliSimpleException("An Azure DevOps pull request body is required.");
+        }
+        return unirest
+            .post(repositoryPath() + "/pullrequests")
+            .routeParam("project", project)
+            .routeParam("repositoryId", repositoryId)
+            .queryString("api-version", "7.1")
+            .body(body)
+            .asObject(ObjectNode.class)
+            .getBody();
+    }
+
+    private String repositoryPath() {
+        var separator = Strings.CS.endsWith(unirest.config().getDefaultBaseUrl(), "/") ? "" : "/";
+        return separator + "{project}/_apis/git/repositories/{repositoryId}";
+    }
+
+    private static void requirePathSegment(String name, String value) {
+        if (StringUtils.isBlank(value) || ".".equals(value) || "..".equals(value)) {
+            throw new FcliSimpleException("A valid Azure DevOps " + name + " is required.");
+        }
     }
     
     /**
