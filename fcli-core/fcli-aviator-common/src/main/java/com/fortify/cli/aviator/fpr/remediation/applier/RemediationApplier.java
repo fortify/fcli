@@ -89,19 +89,22 @@ public final class RemediationApplier {
     }
 
     /**
-     * Try canonical hash first (matches the new AuditProcessor form), then legacy raw-content
-     * hash so pre-fix FPRs still match. Try each with BOTH UTF-8 and the file's declared source
-     * encoding — the doc's "5 of 53 files not valid UTF-8" case fails when audit and apply disagree
-     * on the encoding used for the getBytes step; accepting the source-encoding form covers it.
+     * Try canonical and legacy hashes, including legacy content without its final line ending.
+     * Try each with both UTF-8 and the file's declared source encoding.
      */
     private boolean tryHashMatch(String instanceId, String filename, String fileHash, Charset sourceEncoding, String content,
             String originalContent) {
         String canonicalStr = FileUtil.canonicalizeForHash(content);
         String legacyStr = originalContent;
+        int trailingLineEndingLength = legacyStr.endsWith("\r\n") ? 2
+            : legacyStr.endsWith("\n") || legacyStr.endsWith("\r") ? 1 : 0;
+        String legacyWithoutFinalNewline = legacyStr.substring(0, legacyStr.length() - trailingLineEndingLength);
         String canonicalHashUtf8 = calculateHashBase64Bytes(canonicalStr.getBytes(StandardCharsets.UTF_8), "SHA-256");
         String legacyHashUtf8 = calculateHashBase64Bytes(legacyStr.getBytes(StandardCharsets.UTF_8), "SHA-256");
+        String legacyTrimmedHashUtf8 = calculateHashBase64Bytes(legacyWithoutFinalNewline.getBytes(StandardCharsets.UTF_8), "SHA-256");
         String canonicalHashSrc = calculateHashBase64Bytes(canonicalStr.getBytes(sourceEncoding), "SHA-256");
         String legacyHashSrc = calculateHashBase64Bytes(legacyStr.getBytes(sourceEncoding), "SHA-256");
+        String legacyTrimmedHashSrc = calculateHashBase64Bytes(legacyWithoutFinalNewline.getBytes(sourceEncoding), "SHA-256");
         boolean fileHashMatches;
         String matchedForm;
         if (canonicalHashUtf8.equals(fileHash)) {
@@ -116,6 +119,12 @@ public final class RemediationApplier {
         } else if (legacyHashSrc.equals(fileHash)) {
             fileHashMatches = true;
             matchedForm = "legacy/" + sourceEncoding.name();
+        } else if (legacyTrimmedHashUtf8.equals(fileHash)) {
+            fileHashMatches = true;
+            matchedForm = "legacy without final newline";
+        } else if (legacyTrimmedHashSrc.equals(fileHash)) {
+            fileHashMatches = true;
+            matchedForm = "legacy without final newline/" + sourceEncoding.name();
         } else {
             fileHashMatches = false;
             matchedForm = "none";
@@ -218,7 +227,9 @@ public final class RemediationApplier {
         if (newCodeLines.isEmpty()) return;
         if (lineFrom > 1 && newCodeLines.size() > 1) {
             String lineBefore = originalLines.get(lineFrom - 2);
-            if (boundaryLinesMatch(lineBefore, newCodeLines.get(0))) {
+            String firstLine = newCodeLines.get(0);
+            if (boundaryLinesMatch(lineBefore, firstLine)
+                    && !replacesBoundaryLine(originalLines.get(lineFrom - 1), firstLine)) {
                 LOG.debug("Remediation {} for '{}': dropping duplicated leading boundary token in NewCode (matches line {})",
                     instanceId, filename, lineFrom - 1);
                 newCodeLines.remove(0);
@@ -226,7 +237,9 @@ public final class RemediationApplier {
         }
         if (lineTo < originalLines.size() && newCodeLines.size() > 1) {
             String lineAfter = originalLines.get(lineTo);
-            if (boundaryLinesMatch(lineAfter, newCodeLines.get(newCodeLines.size() - 1))) {
+            String lastLine = newCodeLines.get(newCodeLines.size() - 1);
+            if (boundaryLinesMatch(lineAfter, lastLine)
+                    && !replacesBoundaryLine(originalLines.get(lineTo - 1), lastLine)) {
                 LOG.debug("Remediation {} for '{}': dropping duplicated trailing boundary token in NewCode (matches line {})",
                     instanceId, filename, lineTo + 1);
                 newCodeLines.remove(newCodeLines.size() - 1);
@@ -236,9 +249,12 @@ public final class RemediationApplier {
 
     private boolean boundaryLinesMatch(String a, String b) {
         if (a == null || b == null) return false;
-        String normA = a.trim().replaceAll("\\s+", " ");
-        String normB = b.trim().replaceAll("\\s+", " ");
-        return !normA.isEmpty() && normA.equals(normB);
+        // Identical tokens at different indentation can close different scopes.
+        return !a.isBlank() && a.stripTrailing().equals(b.stripTrailing());
+    }
+
+    private boolean replacesBoundaryLine(String originalLine, String replacementLine) {
+        return originalLine.strip().equals(replacementLine.strip());
     }
 
     private void validateLineRange(int lineFrom, int lineTo, int sourceLineCount, String filename) {
