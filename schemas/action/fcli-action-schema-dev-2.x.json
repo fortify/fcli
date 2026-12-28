@@ -641,6 +641,12 @@
         "cmd" : {
           "$ref" : "#/$defs/TemplateExpression"
         },
+        "env" : {
+          "type" : "object",
+          "additionalProperties" : {
+            "$ref" : "#/$defs/TemplateExpression"
+          }
+        },
         "stdout" : {
           "type" : "string",
           "enum" : [ "show", "collect", "suppress" ]

@@ -1,6 +1,6 @@
 ---
 title: 'Fcli Action Development Guide'
-fcli_version: 0.20261224.145755-dev_v3.x
+fcli_version: 0.20261228.122336-dev_v3.x
 ---
 
 <!DOCTYPE html>
@@ -17,13 +17,13 @@ fcli_version: 0.20261224.145755-dev_v3.x
 </head>
 <body class="article toc2 toc-left">
 
-{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261224.145755-dev_v3.x" %}
+{% include banner.html bannerTitle="FCLI: The Universal Fortify CLI" currentVersion="0.20261228.122336-dev_v3.x" %}
 
 
 <div id="header">
 <h1>Fcli Action Development Guide</h1>
 <div class="details">
-<span id="revnumber">version 0.20261224.145755-dev_v3.x</span>
+<span id="revnumber">version 0.20261228.122336-dev_v3.x</span>
 </div>
 <div id="toc" class="toc2">
 <div id="toctitle">Table of Contents</div>
@@ -252,7 +252,7 @@ fcli_version: 0.20261224.145755-dev_v3.x
 </thead>
 <tbody>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">0.20261224.145755-dev_v3.x</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.20261228.122336-dev_v3.x</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">2.11.0</p></td>
 </tr>
 </tbody>
@@ -374,7 +374,7 @@ your action YAML file, your IDE or YAML editor may automatically provide support
 YAML files. If not, try closing and re-opening the YAML file, or consult the documentation of your IDE or YAML editor.</p>
 </div>
 <div class="paragraph">
-<p>As shown in the sample schema statements above, the current fcli version 0.20261224.145755-dev_v3.x supports
+<p>As shown in the sample schema statements above, the current fcli version 0.20261228.122336-dev_v3.x supports
 schema version <a href="https://fortify.github.io/fcli/schemas/action/fcli-action-schema-2.11.0.json">2.11.0</a>. Other
 fcli versions may support different schema versions. In general, fcli provides backward compatibility for earlier schema
 versions with the same schema major version range, and forward compatibility for later schema patch versions within the
@@ -1120,6 +1120,17 @@ steps:
             .optionDefault('--notes', global.ci.notes)}
       CHECK_POLICY: # Runs CHECK_POLICY_ACTION if defined, adds CHECK_POLICY_EXTRA_OPTS
         cmd: ${#fcli.action('fod', 'check-policy').option('--rel', global.ci.rel)}</code></pre>
+</div>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-yaml" data-lang="yaml">steps:
+  - run.fcli:
+      PACKAGE: # Ignore USE_PACKAGE, and pass the given PACKAGE_EXTRA_OPTS to the package action
+        cmd: ${#fcli.action('fod', 'package').option('--source-dir', cli.sourceDir)}
+        env:
+          USE_PACKAGE: ""
+          PACKAGE_EXTRA_OPTS: ${cli.packageExtraOpts}</code></pre>
 </div>
 </div>
 <div class="listingblock">
@@ -2600,6 +2611,17 @@ steps:
 <div class="content">
 <pre class="highlight"><code class="language-yaml" data-lang="yaml">steps:
   - run.fcli:
+      PACKAGE: # Ignore USE_PACKAGE, and pass the given PACKAGE_EXTRA_OPTS to the package action
+        cmd: ${#fcli.action('fod', 'package').option('--source-dir', cli.sourceDir)}
+        env:
+          USE_PACKAGE: ""
+          PACKAGE_EXTRA_OPTS: ${cli.packageExtraOpts}</code></pre>
+</div>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-yaml" data-lang="yaml">steps:
+  - run.fcli:
       process-av:
         cmd: ssc av ls
         records.for-each:
@@ -2646,6 +2668,26 @@ steps:
 <p class="tableblock">fcli fod rel ls</p>
 <p class="tableblock">${#fcli.cmd('ssc appversion get').option('--av', av.id).option('--embed', 'attrValuesByName')}</p>
 <p class="tableblock">Command strings are split on whitespace, with double quotes grouping words; this is done after evaluating any <code>${&#8230;&#8203;}</code> expressions. As such, quotes and whitespace in evaluated values affect how the command is split. Never interpolate values from untrusted sources, like repository names, branch names or other values received from external systems, into a command string; use a command builder instead, which passes such values as single, literal arguments.<br></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">env</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">map&lt;string,<a href="#expression">expression</a>&gt;</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Optional map of SpEL template expressions: Environment variables to override while running this fcli command. Map keys specify environment variable names; map values specify the corresponding values. If a value evaluates to null or a blank string, the environment variable is treated as not set, for example to prevent a nested action from using a default value taken from that environment variable. Names are matched case-insensitively within fcli, so names may not differ only in case; subprocesses receive the name as specified.</p>
+<p class="tableblock">The map values are evaluated first, without the overrides applied. The overrides then apply while evaluating the 'cmd' expression, including environment customization like '&lt;envPrefix&gt;_EXTRA_OPTS' (allowing such options to be replaced or suppressed), to the fcli command itself, any fcli commands run by that command (like commands run by a nested action), and any tools run by that command (like 'fcli tool &#8230;&#8203; run'); overrides take precedence over environment variables set by fcli for a specific tool. They intentionally don&#8217;t apply to the 'on.success', 'on.fail' or 'records.for-each' steps of this 'run.fcli' entry, nor to any subsequent steps, to avoid overrides unexpectedly affecting fcli commands run from those steps.</p>
+<p class="tableblock">To run a command multiple times with the same (or similar) overrides, define an action function that runs the command, passing any varying values as function arguments, and call that function using '#fn.call(&#8230;&#8203;)'. For example:</p>
+<p class="tableblock">functions:<br>
+  runMyTool:<br>
+    export: false<br>
+    args:<br>
+      token: { required: true }<br>
+    steps:<br>
+      - run.fcli:<br>
+          tool:<br>
+            cmd: ${#fcli.cmd('tool my-tool run').params(&#8230;&#8203;)}<br>
+            env:<br>
+              MY_TOOL_TOKEN: ${args.token}<br>
+              MY_TOOL_DEFAULTS: ""</p>
+<p class="tableblock">Overrides only affect '#env(&#8230;&#8203;)' expressions (in any SpEL expression evaluated while the overrides are active, including action option defaults and expressions passed to the fcli command itself, like '--query' or '--output expr=&#8230;&#8203;'), other action functions that read environment variables like '#optsFromEnv(&#8230;&#8203;)', action environment customization like '&lt;envPrefix&gt;_EXTRA_OPTS', 'env:' option value sources, and tools run through 'fcli tool &#8230;&#8203; run' (the subprocess environment, and the '&lt;TOOL&gt;JAVA_HOME' or 'JAVA_HOME' lookup used to select a Java executable). Other environment variables that fcli reads, like 'FCLI_DEFAULT_*' option defaults or proxy, trust store, data directory and CI system settings, are not affected.<br></p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">stdout</p></td>
@@ -6187,7 +6229,7 @@ values provided in the mapping object.</p>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Returns</strong></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">The value of the given environment variable, or <code>null</code> if the environment variable is not set or its value is blank</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The value of the given environment variable, or <code>null</code> if the environment variable is not set or its value is blank. Within an fcli command run from an action through <code>run.fcli</code> with <code>env</code> overrides, the overridden value is returned</p></td>
 </tr>
 </tbody>
 </table>
@@ -7320,8 +7362,8 @@ This method does NOT process other references - call render() first if needed.</
 </div>
 <div id="footer">
 <div id="footer-text">
-Version 0.20261224.145755-dev_v3.x<br>
-Last updated 2026-12-24 15:01:41 UTC
+Version 0.20261228.122336-dev_v3.x<br>
+Last updated 2026-12-28 12:27:02 UTC
 </div>
 </div>
 </body>
