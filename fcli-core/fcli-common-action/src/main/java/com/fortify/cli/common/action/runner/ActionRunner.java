@@ -15,17 +15,12 @@ package com.fortify.cli.common.action.runner;
 import java.io.OutputStreamWriter;
 import java.util.Map;
 
-import org.apache.commons.lang3.StringUtils;
-
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fortify.cli.common.action.model.ActionInputMask;
 import com.fortify.cli.common.action.model.ActionStepCheckEntry;
 import com.fortify.cli.common.action.model.ActionStepCheckEntry.CheckStatus;
 import com.fortify.cli.common.action.runner.processor.ActionCliOptionsProcessor;
 import com.fortify.cli.common.action.runner.processor.ActionStepProcessorSteps;
 import com.fortify.cli.common.json.JsonHelper;
-import com.fortify.cli.common.log.LogMaskHelper;
-import com.fortify.cli.common.log.LogMaskSource;
 import com.fortify.cli.common.output.writer.record.IRecordWriter;
 import com.fortify.cli.common.output.writer.record.RecordWriterConfig;
 import com.fortify.cli.common.output.writer.record.RecordWriterFactory;
@@ -122,20 +117,6 @@ public class ActionRunner {
     }
     
     private final void maskEnvVars() {
-        var envVarMasks = config.getAction().getConfig().getEnvVarMasks();
-        if ( envVarMasks!=null ) {
-            envVarMasks.forEach(this::maskEnvVar);
-        }
-    }
-
-    private void maskEnvVar(String envVar, ActionInputMask maskConfig) {
-        var value = System.getenv(envVar);
-        if ( StringUtils.isNotBlank(value) ) {
-            var description = maskConfig.getDescription();
-            if ( StringUtils.isBlank(description)) {
-                description = envVar;
-            }
-            LogMaskHelper.INSTANCE.registerValue(maskConfig.getSensitivityLevel(), LogMaskSource.ENV_VAR, description, value, maskConfig.getPattern());
-        }
+        ActionEnvVarMaskHelper.registerEnvVarMasks(config.getAction().getConfig());
     }
 }

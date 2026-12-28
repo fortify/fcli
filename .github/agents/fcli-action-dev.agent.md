@@ -22,7 +22,8 @@ Generate full reference docs: `./gradlew generateAsciiDocActionDevelopment`
 
 ## YAML/SpEL Gotchas
 
-- `#` = comment in YAML → quote expressions: `"${#opt('x', val)}"`
+- `#` = comment in YAML → quote expressions: `"${#ifBlank(x, 'y')}"`; also quote values containing `: `
+- `run.fcli` commands with non-constant values → use `${#fcli.cmd('<command name only>').option(...)}`/`${#fcli.action(...)}` builders, never `${...}` inside command strings
 - `:` in ternary → quote or remove spaces
 - Prefer `#ifBlank(value, default)` over ternary
 - `do:` is current standard for nesting (not `steps:`)

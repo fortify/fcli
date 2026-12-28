@@ -47,7 +47,13 @@ public final class ActionRunnerContextSpelFunctions {
         return RUN_ID;
     }
     
-    @SpelFunction(cat=workflow, returns="String listing non-blank command-line options copied from the given `cli.options` group")
+    @SpelFunction(cat=workflow, desc="""
+            Legacy string form of `#fcli.cmd(...).optionsFromGroup(...)`. Each option is rendered as \
+            `"--name=value" `, and the result is re-split on whitespace and quotes when run as part of a \
+            command string, so values containing quotes may change the command arguments. Options of \
+            `type: array` are omitted. Prefer `.optionsFromGroup(...)` on a command builder.
+            """,
+            returns="String listing non-blank command-line options copied from the given `cli.options` group")
     public final String copyParametersFromGroup(
         @SpelFunctionParam(name="group", desc="the `cli.options` group name from which to copy CLI options") String group) 
     {

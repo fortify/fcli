@@ -105,7 +105,8 @@ public final class SpelFunctionDescriptorsFactory {
         Stream<SpelFunctionDescriptor> parentStream = Stream.of(parentDescriptor);
         
         // Check if we should render returned functions
-        if (parentDescriptor.getRenderSubFunctionsMode() == RenderSubFunctionsMode.AUTO) {
+        var parentRenderMode = parentDescriptor.getRenderSubFunctionsMode();
+        if (parentRenderMode == RenderSubFunctionsMode.AUTO || parentRenderMode == RenderSubFunctionsMode.NONE) {
             return parentStream;
         }
         
@@ -187,6 +188,7 @@ public final class SpelFunctionDescriptorsFactory {
         return switch(mode) {
             case SECTION -> RenderSubFunctionsMode.SECTION;
             case INLINE -> RenderSubFunctionsMode.INLINE;
+            case NONE -> RenderSubFunctionsMode.NONE;
             case AUTO -> returnType.isAnnotationPresent(SpelFunctions.class) 
                 ? RenderSubFunctionsMode.SECTION
                 : RenderSubFunctionsMode.AUTO;

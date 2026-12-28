@@ -17,7 +17,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 
 import com.fortify.cli.common.cli.util.FcliCommandSpecHelper;
 import com.fortify.cli.common.log.LogSensitivityLevel;
@@ -50,8 +49,18 @@ public final class MCPToolArgHandlers {
         this.schema = createSchema(mcpToolArgHandlers);
     }
     
-    public final String getFcliCmdArgs(Map<String, Object> toolArgs) {
-        return mcpToolArgHandlers.stream().map(h->h.getFcliCmdArgs(toolArgs==null?Map.of():toolArgs)).collect(Collectors.joining(" ")).trim();
+    public final List<String> getFcliArgs(Map<String, Object> toolArgs) {
+        var options = new ArrayList<String>();
+        var positionals = new ArrayList<String>();
+        for ( var handler : mcpToolArgHandlers ) {
+            var target = handler instanceof MCPToolArgHandlerFcliParam ? positionals : options;
+            target.addAll(handler.getFcliArgs(toolArgs==null ? Map.of() : toolArgs));
+        }
+        if ( !positionals.isEmpty() ) {
+            options.add("--");
+            options.addAll(positionals);
+        }
+        return options;
     }
 
     private static final List<IMCPToolArgHandler> createToolSpecArgHelpers(CommandSpec spec, boolean paged) {

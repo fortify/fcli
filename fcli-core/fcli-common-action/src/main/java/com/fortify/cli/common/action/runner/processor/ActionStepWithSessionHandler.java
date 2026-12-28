@@ -55,8 +55,9 @@ public class ActionStepWithSessionHandler implements IActionStepWithHandler {
     }
     
     private final void processFcliSessionCmd(TemplateExpression cmd) {
-        FcliCommandExecutorFactory.builder()
-            .cmd(ctx.getVars().eval(cmd, String.class))
+        // Environment customization is only enabled if explicitly configured on a command builder
+        new ActionFcliCommandResolver(ctx).resolve(cmd, null, false)
+            .configure(FcliCommandExecutorFactory.builder())
             .build().create().execute();
     }
 }

@@ -38,6 +38,13 @@ public class WrappedExpression implements Expression {
     }
     
     /**
+     * @return The wrapped {@link Expression}, for subclasses that need to inspect its structure
+     */
+    protected final Expression getTarget() {
+        return target;
+    }
+
+    /**
      * @see org.springframework.expression.Expression#getValue()
      * @return The evaluation result
      * @throws EvaluationException if there is a problem during evaluation

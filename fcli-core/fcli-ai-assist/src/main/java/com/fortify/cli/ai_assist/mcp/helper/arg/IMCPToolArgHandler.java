@@ -12,7 +12,13 @@
  */
 package com.fortify.cli.ai_assist.mcp.helper.arg;
 
+import java.lang.reflect.Array;
+import java.util.Collection;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import io.modelcontextprotocol.spec.McpSchema.JsonSchema;
 
@@ -28,8 +34,21 @@ public interface IMCPToolArgHandler {
     public void updateSchema(JsonSchema schema);
     
     /**
-     * This method allows implementations to generate fcli command arguments based on the given MCP tool arguments.
-     * If no arguments are to be added, this should return an empty string.  
+     * Generate individual fcli arguments based on the given MCP tool arguments.
      */
-    public String getFcliCmdArgs(Map<String, Object> toolArgs);
+    public List<String> getFcliArgs(Map<String, Object> toolArgs);
+
+    static Stream<String> streamValues(Object value) {
+        Stream<?> values;
+        if ( value==null ) {
+            values = Stream.empty();
+        } else if ( value.getClass().isArray() ) {
+            values = IntStream.range(0, Array.getLength(value)).mapToObj(i->Array.get(value, i));
+        } else if ( value instanceof Collection<?> collection ) {
+            values = collection.stream();
+        } else {
+            values = Stream.of(value);
+        }
+        return values.filter(Objects::nonNull).map(Object::toString);
+    }
 }

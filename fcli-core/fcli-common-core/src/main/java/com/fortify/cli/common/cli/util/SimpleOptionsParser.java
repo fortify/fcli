@@ -109,6 +109,8 @@ public final class SimpleOptionsParser {
                 var argElts = argWithPossibleValue.split("=", 2);
                 var arg = argElts[0];
                 var optionDescriptor = descriptorsByOptionNames.get(arg);
+                // Re-insert repeated options, so the last occurrence wins, also across aliases
+                result.remove(arg);
                 if ( optionDescriptor==null ) {
                     validationErrors.add("Unknown command line option: "+arg);
                 } else if ( argElts.length==2 ) {

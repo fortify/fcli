@@ -13,6 +13,7 @@
 package com.fortify.cli.common.action.model;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 
 import com.fasterxml.jackson.annotation.JsonClassDescription;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -30,6 +31,7 @@ import com.fortify.cli.common.util.OutputHelper.OutputType;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
+import lombok.ToString;
 
 /**
  * This class describes a 'run.fcli' element.
@@ -55,6 +57,40 @@ import lombok.NoArgsConstructor;
                 cmd: ssc av ls
                 records.collect: true
           - log.debug: ${avList.records}
+        ""","""
+        steps:
+          - run.fcli:
+              getAv:
+                cmd: ${#fcli.cmd('ssc appversion get').option('--av', cli.appversion).option('--embed', 'attrValuesByName')}
+        ""","""
+        steps:
+          - run.fcli:
+              createRel:
+                cmd: >-
+                  ${#fcli.cmd('fod release create')
+                    .optionsFromGroup('rel_create_opts')
+                    .param(cli.release)}
+        ""","""
+        config:
+          run.fcli.env-customization.default: true
+        steps:
+          - run.fcli:
+              SAST_SCAN: # Adds SAST_SCAN_EXTRA_OPTS, which may override --notes but not --rel
+                cmd: >-
+                  ${#fcli.cmd('fod sast-scan start')
+                    .option('--store', 'fod_sast_scan')
+                    .option('--rel', global.ci.rel)
+                    .optionDefault('--notes', global.ci.notes)}
+              CHECK_POLICY: # Runs CHECK_POLICY_ACTION if defined, adds CHECK_POLICY_EXTRA_OPTS
+                cmd: ${#fcli.action('fod', 'check-policy').option('--rel', global.ci.rel)}
+        ""","""
+        steps:
+          - run.fcli:
+              PACKAGE: # Ignore USE_PACKAGE, and pass the given PACKAGE_EXTRA_OPTS to the package action
+                cmd: ${#fcli.action('fod', 'package').option('--source-dir', cli.sourceDir)}
+                env:
+                  USE_PACKAGE: ""
+                  PACKAGE_EXTRA_OPTS: ${cli.packageExtraOpts}
         """,
         ActionStepRunFcliEntry.SAMPLE_SNIPPET_FOR_EACH})
 public final class ActionStepRunFcliEntry extends AbstractActionStepElement implements IMapKeyAware<String> {
@@ -108,15 +144,71 @@ public final class ActionStepRunFcliEntry extends AbstractActionStepElement impl
     @JsonProperty(value = "group", required = false) private String group;
     
     @JsonPropertyDescription("""
-        Required SpEL template expression: The fcli command to run. This can be \
-        specified with or without the 'fcli' command itself. Some examples:
-        
-        ssc appversion get --av ${av.id} --embed=attrValuesByName
+        Required SpEL template expression: The fcli command to run, specified either as a plain \
+        command string, or as a single `${...}` expression that returns a command builder created \
+        through `#fcli.cmd(...)` or `#fcli.action(...)`. Some examples:
         
         fcli fod rel ls
+
+        ${#fcli.cmd('ssc appversion get').option('--av', av.id).option('--embed', 'attrValuesByName')}
+
+        Command strings are split on whitespace, with double quotes grouping words; this is done \
+        after evaluating any `${...}` expressions. As such, quotes and whitespace in evaluated values \
+        affect how the command is split. Never interpolate values from untrusted sources, like \
+        repository names, branch names or other values received from external systems, into a \
+        command string; use a command builder instead, which passes such values as single, \
+        literal arguments.
         """)
     @JsonProperty(value = "cmd", required = true) private TemplateExpression cmd;
     
+    @JsonPropertyDescription("""
+        Optional map of SpEL template expressions: Environment variables to override while running \
+        this fcli command. Map keys specify environment variable names; map values specify the \
+        corresponding values. If a value evaluates to null or a blank string, the environment \
+        variable is treated as not set, for example to prevent a nested action from using a \
+        default value taken from that environment variable. Names are matched case-insensitively within fcli, so names may not differ only in case; \
+        subprocesses receive the name as specified.
+
+        The map values are evaluated first, without the overrides applied. The overrides then apply \
+        while evaluating the 'cmd' expression, including environment customization like \
+        '<envPrefix>_EXTRA_OPTS' (allowing such options to be replaced or suppressed), to the fcli \
+        command itself, any fcli commands run by that command (like commands run by a nested action), \
+        and any tools run by that command (like 'fcli tool ... run'); overrides take precedence over \
+        environment variables set by fcli for a specific tool. They intentionally don't apply to the 'on.success', 'on.fail' or \
+        'records.for-each' steps of this 'run.fcli' entry, nor to any subsequent steps, to avoid \
+        overrides unexpectedly affecting fcli commands run from those steps.
+
+        To run a command multiple times with the same (or similar) overrides, define an action \
+        function that runs the command, passing any varying values as function arguments, and \
+        call that function using '#fn.call(...)'. For example:
+
+        functions:
+          runMyTool:
+            export: false
+            args:
+              token: { required: true }
+            steps:
+              - run.fcli:
+                  tool:
+                    cmd: ${#fcli.cmd('tool my-tool run').params(...)}
+                    env:
+                      MY_TOOL_TOKEN: ${args.token}
+                      MY_TOOL_DEFAULTS: ""
+
+        Overrides only affect '#env(...)' expressions (in any SpEL expression evaluated while the \
+        overrides are active, including action option defaults and expressions passed to the fcli \
+        command itself, like '--query' or '--output expr=...'), other action functions that read \
+        environment variables like '#optsFromEnv(...)', action environment customization like \
+        '<envPrefix>_EXTRA_OPTS', 'env:' option value sources, and tools run through \
+        'fcli tool ... run' (the subprocess environment, and the '<TOOL>JAVA_HOME' or 'JAVA_HOME' \
+        lookup used to select a Java executable). Other environment variables that fcli reads, like \
+        'FCLI_DEFAULT_*' option defaults or proxy, trust store, data directory and CI system settings, \
+        are not affected.
+        """)
+    // Excluded from toString(), as values may be sensitive and haven't been registered for masking yet
+    @ToString.Exclude
+    @JsonProperty(value = "env", required = false) private LinkedHashMap<String, TemplateExpression> env;
+
     @JsonPropertyDescription("""
         Optional enum value: Specify how to handle output written to stdout by this fcli command:
             
@@ -194,6 +286,7 @@ public final class ActionStepRunFcliEntry extends AbstractActionStepElement impl
      */
     public final void postLoad(Action action) {
         Action.checkNotNull("fcli cmd", cmd, this);
+        Action.checkEnvVarNames("run.fcli::env", env, this);
     }
     
     /**

@@ -19,6 +19,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.concurrent.TimeUnit;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -71,11 +72,19 @@ public final class JreHelper {
      * @return JreDetectionResult with Java home path and env var name, or null if not found
      */
     public static JreDetectionResult findJavaHomeFromEnv(String[] envPrefixes, String[] compatibleVersions) {
+        return findJavaHomeFromEnv(envPrefixes, compatibleVersions, EnvHelper::env);
+    }
+
+    /**
+     * Like {@link #findJavaHomeFromEnv(String[], String[])}, but using the given function to look up
+     * environment variable values, for example {@link EnvHelper#scopedEnv(String)}.
+     */
+    public static JreDetectionResult findJavaHomeFromEnv(String[] envPrefixes, String[] compatibleVersions, UnaryOperator<String> envLookup) {
         // Check tool-specific _JAVA_HOME environment variables
         if (envPrefixes != null) {
             for (String prefix : envPrefixes) {
                 String envVarName = prefix + "_JAVA_HOME";
-                String javaHome = EnvHelper.env(envVarName);
+                String javaHome = envLookup.apply(envVarName);
                 if (StringUtils.isNotBlank(javaHome)) {
                     return new JreDetectionResult(javaHome, envVarName);
                 }
@@ -90,7 +99,7 @@ public final class JreHelper {
                 // Try JAVA_HOME_<version>_<arch> with raw os.arch value (e.g., JAVA_HOME_17_AMD64, JAVA_HOME_17_X86_64, JAVA_HOME_17_AARCH64)
                 if (StringUtils.isNotBlank(osArch)) {
                     String envVarName = "JAVA_HOME_" + version + "_" + osArch;
-                    String javaHome = EnvHelper.env(envVarName);
+                    String javaHome = envLookup.apply(envVarName);
                     if (StringUtils.isNotBlank(javaHome)) {
                         return new JreDetectionResult(javaHome, envVarName);
                     }
@@ -101,7 +110,7 @@ public final class JreHelper {
                 {
                     String githubActionsArch = PlatformHelper.getGitHubActionsArchSuffix();
                     String envVarName = "JAVA_HOME_" + version + "_" + githubActionsArch;
-                    String javaHome = EnvHelper.env(envVarName);
+                    String javaHome = envLookup.apply(envVarName);
                     if (StringUtils.isNotBlank(javaHome)) {
                         return new JreDetectionResult(javaHome, envVarName);
                     }
@@ -109,7 +118,7 @@ public final class JreHelper {
                 
                 // Try JAVA_HOME_<version>
                 String envVarName = "JAVA_HOME_" + version;
-                String javaHome = EnvHelper.env(envVarName);
+                String javaHome = envLookup.apply(envVarName);
                 if (StringUtils.isNotBlank(javaHome)) {
                     return new JreDetectionResult(javaHome, envVarName);
                 }
@@ -127,12 +136,20 @@ public final class JreHelper {
      * @return Path to Java home directory, or null if not found
      */
     public static String findJavaHome(String majorVersion) {
+        return findJavaHome(majorVersion, EnvHelper::env);
+    }
+
+    /**
+     * Like {@link #findJavaHome(String)}, but using the given function to look up the
+     * {@code JAVA_HOME} and {@code PATH} environment variables.
+     */
+    public static String findJavaHome(String majorVersion, UnaryOperator<String> envLookup) {
         if (StringUtils.isBlank(majorVersion)) {
             return null;
         }
         
         // Check JAVA_HOME environment variable
-        String javaHome = EnvHelper.env("JAVA_HOME");
+        String javaHome = envLookup.apply("JAVA_HOME");
         if (javaHome != null) {
             String detectedVersion = detectJavaVersion(Paths.get(javaHome));
             if (isCompatibleVersion(detectedVersion, majorVersion)) {
@@ -141,7 +158,7 @@ public final class JreHelper {
         }
         
         // Search PATH entries
-        String pathEnv = EnvHelper.env("PATH");
+        String pathEnv = envLookup.apply("PATH");
         if (pathEnv != null) {
             String[] pathEntries = pathEnv.split(SystemUtils.IS_OS_WINDOWS ? ";" : ":");
             for (String pathEntry : pathEntries) {
@@ -307,15 +324,24 @@ public final class JreHelper {
      * @return JreDetectionResult with Java home path and env var name, or null if not found
      */
     public static JreDetectionResult findJavaHomeWithFallbacks(String[] envPrefixes, String[] compatibleVersions, boolean includeGenericJavaHome) {
+        return findJavaHomeWithFallbacks(envPrefixes, compatibleVersions, includeGenericJavaHome, EnvHelper::env);
+    }
+
+    /**
+     * Like {@link #findJavaHomeWithFallbacks(String[], String[], boolean)}, but using the given
+     * function to look up environment variable values, for example {@link EnvHelper#scopedEnv(String)}
+     * when selecting a Java executable for a tool run.
+     */
+    public static JreDetectionResult findJavaHomeWithFallbacks(String[] envPrefixes, String[] compatibleVersions, boolean includeGenericJavaHome, UnaryOperator<String> envLookup) {
         // First try environment variables
-        JreDetectionResult result = findJavaHomeFromEnv(envPrefixes, compatibleVersions);
+        JreDetectionResult result = findJavaHomeFromEnv(envPrefixes, compatibleVersions, envLookup);
         if (result != null) {
             return result;
         }
         
         // Check generic JAVA_HOME if requested (runtime fallback only)
         if (includeGenericJavaHome) {
-            String javaHome = EnvHelper.env("JAVA_HOME");
+            String javaHome = envLookup.apply("JAVA_HOME");
             if (StringUtils.isNotBlank(javaHome)) {
                 return new JreDetectionResult(javaHome, "JAVA_HOME");
             }
@@ -323,7 +349,7 @@ public final class JreHelper {
             // Try to find a suitable JRE in PATH
             if (compatibleVersions != null) {
                 for (String version : compatibleVersions) {
-                    String foundJavaHome = findJavaHome(version);
+                    String foundJavaHome = findJavaHome(version, envLookup);
                     if (foundJavaHome != null) {
                         return new JreDetectionResult(foundJavaHome, null); // No env var, found in PATH
                     }

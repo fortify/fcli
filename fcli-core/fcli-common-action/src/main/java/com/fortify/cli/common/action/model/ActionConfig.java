@@ -67,6 +67,18 @@ public final class ActionConfig implements IActionElement {
     @JsonProperty(value = "run.fcli.group.default", required = false) private String runFcliGroupDefault;
     
     @JsonPropertyDescription("""
+        (PREVIEW) Optional boolean: Default value for environment customization of fcli commands built \
+        through `#fcli.cmd(...)` or `#fcli.action(...)` in 'run.fcli' instructions. If enabled, \
+        `<envPrefix>_EXTRA_OPTS` is appended to the command, and for actions, `<envPrefix>_ACTION` may \
+        override the action to run. Unless explicitly specified on the command builder, `<envPrefix>` \
+        is the 'run.fcli' entry name. This default doesn't apply to 'with.sessions' login/logout commands.
+
+        For now, this instruction is meant to be used only by built-in fcli actions; custom actions \
+        using this instruction may fail to run on other fcli 3.x versions.
+        """)
+    @JsonProperty(value = "run.fcli.env-customization.default", required = false) private Boolean runFcliEnvCustomizationDefault;
+
+    @JsonPropertyDescription("""
         (DEPRECATED/IGNORED) Optional enum value: If set to 'delayed' (default), all output to stdout/stderr except for progress \
         messages will be delayed until the end of action execution. If set to 'immediate', output will be \
         written immediately and progress writer will be configured to 'simple' mode (unless '--progress=none' \

@@ -339,7 +339,8 @@ public class SpelFunctionsStandard {
 
     @SpelFunction(cat=util, returns="""
             The value of the given environment variable, or `null` if the environment \
-            variable is not set or its value is blank
+            variable is not set or its value is blank. Within an fcli command run from an action \
+            through `run.fcli` with `env` overrides, the overridden value is returned
             """)
     public static final String env(
             @SpelFunctionParam(name="name", desc="the name of the environment variable to retrieve") String name)
@@ -347,7 +348,7 @@ public class SpelFunctionsStandard {
         if (StringUtils.isBlank(name)) {
             throw new FcliSimpleException("Environment variable name passed to #env may not be null");
         }
-        var result = EnvHelper.env(name);
+        var result = EnvHelper.scopedEnv(name);
         // Return null in case of blank string
         return StringUtils.isBlank(result) ? null : result;
     }
