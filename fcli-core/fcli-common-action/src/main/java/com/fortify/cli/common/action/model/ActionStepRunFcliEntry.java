@@ -195,10 +195,11 @@ public final class ActionStepRunFcliEntry extends AbstractActionStepElement impl
                       MY_TOOL_TOKEN: ${args.token}
                       MY_TOOL_DEFAULTS: ""
         
-        Overrides only affect environment variables read by actions (like '#env(...)' expressions, \
-        including those used for action option defaults, other action functions that read environment \
-        variables like '#optsFromEnv(...)', and action environment customization like \
-        '<envPrefix>_EXTRA_OPTS'), 'env:' option value sources, and tools run through \
+        Overrides only affect '#env(...)' expressions (in any SpEL expression evaluated while the \
+        overrides are active, including action option defaults and expressions passed to the fcli \
+        command itself, like '--query' or '--output expr=...'), other action functions that read \
+        environment variables like '#optsFromEnv(...)', action environment customization like \
+        '<envPrefix>_EXTRA_OPTS', 'env:' option value sources, and tools run through \
         'fcli tool ... run' (the subprocess environment, and the '<TOOL>JAVA_HOME' or 'JAVA_HOME' \
         lookup used to select a Java executable). Other environment variables that fcli reads, like \
         'FCLI_DEFAULT_*' option defaults or proxy, trust store, data directory and CI system settings, \

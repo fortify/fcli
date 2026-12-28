@@ -124,14 +124,14 @@ class ActionRunFcliSpec extends FcliBaseSpec {
             java.nio.file.Files.deleteIfExists(logFile)
     }
 
-    def "run.fcli env overrides apply to command env customization"() {
+    def "run.fcli env overrides apply to command env customization and query expressions"() {
         when:
             def result = Fcli.run("action run ${runFcliEnvExtraOptsActionPath} --progress=none --on-unsigned=ignore --on-invalid-version=ignore", [
                 FTEST_ENV_OPTS_EXTRA_OPTS: "--output=expr=process={id}\\n",
                 FTEST_ENV_OPTS_MARKER: "fromProcess"
             ])
         then:
-            result.stdout.containsAll(["replaced=0", "invalidOnFail=fromProcess"])
+            result.stdout.containsAll(["replaced=0", "query=0", "invalidOnFail=fromProcess"])
             !result.stdout.any { it.contains("process=") }
     }
 

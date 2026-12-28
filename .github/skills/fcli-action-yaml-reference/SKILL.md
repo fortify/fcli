@@ -124,7 +124,7 @@ For a complete, up-to-date function list:
 - `#fcli.cmd(cmd)` / `#fcli.action(module, action)` — immutable fcli command builders for `run.fcli::cmd` and `with.sessions` `login`/`logout`; `cmd` text is the command name only; chain `.option`, `.optionIfSet`, `.flag`/`.flags`, `.optionDefault`/`.optionDefaultIfSet`, `.optionsFromGroup`, `.param`/`.params`/`.paramVar`, `.optionsFromEnv`/`.optionDefaultsFromEnv`, `.paramsFromText` (trusted input only), `.envPrefix`, `.envCustomization`. Values are passed as single literal arguments. Use the `run.fcli::env` map to override (or, with null/blank values, unset) environment variables for a single command, including nested actions and tool subprocesses but excluding its `on.success`/`on.fail`/`records.for-each` steps; to reuse overrides across invocations, wrap the `run.fcli` step in an action function called through `#fn.call(...)`.
 - `#ifBlank(value, default)` — returns default if value is blank
 - `#extraOpts(prefix)` — retrieves `<prefix>_EXTRA_OPTS` env var
-- `#env(name)` — environment variable
+- `#env(name)` — environment variable; honors `run.fcli::env` overrides while they're active, also in the command's `--query`/`--output expr=...`
 - `#action.runID()` — unique identifier for current fcli invocation
 - `#opt`, `#fcliCmd`, `#actionCmd`, `#optsFromEnv`, `#action.copyParametersFromGroup` — legacy string-returning functions; don't use in new `run.fcli` commands
 

@@ -5,8 +5,8 @@ usage:
   header: Ftest run.fcli env overrides for env customization
   description: |
     Verifies that run.fcli::env overrides are applied while resolving the command, such that
-    they can replace or unset <envPrefix>_EXTRA_OPTS, and that on.fail steps for resolution
-    failures don't see the overrides.
+    they can replace or unset <envPrefix>_EXTRA_OPTS, that on.fail steps for resolution
+    failures don't see the overrides, and that #env() in the command's query sees the overrides.
 
 steps:
   - run.fcli:
@@ -18,6 +18,13 @@ steps:
         cmd: ${#fcli.cmd('util sample-data list').envPrefix('FTEST_ENV_OPTS').option('--query', 'id<1')}
         env:
           FTEST_ENV_OPTS_EXTRA_OPTS: ""
+      QUERY:
+        cmd: >-
+          ${#fcli.cmd('util sample-data list')
+            .option('--query', "#env('FTEST_ENV_OPTS_MARKER')=='overridden' && id<1")
+            .option('--output', 'expr=query={id}\n')}
+        env:
+          FTEST_ENV_OPTS_MARKER: overridden
       INVALID:
         cmd: ${#fcli.cmd('util sample-data list').envPrefix('FTEST_ENV_OPTS').option('--query', 'id<1')}
         env:

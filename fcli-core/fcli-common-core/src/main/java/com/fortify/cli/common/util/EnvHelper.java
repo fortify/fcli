@@ -103,8 +103,10 @@ public final class EnvHelper {
      * {@code run.fcli::env}, before falling back to {@link #env(String)}.
      * Scoped overrides intentionally only apply to:
      * <ul>
-     *   <li>environment variables read by actions, like {@code #env(...)} and other action
-     *       functions, and action env customization like {@code <envPrefix>_EXTRA_OPTS};</li>
+     *   <li>the {@code #env(...)} SpEL function, in any expression evaluated while overrides are
+     *       active (action expressions, but also {@code --query} or {@code --output expr=...}
+     *       expressions of commands run through {@code run.fcli}), other action functions that read
+     *       environment variables, and action env customization like {@code <envPrefix>_EXTRA_OPTS};</li>
      *   <li>{@code env:} option value sources (see {@link #scopedProcessEnv(String)});</li>
      *   <li>tools run through {@code fcli tool ... run}, including Java executable selection,
      *       with the subprocess environment updated through {@link #applyEnvOverrides(Map)}.</li>
