@@ -179,11 +179,14 @@ public final class ActionStepRunFcliEntry extends AbstractActionStepElement impl
         overrides unexpectedly affecting fcli commands run from those steps. Use a 'with' step \
         with 'env' property to apply environment variable overrides to a broader set of steps.
         
-        Overrides only affect option default values, action '#env(...)' expressions and other \
-        action functions that read environment variables (like '#optsFromEnv(...)'), 'env:' option \
-        value sources, action environment customization (like '<envPrefix>_EXTRA_OPTS'), and the \
-        environment of tool subprocesses. Other environment variables that fcli reads for its own \
-        configuration, like proxy, trust store, data directory or CI system settings, are not affected.
+        Overrides only affect environment variables read by actions (like '#env(...)' expressions, \
+        including those used for action option defaults, other action functions that read environment \
+        variables like '#optsFromEnv(...)', and action environment customization like \
+        '<envPrefix>_EXTRA_OPTS'), 'env:' option value sources, and tools run through \
+        'fcli tool ... run' (the subprocess environment, and the '<TOOL>JAVA_HOME' or 'JAVA_HOME' \
+        lookup used to select a Java executable). Other environment variables that fcli reads, like \
+        'FCLI_DEFAULT_*' option defaults or proxy, trust store, data directory and CI system settings, \
+        are not affected.
         """)
     // Excluded from toString(), as values may be sensitive and haven't been registered for masking yet
     @ToString.Exclude

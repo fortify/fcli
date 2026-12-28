@@ -59,7 +59,7 @@ public abstract class AbstractToolRunShellOrJavaCommand extends AbstractToolRunC
             return embeddedJavaCmdPath.toString();
         } else {
             for ( var javaHomeEnvVarName : getJavaHomeEnvVarNames() ) { // Look for java command in env vars
-                var javaHome = EnvHelper.env(javaHomeEnvVarName);
+                var javaHome = EnvHelper.scopedEnv(javaHomeEnvVarName);
                 var javaCmdPathFromEnv = javaHome==null ? null :  Path.of(javaHome, "bin", baseJavaCmd);
                 if ( javaCmdPathFromEnv!=null && Files.exists(javaCmdPathFromEnv) ) {
                     return javaCmdPathFromEnv.toString();

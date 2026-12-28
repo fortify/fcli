@@ -101,11 +101,17 @@ public final class EnvHelper {
      * Get the value of the environment variable with the given name, taking into account the
      * scoped environment variable overrides of the current execution context, as defined through
      * {@code run.fcli::env} or {@code with::env}, before falling back to {@link #env(String)}.
-     * This method should only be used for configuring the fcli commands, actions and tools being
-     * run, like option default values, action {@code #env(...)} expressions, and action env
-     * customization like {@code <envPrefix>_EXTRA_OPTS}. Process-wide fcli configuration and state
-     * (like data directories, trust store or proxy settings) must use {@link #env(String)}, as
-     * such settings may be cached for the remainder of the fcli invocation.
+     * Scoped overrides intentionally only apply to:
+     * <ul>
+     *   <li>environment variables read by actions, like {@code #env(...)} and other action
+     *       functions, and action env customization like {@code <envPrefix>_EXTRA_OPTS};</li>
+     *   <li>{@code env:} option value sources (see {@link #scopedProcessEnv(String)});</li>
+     *   <li>tools run through {@code fcli tool ... run}, including Java executable selection,
+     *       with the subprocess environment updated through {@link #applyEnvOverrides(Map)}.</li>
+     * </ul>
+     * All other lookups, like {@code FCLI_DEFAULT_*} option defaults and process-wide fcli
+     * configuration and state (data directories, trust store, proxy or CI system settings),
+     * must use {@link #env(String)}.
      */
     public static final String scopedEnv(String name) {
         var overrides = currentEnvOverrides();

@@ -108,11 +108,8 @@ public class MCPJobManager {
         // Capture the calling thread's execution context so that the worker thread inherits
         // the same isolation scope (auth scope key, transient sessions) when executing the work.
         var parentContext = FcliExecutionContextHolder.current();
-        // Capture env overrides on submission, as the submitting scope may have ended once the job starts
-        var envOverrides = parentContext.getEnvOverrides();
         CompletableFuture<CallToolResult> future = CompletableFuture.supplyAsync(() -> {
-            var jobContext = parentContext.createChild();
-            try (var frame = FcliExecutionContextHolder.push(jobContext); var env = jobContext.setEnvOverrides(envOverrides)) {
+            try (var frame = FcliExecutionContextHolder.push(parentContext.createChild())) {
                 return executeWork(exchange, exec, work, sendNotifications);
             }
         }, workExecutor)

@@ -96,8 +96,7 @@ public class ActionStepProcessorRunFcli extends AbstractActionStepProcessorMapEn
 
     /**
      * Resolve the command and create the executor with the entry's env overrides applied, such that
-     * command expressions, env customization (like {@code <envPrefix>_EXTRA_OPTS}) and option defaults
-     * see the overrides. Failures, like invalid EXTRA_OPTS, are handled like any other fcli command
+     * command expressions and env customization (like {@code <envPrefix>_EXTRA_OPTS}) see the overrides. Failures, like invalid EXTRA_OPTS, are handled like any other fcli command
      * failure, but only after the override scope has been closed, so on.fail steps don't see overrides.
      */
     private PreparedFcliCommand prepareOrHandleException(ActionStepRunFcliEntry entry,
