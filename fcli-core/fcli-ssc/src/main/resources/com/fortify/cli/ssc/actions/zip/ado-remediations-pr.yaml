@@ -54,8 +54,7 @@ cli.options:
     description: |
       Extra 'scancentral package' options for --verify-build, for example
       '-bt dotnet -bf src/MyApp/MyApp.csproj'. Defaults to the
-      PACKAGE_EXTRA_OPTS environment variable. Use PACKAGE_EXTRA_OPTS for
-      options that contain quoted values.
+      PACKAGE_EXTRA_OPTS environment variable.
     required: false
   artifact-id:
     names: --artifact-id
@@ -137,7 +136,11 @@ steps:
 
   - run.fcli:
       APPLY_REMEDIATIONS:
-        cmd: aviator ssc apply-remediations "--source-dir=${cli['source-dir']}" "--artifact-id=${cli['artifact-id']}" "--progress=none"
+        cmd: >-
+          ${#fcli.cmd('aviator ssc apply-remediations')
+            .option('--progress', 'none')
+            .option('--source-dir', cli['source-dir'])
+            .option('--artifact-id', cli['artifact-id'])}
         status.check: true
 
   - var.set:
@@ -152,8 +155,9 @@ steps:
       - log.info: No remediation changes were applied; skipping pull request creation.
       - exit: 0
 
-  # Without --package-extra-opts, the package action reads PACKAGE_EXTRA_OPTS itself,
-  # which preserves quoted values that a nested fcli command line can't pass.
+  # Without --package-extra-opts, --extra-opts is omitted, so the package action reads
+  # PACKAGE_EXTRA_OPTS itself. USE_PACKAGE is unset for the nested action, so it packages
+  # the remediated source rather than reusing an existing package.
   - if: "${cli['verify-build']}"
     do:
       - var.set:
@@ -161,9 +165,13 @@ steps:
       - run.fcli:
           VERIFY_REMEDIATION_BUILD:
             cmd: >-
-              ssc action run package --use-package= "--source-dir=${cli['source-dir']}"
-              "--output=${#env('AGENT_TEMPDIRECTORY')?:'.'}/aviator-remediation-build.zip" "--progress=none"
-              ${#opt('--extra-opts', cli['package-extra-opts'])}
+              ${#fcli.action('ssc', 'package')
+                .option('--progress', 'none')
+                .option('--source-dir', cli['source-dir'])
+                .option('--output', (#env('AGENT_TEMPDIRECTORY')?:'.')+'/aviator-remediation-build.zip')
+                .optionIfSet('--extra-opts', cli['package-extra-opts'])}
+            env:
+              USE_PACKAGE: ""
             status.check: false
             on.fail:
               - var.set:
