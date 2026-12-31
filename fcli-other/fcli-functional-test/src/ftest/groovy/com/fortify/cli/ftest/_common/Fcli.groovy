@@ -126,6 +126,24 @@ public class Fcli {
         return run(toArgsList(argsString), env, validator)
     }
     
+    /**
+     * Same as {@link #run(String, Map, FcliResultValidator)}, but running fcli in the given working
+     * directory, for example to have files that fcli writes relative to the current working directory
+     * (like package.zip and ScanCentral log files) end up in that directory. This is only supported
+     * when running an external fcli executable; in reflective mode, the working directory can't be
+     * changed and fcli will run in the current working directory of the test JVM.
+     */
+    static FcliResult run(
+        String argsString,
+        Map<String,String> env,
+        Path workDir,
+        FcliResultValidator validator = {it.expectSuccess()})
+    {
+        def result = _run(toArgsList(argsString), env, workDir)
+        validator.validate(result)
+        return result
+    }
+    
     private static final List<String> toArgsList(String argsString) {
         argsString.replace("\\ ", "KEEPSPACE")
             .split(" ")
@@ -143,13 +161,13 @@ public class Fcli {
      * @param env Map of environment variables to set for this fcli invocation
      * @return FcliResult describing fcli execution result
      */
-    private static final FcliResult _run(List<String> args, Map<String,String> env) {
+    private static final FcliResult _run(List<String> args, Map<String,String> env, Path workDir = null) {
         if ( !runner ) {
             throw new IllegalStateException("Runner not initialized")
         }
         println "==> fcli "+args.collect({mask(it)}).join(" ")
         new FcliOutputCapturer().start().withCloseable {
-            int exitCode = runner.run(args, env)
+            int exitCode = runner.run(args, env, workDir)
             return new FcliResult(exitCode, it.stdout, it.stderr)
         }
     }
@@ -183,6 +201,8 @@ public class Fcli {
      */
     static List<String> buildExternalCommand(List<String> serverArgs) {
         String fcli = Input.FcliCommand.get()
+        // Resolve relative paths, as fcli may be run in a different working directory
+        if ( new File(fcli).isFile() ) { fcli = new File(fcli).absolutePath }
         String java = Input.JavaCommand.get() ?: "java"
         def cmd = [] as List<String>
         if ( fcli.endsWith(".jar") ) {
@@ -258,7 +278,7 @@ public class Fcli {
     }
     
     private static interface IRunner extends AutoCloseable {
-        int run(List<String> args, Map<String,String> env);
+        int run(List<String> args, Map<String,String> env, Path workDir);
     }
     
     @Immutable
@@ -266,9 +286,9 @@ public class Fcli {
         List fcliCmd
         
         @Override
-        int run(List<String> args, Map<String,String> env) {
+        int run(List<String> args, Map<String,String> env, Path workDir) {
             def fullCmd = fcliCmd+args
-            def proc = fullCmd.execute(buildEnvArray(env), null)
+            def proc = fullCmd.execute(buildEnvArray(env), workDir?.toFile())
             // TODO This is the only method that works for properly
             //      getting all process output, however potentially
             //      this could wait indefinitely, for example if
@@ -301,7 +321,10 @@ public class Fcli {
         }
         
         @Override
-        int run(List<String> args, Map<String,String> env) {
+        int run(List<String> args, Map<String,String> env, Path workDir) {
+            if ( workDir!=null ) {
+                println "WARN: Ignoring working directory ${workDir}, not supported in reflective mode"
+            }
             if ( runnerClass==null ) {
                 runnerClass = Class.forName("com.fortify.cli.app.runner.DefaultFortifyCLIRunner")
             }

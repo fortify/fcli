@@ -165,7 +165,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        type: [fod, ssc, sc-sast, sc-dast, report]
+        type: [fod, ssc, sc-sast, sc-dast, report, ci.fod, ci.ssc]
     
     runs-on: ubuntu-latest
 
@@ -201,7 +201,7 @@ jobs:
           # Although we only run the current matrix entry type, we pass connection
           # options for all session types, as some SC-SAST/SC-DAST tests may also
           # require an SSC session.
-          java -jar fcli-ftest.jar -Dft.fcli=./fcli -Dft.run=$type \
+          java -jar fcli-ftest.jar -Dft.fcli="$PWD/fcli" -Dft.run=$type \
             -Dft.fod.url=$fod_url -Dft.fod.tenant=$fod_tenant -Dft.fod.user=$fod_user -Dft.fod.password=$fod_pwd \
             -Dft.ssc.url=$ssc_url -Dft.ssc.user=$ssc_user -Dft.ssc.password=$ssc_pwd -Dft.ssc.client-auth-token=$scsast_token
         env:

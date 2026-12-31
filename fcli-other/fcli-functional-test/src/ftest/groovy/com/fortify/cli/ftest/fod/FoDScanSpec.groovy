@@ -2,6 +2,7 @@ package com.fortify.cli.ftest.fod;
 
 import static com.fortify.cli.ftest._common.spec.FcliSession.FcliSessionType.FOD
 
+import com.fortify.cli.ftest._common.FixedAppNames
 import com.fortify.cli.ftest._common.spec.FcliBaseSpec
 import com.fortify.cli.ftest._common.spec.FcliSession
 import com.fortify.cli.ftest._common.spec.Prefix
@@ -339,7 +340,7 @@ class FoDScanSpec extends FcliBaseSpec {
     }
     
     def "start.sast-scan"() {
-        def args = "fod sast-scan start --release=fcli-1698140484524:v2 --file=$sastPackage --store sastScan"
+        def args = "fod sast-scan start --release=${FixedAppNames.FOD_SCAN_SAST_REL} --file=$sastPackage --store sastScan"
         when:
             def result = Fcli.run(args)
         then:
@@ -366,7 +367,7 @@ class FoDScanSpec extends FcliBaseSpec {
 
     def "start.sast-scan-in-progress-do-not-start"() {
         // A scan was started above, so DoNotStartScan must be rejected with a friendly message
-        def args = "fod sast-scan start --release=fcli-1698140484524:v2 --file=$sastPackage --in-progress-action=DoNotStartScan"
+        def args = "fod sast-scan start --release=${FixedAppNames.FOD_SCAN_SAST_REL} --file=$sastPackage --in-progress-action=DoNotStartScan"
         when:
             Fcli.run(args)
         then:
@@ -376,7 +377,7 @@ class FoDScanSpec extends FcliBaseSpec {
 
     def "start.sast-scan-advanced-queue"() {
         // Exercises the start-scan-advanced path; queues behind the in-progress scan
-        def args = "fod sast-scan start --release=fcli-1698140484524:v2 --file=$sastPackage --in-progress-action=Queue"
+        def args = "fod sast-scan start --release=${FixedAppNames.FOD_SCAN_SAST_REL} --file=$sastPackage --in-progress-action=Queue"
         when:
             def result = Fcli.run(args)
         then:
@@ -397,7 +398,7 @@ class FoDScanSpec extends FcliBaseSpec {
     }
     
     def "start.oss-scan"() {
-        def args = "fod oss-scan start --release=fcli-1698140484524:v2 --file=$ossPackage --store ossScan"
+        def args = "fod oss-scan start --release=${FixedAppNames.FOD_SCAN_SAST_REL} --file=$ossPackage --store ossScan"
         when:
             def result = Fcli.run(args)
         then:
@@ -418,7 +419,7 @@ class FoDScanSpec extends FcliBaseSpec {
     }
     
     def "start.mast-scan"() {
-        def args = "fod mast-scan start --release=fcli-mobile:m1 --file=$mastPackage --assessment-type=Mobile\\ Assessment --framework=Android --frequency=Subscription --store mastScan"
+        def args = "fod mast-scan start --release=${FixedAppNames.FOD_SCAN_MAST_REL} --file=$mastPackage --assessment-type=Mobile\\ Assessment --framework=Android --frequency=Subscription --store mastScan"
         when:
             def result=null;
             try {
@@ -448,7 +449,7 @@ class FoDScanSpec extends FcliBaseSpec {
     }
     /* currently not implemented, awaiting availability of automated dast scan on fod
     def "start.dast-scan"() {
-        def args = "fod dast-scan start --release=fcli-1698140484524:v2 --store dastScan"
+        def args = "fod dast-scan start --release=${FixedAppNames.FOD_SCAN_SAST_REL} --store dastScan"
         when:
             def result = Fcli.run(args)
         then:
