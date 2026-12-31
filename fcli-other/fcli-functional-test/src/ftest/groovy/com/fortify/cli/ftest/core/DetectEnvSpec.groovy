@@ -3,6 +3,7 @@ package com.fortify.cli.ftest.core;
 import com.fortify.cli.ftest._common.Fcli
 import com.fortify.cli.ftest._common.spec.FcliBaseSpec
 import com.fortify.cli.ftest._common.spec.Prefix
+import com.fortify.cli.ftest._common.util.CiEnvHelper
 
 @Prefix("core.detect-env")
 class DetectEnvSpec extends FcliBaseSpec {
@@ -267,37 +268,7 @@ class DetectEnvSpec extends FcliBaseSpec {
             }
     }
 
-    private Map<String,String> ciEnv(Map<String,String> env) {
-        def result = new LinkedHashMap<String,String>(blankCiEnv())
-        env.each { k, v -> result.put(k, v == null ? "" : v.toString()) }
-        return result
-    }
-    
-    private static Map<String,String> blankCiEnv() {
-        return new LinkedHashMap<String,String>(CI_ENV_BLANKS)
-    }
-    
-    @Lazy
-    private static final Map<String,String> CI_ENV_BLANKS = buildBlankCiEnv()
-    
-    private static Map<String,String> buildBlankCiEnv() {
-        def envNames = new LinkedHashSet<String>(fetchAllCiEnvVarNames())
-        def result = new LinkedHashMap<String,String>()
-        envNames.each { result.put(it, "") }
-        return Collections.unmodifiableMap(result)
-    }
-
-    private static Collection<String> fetchAllCiEnvVarNames() {
-        try {
-            def helperClass = Class.forName("com.fortify.cli.common.ci.CiEnvironmentTestHelper")
-            def method = helperClass.getMethod("getAllCiEnvironmentVariableNames")
-            def result = method.invoke(null)
-            if (result instanceof Collection) {
-                return result
-            }
-        } catch (ClassNotFoundException ignored) {
-            // Continue with empty fallback if helper not accessible on classpath
-        }
-        return Collections.emptyList()
+    private static Map<String,String> ciEnv(Map<String,String> env) {
+        return CiEnvHelper.withBlankCiEnv(env)
     }
 }
