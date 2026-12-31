@@ -25,15 +25,14 @@ import spock.lang.Stepwise
 @IgnoreIf({ !sys["ft.fcli"] || sys["ft.fcli"] == "build" })
 @Requires({ sys["ft.run"] })
 class FoDCiSpec extends AbstractCiSpec {
-    // Step reasons for nested fcli exceptions are formatted as 'Exception: <first message line>'
-    private static final Map<String,List<String>> FLAKY_REASONS = [
-        SAST_SCAN: ["another scan is already in progress"],
-        SAST_WAIT: ["Time-out exceeded"],
+    private static final List<String> FLAKY_STEPS = ["SAST_SCAN", "SAST_WAIT"]
+    // Step reasons only state that the nested fcli command returned a non-zero exit code, so
+    // transient causes are identified from the fcli output written by the failed command.
+    private static final List<String> TRANSIENT_OUTPUT_PATTERNS = [
+        /another scan is already in progress/,
+        /Time-out exceeded/,
+        /Reason: HTTP (5\d\d|429)\b/,
     ]
-    // HTTP error messages start with a newline, resulting in a bare 'Exception:' reason; the
-    // HTTP status is only available from the stack trace written to fcli output
-    private static final String BARE_EXCEPTION_REASON = "Exception:"
-    private static final String TRANSIENT_HTTP_STATUS = /Reason: HTTP (5\d\d|429)\b/
     @Shared String knownFlakyFailure
 
     def setup() {
@@ -73,6 +72,7 @@ class FoDCiSpec extends AbstractCiSpec {
             def policyStatus = stepStatuses().CHECK_POLICY?.status
         then:
             jobSummaryFile.toFile().isFile()
+            failedSteps()==[:]
             policyStatus in ["SUCCESS", "FAILED"]
             policyStatus=="SUCCESS" ? result.exitCode==0 : result.exitCode!=0
     }
@@ -108,18 +108,17 @@ class FoDCiSpec extends AbstractCiSpec {
     }
 
     private void abortOnFlakyScanFailure() {
-        def failedSteps = stepStatuses().findAll { k, v -> k in FLAKY_REASONS.keySet() && v.status=="FAILED" }
-        if (failedSteps && failedSteps.every { k, v -> isTransientFailure(k, v.reason) }) {
-            def details = failedSteps.collect { k, v -> "${k}: ${v.reason}" }.join("; ")
+        def failed = failedSteps()
+        if (failed && failed.keySet().every { it in FLAKY_STEPS } && hasTransientFailureOutput()) {
+            def details = failed.collect { k, v -> "${k}: ${v}" }.join("; ")
             knownFlakyFailure = "Known-flaky FoD scan failure in ${specificationContext.currentSpec.name}: ${details}".toString()
             KnownFlakyExtension.FAILURES.add(knownFlakyFailure)
             throw new TestAbortedException(knownFlakyFailure)
         }
     }
 
-    private boolean isTransientFailure(String step, String reason) {
-        return FLAKY_REASONS[step].any { reason?.contains(it) }
-            || (reason?.trim()==BARE_EXCEPTION_REASON
-                && (ciResult.stdout+ciResult.stderr).any { it =~ TRANSIENT_HTTP_STATUS })
+    private boolean hasTransientFailureOutput() {
+        def output = (ciResult.stdout+ciResult.stderr).join("\n")
+        return TRANSIENT_OUTPUT_PATTERNS.any { output =~ it }
     }
 }

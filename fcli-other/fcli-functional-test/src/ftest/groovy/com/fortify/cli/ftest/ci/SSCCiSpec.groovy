@@ -49,6 +49,7 @@ class SSCCiSpec extends AbstractCiSpec {
             def policyStatus = stepStatuses().CHECK_POLICY?.status
         then:
             jobSummaryFile.toFile().isFile()
+            failedSteps()==[:]
             policyStatus in ["SUCCESS", "FAILED"]
             policyStatus=="SUCCESS" ? result.exitCode==0 : result.exitCode!=0
     }

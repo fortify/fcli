@@ -127,6 +127,16 @@ abstract class AbstractCiSpec extends FcliBaseSpec {
         return result
     }
 
+    /**
+     * Failed steps other than CHECK_POLICY, for which a FAILED status is a regular outcome
+     * if the scan results don't satisfy the security policy.
+     */
+    protected Map<String,String> failedSteps() {
+        return stepStatuses()
+            .findAll { k, v -> k!="CHECK_POLICY" && v.status=="FAILED" }
+            .collectEntries { k, v -> [k, v.reason] }
+    }
+
     protected Map sarif() {
         return new ObjectMapper().readValue(sarifFile.toFile(), Map)
     }
